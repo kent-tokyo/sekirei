@@ -50,6 +50,7 @@ move quality, and playing strength require different evidence.
 | How does a pinned YaneuraOu build compare? | `compare_yaneura_speed.py`, `run_ab_match.py` |
 | Which component costs time? | `run_component_benchmark.py`, `component_benchmark_preflight.py`, `run_component_aa_batch.py`, `compare_component_benchmarks.py` |
 | Is a move or PV legal? | `preflight_speed_corpus.py`, `compare_cshogi_oracle.py`, `validate_paired_pv.py` |
+| Do mate verdicts agree with cshogi 1.3.3? | `compare_cshogi_mate.py`; [WCSC readiness](../docs/wcsc_readiness.md) |
 | How do selected NNUE moves compare? | `compare_selected_nnue_moves.py`, `classify_selected_move_outcomes.py`, `nnue_screen_robustness.py` |
 | What happens along a tactical line? | `run_tactical_line_diagnostic.py` |
 | Where does search spend work? | `run_q26_search_profile.py`, `q21_same_time_profile.py`, `q21_residual_ablation.py` |
@@ -115,6 +116,7 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 | Bounded Floodgate operation | `launch_floodgate_once.py`, `floodgate_supervisor.py` |
 | CSA identity and terminal records | `record_floodgate_manifest.py`, `finalize_csa_run_manifest.py` |
 | Offline CSA recovery rehearsal | `run_denryu_rehearsal.py`; [instructions](DENRYU_REHEARSAL.md) |
+| WCSC-style soak and resume test (15 min + 5 s) | `local_csa_server.py`; [WCSC readiness](../docs/wcsc_readiness.md) |
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain
 its manifest, status journal, CSA files, and terminal receipt. Pass the weight's

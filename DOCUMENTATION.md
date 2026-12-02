@@ -17,6 +17,7 @@
 | モバイルへ組み込む | [対応範囲と制限](docs/mobile_integration.md) |
 | 保存済みの解析を閲覧する | [Explorer](explorer/README.md)、[解析レコード仕様](docs/amateur_analysis_benchmark.md) |
 | CSA接続・復旧を確かめる | [ローカルリハーサル](scripts/DENRYU_REHEARSAL.md) |
+| WCSCの規定対応・連続稼働試験・届出を確認する | [WCSC参加準備](docs/wcsc_readiness.md) |
 
 ## 現状と履歴を調べる
 
