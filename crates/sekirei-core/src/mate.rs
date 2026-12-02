@@ -59,6 +59,8 @@ use crate::movegen::{
 };
 use crate::mv::Move;
 use crate::piece::PieceKind;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const INF: u64 = 1 << 40;
 
@@ -653,6 +655,11 @@ struct Solver {
     max_ply: u32,
     deadline: Option<Instant>,
     aborted: bool,
+    /// Cooperative cancellation shared with an owning controller.
+    stop_flag: Option<Arc<AtomicBool>>,
+    /// Set when an attacker node was cut by `max_ply`, so a root disproof
+    /// only means "no mate within the bound".
+    depth_cutoff: bool,
 }
 
 /// Search for a forced mate by the side to move within the given budgets.
@@ -672,6 +679,8 @@ pub fn solve_mate(
         max_ply,
         deadline,
         aborted: false,
+        stop_flag: None,
+        depth_cutoff: false,
     };
     let mut root = board.clone();
     solver.mid(&mut root, INF - 1, INF - 1, true, 0);
@@ -691,6 +700,175 @@ pub fn solve_mate(
         mate_move,
         nodes: solver.nodes,
     }
+}
+
+/// Why a [`solve_mate_report`] search returned [`MateAnalysisOutcome::Unknown`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MateSearchStop {
+    /// The node budget was exhausted.
+    NodeLimit,
+    /// The absolute deadline passed.
+    Deadline,
+    /// The caller's stop flag was raised (for example USI `stop`).
+    Stopped,
+    /// The search finished, but only disproved mate within `max_ply`.
+    /// A longer mate may still exist, so no-mate is not claimed.
+    DepthLimit,
+    /// The search proved mate, but no verified line could be extracted within
+    /// the extraction or replay budget.
+    LineUnverified,
+}
+
+impl MateSearchStop {
+    /// Stable machine-readable value used by adapters and oracle reports.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::NodeLimit => "node_limit",
+            Self::Deadline => "deadline",
+            Self::Stopped => "stopped",
+            Self::DepthLimit => "depth_limit",
+            Self::LineUnverified => "line_unverified",
+        }
+    }
+}
+
+/// Limits for [`solve_mate_report`].
+#[derive(Clone, Debug)]
+pub struct MateSearchLimits {
+    /// Maximum visited positions in the df-pn search.
+    pub node_limit: u64,
+    /// Maximum plies in any searched line.
+    pub max_ply: u32,
+    /// Optional absolute deadline, sampled every 64 visits.
+    pub deadline: Option<Instant>,
+    /// Optional cooperative stop flag, sampled every 64 visits.
+    pub stop_flag: Option<Arc<AtomicBool>>,
+    /// Maximum positions used to extract and replay the mating line.
+    pub line_nodes: u64,
+}
+
+impl Default for MateSearchLimits {
+    fn default() -> Self {
+        Self {
+            node_limit: 1_000_000,
+            max_ply: 31,
+            deadline: None,
+            stop_flag: None,
+            line_nodes: 1_000_000,
+        }
+    }
+}
+
+/// Three-valued result of a check-only mate search.
+///
+/// `Mate` carries a mating line whose full strategy was replayed against
+/// every legal defense. `NoMate` is returned only when the search completed
+/// without hitting any limit, including the ply limit. Everything else is
+/// `Unknown` with the reason in `stop`, so a budget cut-off is never reported
+/// as a proven absence of mate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MateSearchReport {
+    /// Proven, disproven, or undecided under the limits.
+    pub outcome: MateAnalysisOutcome,
+    /// Why the result is `Unknown`; `None` for `Mate` and `NoMate`.
+    pub stop: Option<MateSearchStop>,
+    /// First move of the verified mating strategy.
+    pub mate_move: Option<Move>,
+    /// One verified mating line (attacker and defender moves), for USI
+    /// `checkmate` output. The defender's replies are representative, not
+    /// necessarily the longest resistance.
+    pub line: Vec<Move>,
+    /// Positions visited by the df-pn search.
+    pub nodes: u64,
+}
+
+/// Three-valued, cancellable form of [`solve_mate`].
+///
+/// Unlike [`solve_mate`], which returns `mate_move: None` both when no mate
+/// exists and when the budget ran out, this reports `Mate`, `NoMate` or
+/// `Unknown` with the stop reason.
+pub fn solve_mate_report(board: &Board, limits: MateSearchLimits) -> MateSearchReport {
+    let mut solver = Solver {
+        table: MateMap::default(),
+        facts: MateMap::default(),
+        path: Vec::new(),
+        nodes: 0,
+        node_limit: limits.node_limit,
+        max_ply: limits.max_ply,
+        deadline: limits.deadline,
+        aborted: false,
+        stop_flag: limits.stop_flag.clone(),
+        depth_cutoff: false,
+    };
+    let mut report = MateSearchReport {
+        outcome: MateAnalysisOutcome::Unknown,
+        stop: None,
+        mate_move: None,
+        line: Vec::new(),
+        nodes: 0,
+    };
+    let mut root = board.clone();
+    solver.mid(&mut root, INF - 1, INF - 1, true, 0);
+    report.nodes = solver.nodes;
+    if solver.aborted {
+        report.stop = Some(if solver.nodes > solver.node_limit {
+            MateSearchStop::NodeLimit
+        } else if limits
+            .stop_flag
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            MateSearchStop::Stopped
+        } else {
+            MateSearchStop::Deadline
+        });
+        return report;
+    }
+    let (pn, dn) = solver.lookup(root.hash(), 0);
+    if dn == 0 {
+        if solver.depth_cutoff {
+            report.stop = Some(MateSearchStop::DepthLimit);
+        } else {
+            report.outcome = MateAnalysisOutcome::NoMate;
+        }
+        return report;
+    }
+    if pn != 0 {
+        // Neither proven nor disproven without an abort: should not happen,
+        // but never turn it into a claim.
+        report.stop = Some(MateSearchStop::NodeLimit);
+        return report;
+    }
+    let mut extraction_nodes = 0;
+    let tree = extract_proof_tree(
+        &solver,
+        &mut root,
+        true,
+        0,
+        &mut vec![board.hash()],
+        &mut extraction_nodes,
+        limits.line_nodes,
+    );
+    let verified = tree.ok().filter(|tree| {
+        verify_mate_proof_tree(
+            board,
+            tree,
+            limits.max_ply,
+            limits.line_nodes,
+            MatePositionPolicy::AllowMissingAttackerKing,
+        )
+        .verified
+    });
+    match verified {
+        Some(tree) => {
+            report.outcome = MateAnalysisOutcome::Mate;
+            report.line = tree.representative_line();
+            report.mate_move = report.line.first().copied();
+        }
+        None => report.stop = Some(MateSearchStop::LineUnverified),
+    }
+    report
 }
 
 impl Solver {
@@ -791,7 +969,12 @@ impl Solver {
         let hash = board.hash();
         self.nodes += 1;
         if self.nodes > self.node_limit
-            || (self.nodes.is_multiple_of(64) && self.deadline.is_some_and(|d| Instant::now() >= d))
+            || (self.nodes.is_multiple_of(64)
+                && (self.deadline.is_some_and(|d| Instant::now() >= d)
+                    || self
+                        .stop_flag
+                        .as_ref()
+                        .is_some_and(|flag| flag.load(Ordering::Relaxed))))
         {
             self.aborted = true;
         }
@@ -806,6 +989,7 @@ impl Solver {
             return;
         }
         if attacker && ply >= self.max_ply {
+            self.depth_cutoff = true;
             self.save_result(hash, ply, INF, 0, false);
             return;
         }
@@ -1054,6 +1238,8 @@ pub fn prove_mate_existence(
         max_ply: limits.max_ply,
         deadline: limits.deadline,
         aborted: false,
+        stop_flag: None,
+        depth_cutoff: false,
     };
     let mut position = board.clone();
     solver.mid(&mut position, INF - 1, INF - 1, true, 0);
@@ -1358,6 +1544,8 @@ mod tests {
                 max_ply: 3,
                 deadline: None,
                 aborted: false,
+                stop_flag: None,
+                depth_cutoff: false,
             };
             let starting_ply = 3 - remaining;
             solver.mid(&mut board, INF - 1, INF - 1, true, starting_ply);
@@ -1520,6 +1708,8 @@ mod tests {
             max_ply,
             deadline: None,
             aborted: false,
+            stop_flag: None,
+            depth_cutoff: false,
         }
     }
 
@@ -1971,6 +2161,8 @@ mod tests {
             max_ply: 0,
             deadline: None,
             aborted: false,
+            stop_flag: None,
+            depth_cutoff: false,
         };
         let mut state = 0x2545_F491_4F6C_DD1Du64;
         let mut rand = move |n: usize| {

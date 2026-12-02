@@ -9,7 +9,7 @@ use sekirei_core::{
     movegen::{generate_legal_moves, is_in_check},
     mv::Move,
     piece::PieceKind,
-    sfen::{PositionHistory, STARTPOS_SFEN},
+    sfen::PositionHistory,
     square::Square,
 };
 
@@ -132,68 +132,129 @@ pub fn csa_to_move(board: &mut Board, token: &str) -> Option<Move> {
 ///
 /// Floodgate normally sends the standard initial position, but relying on that
 /// silently corrupts handicap/opening games and makes protocol bugs look like
-/// search mates. Convert the position block to the engine's already-tested SFEN
-/// parser instead of duplicating board construction here.
+/// search mates. The block is applied to a 9x9 grid and then converted to the
+/// engine's already-tested SFEN parser.
+///
+/// Supported CSA V2.2 forms, in order:
+/// * `PI` (optionally followed by `XXKK` removals, e.g. `PI82HI22KA`) or a
+///   full `P1`..`P9` board; with neither, the board starts empty.
+/// * Individual placements `P+XXKK...` / `P-XXKK...`, any number of 4-char
+///   units per line. `00` puts the piece in hand; `00AL` gives that side every
+///   remaining non-king piece.
+/// * The legacy compact hand form `+02FU` (count, piece) kept for older logs.
 pub(crate) fn base_board_from_csa_position(lines: &[String]) -> Result<Board, String> {
-    if lines.iter().any(|line| line == "PI") && !lines.iter().any(|line| line.starts_with("P1")) {
-        if lines
-            .iter()
-            .any(|line| line.starts_with('P') && line != "PI")
-        {
-            return Err("CSA PI position has unsupported piece overrides".into());
-        }
-        let sides: Vec<_> = lines
-            .iter()
-            .filter(|line| line.as_str() == "+" || line.as_str() == "-")
-            .collect();
-        return match sides.as_slice() {
-            [] => Ok(Board::startpos()),
-            [side] if side.as_str() == "+" => Ok(Board::startpos()),
-            [side] if side.as_str() == "-" => {
-                Board::from_sfen(&STARTPOS_SFEN.replacen(" b ", " w ", 1))
-            }
-            _ => Err("CSA position has conflicting side-to-move markers".into()),
-        };
-    }
-    let mut ranks = Vec::with_capacity(9);
-    let mut hand = String::new();
+    type Cell = Option<(bool, PieceKind)>;
+    let mut grid: [[Cell; 9]; 9] = [[None; 9]; 9]; // [rank-1][file-1]
+    let mut hands = [[0u32; 7]; 2]; // [black?0:1][hand index]
     let mut side = None;
+    let mut saw_rows = false;
+    let mut saw_pi = false;
+    let mut all_rest: Option<bool> = None;
+
+    let hand_index = |kind: PieceKind| -> Option<usize> {
+        Some(match kind {
+            PieceKind::Fu => 0,
+            PieceKind::Kyou => 1,
+            PieceKind::Kei => 2,
+            PieceKind::Gin => 3,
+            PieceKind::Kin => 4,
+            PieceKind::Kaku => 5,
+            PieceKind::Hisha => 6,
+            _ => return None,
+        })
+    };
+    let parse_square = |text: &str| -> Option<(usize, usize)> {
+        let bytes = text.as_bytes();
+        let file = (bytes[0] as char).to_digit(10)? as usize;
+        let rank = (bytes[1] as char).to_digit(10)? as usize;
+        if (1..=9).contains(&file) && (1..=9).contains(&rank) {
+            Some((file, rank))
+        } else {
+            None
+        }
+    };
 
     for line in lines {
-        if line.starts_with("P+") || line.starts_with("P-") {
-            if line.len() != 6 {
-                return Err(format!("invalid CSA hand line: {line}"));
+        if let Some(rest) = line.strip_prefix("PI") {
+            if saw_pi || saw_rows {
+                return Err("CSA position has more than one initial board".into());
             }
-            let color = &line[1..2];
-            let count: u32 = line[2..4]
-                .parse()
-                .map_err(|_| format!("invalid CSA hand count: {line}"))?;
-            let kind =
-                csa_piece(&line[4..]).ok_or_else(|| format!("unknown CSA hand piece: {line}"))?;
-            if kind == PieceKind::Ou || !kind.is_hand_piece() {
-                return Err(format!("invalid CSA hand piece: {line}"));
+            saw_pi = true;
+            let start = Board::startpos();
+            for rank in 1..=9u8 {
+                for file in 1..=9u8 {
+                    grid[rank as usize - 1][file as usize - 1] = start
+                        .piece_at(Square::from_shogi(file, rank))
+                        .map(|piece| (piece.color == Color::Black, piece.kind));
+                }
             }
-            let ch = sfen_piece(kind, color == "+");
-            if count > 1 {
-                hand.push_str(&count.to_string());
+            if rest.len() % 4 != 0 || !rest.is_ascii() {
+                return Err(format!("invalid CSA PI removals: {line}"));
             }
-            hand.push_str(&ch);
+            for unit in rest.as_bytes().chunks(4) {
+                let unit = std::str::from_utf8(unit).expect("ascii");
+                let (file, rank) = parse_square(&unit[..2])
+                    .ok_or_else(|| format!("invalid CSA PI square: {line}"))?;
+                let kind =
+                    csa_piece(&unit[2..]).ok_or_else(|| format!("unknown CSA PI piece: {line}"))?;
+                let cell = &mut grid[rank - 1][file - 1];
+                if cell.map(|(_, k)| k) != Some(kind) {
+                    return Err(format!("CSA PI removal does not match the board: {line}"));
+                }
+                *cell = None;
+            }
+        } else if line.starts_with("P+") || line.starts_with("P-") {
+            let black = line.as_bytes()[1] == b'+';
+            let units = &line[2..];
+            if units.is_empty() || units.len() % 4 != 0 || !units.is_ascii() {
+                return Err(format!("invalid CSA placement line: {line}"));
+            }
+            for unit in units.as_bytes().chunks(4) {
+                let unit = std::str::from_utf8(unit).expect("ascii");
+                let (square, code) = unit.split_at(2);
+                if square == "00" && code == "AL" {
+                    if all_rest.is_some() {
+                        return Err(format!("CSA position repeats AL: {line}"));
+                    }
+                    all_rest = Some(black);
+                    continue;
+                }
+                let kind = csa_piece(code)
+                    .ok_or_else(|| format!("unknown CSA placement piece: {line}"))?;
+                if square == "00" {
+                    let index = hand_index(kind)
+                        .ok_or_else(|| format!("invalid CSA hand piece: {line}"))?;
+                    hands[usize::from(!black)][index] += 1;
+                    continue;
+                }
+                let (file, rank) = parse_square(square)
+                    .ok_or_else(|| format!("invalid CSA placement square: {line}"))?;
+                let cell = &mut grid[rank - 1][file - 1];
+                if cell.is_some() {
+                    return Err(format!("CSA placement square is occupied: {line}"));
+                }
+                *cell = Some((black, kind));
+            }
         } else if line.len() >= 2 && line.as_bytes()[0] == b'P' {
             let rank = line.as_bytes()[1];
             if !(b'1'..=b'9').contains(&rank) {
                 continue;
             }
-            let mut row = String::new();
-            let mut width = 0usize;
+            if saw_pi {
+                return Err("CSA position mixes PI with P1..P9 rows".into());
+            }
+            saw_rows = true;
+            let row = &mut grid[usize::from(rank - b'1')];
             for index in 0..9 {
                 let start = 2 + index * 3;
                 let cell = line
                     .get(start..line.len().min(start + 3))
                     .unwrap_or("")
                     .trim();
+                // Columns run from file 9 (left) to file 1 (right).
+                let slot = &mut row[8 - index];
                 if cell.is_empty() || cell == "*" {
-                    row.push('1');
-                    width += 1;
+                    *slot = None;
                     continue;
                 }
                 if cell.len() != 3 {
@@ -206,47 +267,106 @@ pub(crate) fn base_board_from_csa_position(lines: &[String]) -> Result<Board, St
                 };
                 let kind = csa_piece(&cell[1..])
                     .ok_or_else(|| format!("unknown CSA position piece: {cell}"))?;
-                row.push_str(&sfen_piece(kind, color));
-                width += 1;
+                *slot = Some((color, kind));
             }
-            if width != 9 {
+            if line.len() > 2 + 9 * 3 && !line[2 + 9 * 3..].trim().is_empty() {
                 return Err(format!("CSA position rank {} has wrong width", rank - b'0'));
             }
-            ranks.push((rank - b'0', row));
         } else if line == "+" || line == "-" {
+            if side.is_some() {
+                return Err("CSA position has conflicting side-to-move markers".into());
+            }
             side = Some(if line == "+" { 'b' } else { 'w' });
         } else if (line.starts_with('+') || line.starts_with('-')) && line.len() == 5 {
-            let color = &line[..1];
+            let black = line.starts_with('+');
             let kind =
                 csa_piece(&line[3..]).ok_or_else(|| format!("unknown CSA hand piece: {line}"))?;
-            let count = &line[1..3];
-            let count: u32 = count
+            let count: u32 = line[1..3]
                 .parse()
                 .map_err(|_| format!("invalid CSA hand count: {line}"))?;
-            let ch = sfen_piece(kind, color == "+");
-            if ch.len() != 1 || kind == PieceKind::Ou {
-                return Err(format!("invalid CSA hand piece: {line}"));
+            let index =
+                hand_index(kind).ok_or_else(|| format!("invalid CSA hand piece: {line}"))?;
+            hands[usize::from(!black)][index] += count;
+        }
+    }
+
+    if let Some(black) = all_rest {
+        const TOTAL: [u32; 7] = [18, 4, 4, 4, 4, 2, 2];
+        let mut used = [0u32; 7];
+        for (kind_index, total) in hands[0].iter().zip(hands[1].iter()).enumerate() {
+            used[kind_index] = total.0 + total.1;
+        }
+        for (_, kind) in grid.iter().flatten().flatten() {
+            if let Some(index) = hand_index(kind.unpromoted()) {
+                used[index] += 1;
+            }
+        }
+        for index in 0..7 {
+            let rest = TOTAL[index]
+                .checked_sub(used[index])
+                .ok_or("CSA position has more pieces than a shogi set")?;
+            hands[usize::from(!black)][index] += rest;
+        }
+    }
+
+    let mut board_part = String::new();
+    for (rank_index, row) in grid.iter().enumerate() {
+        if rank_index > 0 {
+            board_part.push('/');
+        }
+        let mut empty = 0;
+        for cell in row.iter().rev() {
+            match cell {
+                None => empty += 1,
+                Some((black, kind)) => {
+                    if empty > 0 {
+                        board_part.push_str(&empty.to_string());
+                        empty = 0;
+                    }
+                    board_part.push_str(&sfen_piece(*kind, *black));
+                }
+            }
+        }
+        if empty > 0 {
+            board_part.push_str(&empty.to_string());
+        }
+    }
+    const HAND_ORDER: [usize; 7] = [6, 5, 4, 3, 2, 1, 0];
+    const HAND_KINDS: [PieceKind; 7] = [
+        PieceKind::Fu,
+        PieceKind::Kyou,
+        PieceKind::Kei,
+        PieceKind::Gin,
+        PieceKind::Kin,
+        PieceKind::Kaku,
+        PieceKind::Hisha,
+    ];
+    let mut hand = String::new();
+    for (color, counts) in hands.iter().enumerate() {
+        for index in HAND_ORDER {
+            let count = counts[index];
+            if count == 0 {
+                continue;
             }
             if count > 1 {
                 hand.push_str(&count.to_string());
             }
-            hand.push_str(&ch);
+            hand.push_str(&sfen_piece(HAND_KINDS[index], color == 0));
         }
     }
-
-    if ranks.len() != 9 {
+    let side = match side {
+        Some(side) => side,
+        // A bare `PI` block conventionally starts with Black to move.
+        None if saw_pi && !saw_rows => 'b',
+        None => return Err("CSA position is missing side to move".to_owned()),
+    };
+    if !saw_pi && !saw_rows && grid.iter().flatten().all(Option::is_none) {
         return Err("CSA position is missing ranks".into());
     }
-    ranks.sort_by_key(|(rank, _)| *rank);
-    let board_part = ranks
-        .into_iter()
-        .map(|(_, row)| row)
-        .collect::<Vec<_>>()
-        .join("/");
     let sfen = format!(
         "{} {} {} 1",
         board_part,
-        side.ok_or_else(|| "CSA position is missing side to move".to_owned())?,
+        side,
         if hand.is_empty() { "-" } else { &hand }
     );
     Board::from_sfen(&sfen)
@@ -477,7 +597,8 @@ mod tests {
         let white = board_from_csa_position(&["PI".into(), "-".into()]).unwrap();
         assert_eq!(white.side_to_move, Color::White);
         assert!(board_from_csa_position(&["PI".into(), "+".into(), "-".into()]).is_err());
-        assert!(board_from_csa_position(&["PI".into(), "P+00FU".into()]).is_err());
+        // A placement onto an occupied square is rejected.
+        assert!(board_from_csa_position(&["PI".into(), "P+77FU".into()]).is_err());
         assert!(board_from_csa_position(&["PI".into(), "+7776FU".into()]).is_ok());
         assert!(board_from_csa_position(&["PI".into(), "+7776FU,T1".into()]).is_ok());
         assert!(board_from_csa_position(&["PI".into(), "-7776FU".into()]).is_err());
@@ -597,9 +718,14 @@ mod tests {
         assert!(board_from_csa_position(&short_hand).is_err());
 
         let mut doubled_hand = start_position();
-        doubled_hand.push("P+02FU".into());
-        let parsed = board_from_csa_position(&doubled_hand).expect("valid counted hand");
+        doubled_hand.push("P+00FU00FU".into());
+        let parsed = board_from_csa_position(&doubled_hand).expect("valid two-unit hand line");
         assert_eq!(parsed.hand(Color::Black).get(PieceKind::Fu), 2);
+
+        // `02` is a square in CSA V2.2, not a count; file 0 is off the board.
+        let mut counted = start_position();
+        counted.push("P+02FU".into());
+        assert!(board_from_csa_position(&counted).is_err());
 
         let mut ignored_rank = start_position();
         ignored_rank.insert(0, "P0+FU".into());
@@ -625,6 +751,49 @@ mod tests {
             assert!(
                 board_from_csa_position(&lines).is_err(),
                 "accepted {invalid}"
+            );
+        }
+    }
+
+    /// Expected SFENs were produced by cshogi 1.3.3 `CSA.Parser.parse_str`
+    /// (the `AL` case, which cshogi does not parse, was checked by hand).
+    #[test]
+    fn csa_v22_individual_placement_matches_cshogi() {
+        let cases: [(&[&str], &str); 4] = [
+            (
+                &["PI", "P+00KI00FU", "P-00HI", "+"],
+                "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b GPr 1",
+            ),
+            (
+                &["PI82HI22KA", "-"],
+                "lnsgkgsnl/9/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL w - 1",
+            ),
+            (
+                &["P-11OU", "P+13FU33KA00HI", "+"],
+                "8k/9/6B1P/9/9/9/9/9/9 b R 1",
+            ),
+            (
+                &["P-51OU", "P+53KI00KI", "P-00AL", "+"],
+                "4k4/9/4G4/9/9/9/9/9/9 b G2r2b2g4s4n4l18p 1",
+            ),
+        ];
+        for (lines, sfen) in cases {
+            let lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+            let parsed = base_board_from_csa_position(&lines)
+                .unwrap_or_else(|error| panic!("{lines:?}: {error}"));
+            let expected = Board::from_sfen(sfen).unwrap();
+            assert_eq!(parsed.hash(), expected.hash(), "{lines:?}");
+        }
+        for bad in [
+            &["PI82KA", "+"][..],
+            &["PI", "P+00AL", "P-00AL", "+"],
+            &["PI", "P+00OU", "+"],
+            &["PI", "P+5", "+"],
+        ] {
+            let lines: Vec<String> = bad.iter().map(|line| (*line).to_owned()).collect();
+            assert!(
+                base_board_from_csa_position(&lines).is_err(),
+                "accepted {bad:?}"
             );
         }
     }
