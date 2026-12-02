@@ -1365,6 +1365,7 @@ impl CsaClient {
                         .expect("our move is guarded by the tournament ply boundary");
                     // Read T{units} from the server echo and debit our clock.
                     let mut our_move_recorded = false;
+                    let mut our_used_units: Option<u64> = None;
                     let echo_window = self.active_receive_window(OWN_MOVE_ECHO_DEADLINE);
                     loop {
                         let t_line = self.recv_active("own_move_echo_or_result", &echo_window)?;
@@ -1433,6 +1434,7 @@ impl CsaClient {
                                 return Ok(GameResult::Aborted);
                             };
                             time_left_ms = remaining_ms;
+                            our_used_units = Some(used_units);
                             eprintln!(
                                 "[csa] used {}ms, remaining {}s",
                                 used_ms,
@@ -1460,7 +1462,12 @@ impl CsaClient {
                         && !our_move_recorded
                         && let Some(csa_move) = result.csa_move.as_deref()
                     {
-                        record.append(csa_move);
+                        // Keep each move's consumed time (`+7776FU,T3`), as the
+                        // tournament rules require a move and time log.
+                        match our_used_units {
+                            Some(units) => record.append(&format!("{csa_move},T{units}")),
+                            None => record.append(csa_move),
+                        }
                     }
                     if record.as_ref().is_some_and(|record| !record.healthy()) {
                         eprintln!("[csa] aborting game: move record write failed");
@@ -1579,7 +1586,10 @@ impl CsaClient {
                                 continue;
                             };
                             if let Some(record) = record.as_mut() {
-                                record.append(bare_move);
+                                match parse_time_from_echo(&line) {
+                                    Some(units) => record.append(&format!("{bare_move},T{units}")),
+                                    None => record.append(bare_move),
+                                }
                                 if !record.healthy() {
                                     eprintln!(
                                         "[csa] aborting game: opponent move record write failed"
@@ -4343,7 +4353,7 @@ mod tests {
         let record = fs::read_to_string(&records[0]).unwrap();
         assert!(record.contains("#WIN"));
         assert!(record.lines().any(|line| line == "PI"));
-        assert!(record.lines().any(|line| line == "+7776FU"));
+        assert!(record.lines().any(|line| line == "+7776FU,T3"));
         assert_eq!(
             record.lines().filter(|line| line.starts_with('+')).count(),
             1
