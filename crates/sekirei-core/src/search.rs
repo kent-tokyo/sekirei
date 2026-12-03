@@ -4581,6 +4581,8 @@ pub struct SpecSearchInfo {
     /// Number of depth iterations where speculation was launched.
     pub spec_total: u32,
     /// MultiPV results: [(move, score)] ordered best-first. Index 0 == best_move.
+    /// Scores never increase down the list: a later line's score is capped at
+    /// the score of the line above it, whose search also covered that move.
     pub pv_list: Vec<(Move, i32)>,
     /// Legal principal-variation prefix reconstructed from exact TT entries.
     ///
@@ -4818,6 +4820,13 @@ impl SpeculativeSearcher {
                     }
                     None => break,
                 }
+            }
+            // Each line's search included every later line's move, so its
+            // score bounds theirs. A later line can still come back higher
+            // when parallel helpers leave it a different tree (#312); report
+            // it at the bound instead of above the line that beat it.
+            for i in 1..depth_pv.len() {
+                depth_pv[i].1 = depth_pv[i].1.min(depth_pv[i - 1].1);
             }
             let m = depth_pv.first().map(|&(mv, _)| mv);
             let score = depth_pv.first().map(|&(_, s)| s).unwrap_or(NEG_INF);
