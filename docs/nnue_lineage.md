@@ -1,0 +1,59 @@
+# NNUE lineage and provenance
+
+This page records where each Sekirei HalfKP network came from: its teacher,
+its data recipe and its parent. Every new network or teacher dataset must add
+an entry here before it is used in a tournament or published. Raw data and
+weights stay outside Git; this page records identities and sources.
+
+## Summary
+
+Every Sekirei HalfKP network descends from self-play that started with the
+**material evaluator**. Each later generation was taught by Sekirei's own
+previous network. No Suisho5 or other external evaluator, label, position set
+or weight was used at any stage.
+
+```text
+gen0 data: Sekirei gensfen v0.3.54 (c6d1437), material evaluator, depth 8, random plies 8
+Mac (2026-09-29..10-01): nn_gen0 -> ... -> nn_gen8e -> nn_gen9      (24 nets, teachers nn_gen0b..nn_gen9)
+cloud: nn_g10_base (init nn_gen9.pt) -> nn_g11 -> nn_g12e1 -> nn_g14 -> nn_pool
+       -> nn_r1 -> nn_r2 -> nn_r3 -> nn_r4 -> nn_r6                  (teachers nn_g10_base..nn_r4, data gen11..gen65)
+Mac (2026-11-28..): r6 self-play, 60.4M positions -> candidate A (256x2), candidate B (512x2)
+```
+
+## Sources
+
+| Step | Source | What it states |
+|---|---|---|
+| gen0 to r6 chain | Owner metadata in the private state ledger on the Mac: `~/.local/state/sekirei/nnue-public-qualification/20261018T202833Z-shared-host/release-bundle/metadata/` (`owner-holdout-scope.json`, `owner-freeze.json`, `owner-training-manifest.json`) | Full lineage; `teacher_chain` with gen0 on the material evaluator; SHA-256 of `nn_g10_base`..`nn_r6` and `nn_gen9`; "no Suisho5 or other external evaluator, label, position set or weight at any stage" |
+| r6 | Public [v0.5.0 release](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.0) asset `sekirei-halfkp-r6-v0.5.0-bundle.tar.xz` (SHA-256 `b9e8c05a5a277e52c742a0461d26714a276c5d23b03ca264072aa3f6855a026c`), files `model-card.json` and `training/dataset-manifest.json` | `external_teacher_used: false`; teacher `nn_r4.bin` through Sekirei gensfen self-play; data gen50..gen65 (gensfen depth 6, random plies 8), 19,804,530 training positions from 289,998 games; trained from `nn_r4.pt` |
+| r3 | [weights/candidates/sekirei-halfkp-r3.json](../weights/candidates/sekirei-halfkp-r3.json) | Teacher "Sekirei self-play with the current in-house checkpoint", `external_teacher_used: false`, parent `nn_r2` |
+| r6 identity | [weights/sekirei-halfkp-r6-v0.5.0.json](../weights/sekirei-halfkp-r6-v0.5.0.json) | SHA-256 `634bdf527e7306045c8278df1d5311777561dfb09c1ebe6829ff3f4d883cc469`, CC BY 4.0, Sekirei project |
+
+## Networks trained on the 2026-11-28 self-play data
+
+| Item | Value |
+|---|---|
+| Teacher | r6 (SHA-256 `634bdf52…`), `FV_SCALE=24` |
+| Generator | `gensfen` example at commit `6f191f4`, `--depth 8 --nodes 12000 --random-plies 8 --max-ply 256`, 3 workers, seed `10000*w + c` per 2000-game chunk |
+| Data | 60,383,618 positions (pilot 1,365,395 + 438 zstd chunks), 2026-11-28..11-30, stored under `~/sekirei_data/selfplay-r6-d8-20261128/` |
+| Split and pack | 2% validation by whole game, `halfkp_pack pack` |
+| Training | `scripts/train_halfkp.py --fact`, from scratch, 4 epochs, lr 5e-4, lam 1.0, scale 400 |
+| Candidate A | HalfKP 256x2-32-32, SHA-256 `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f`; standard SPRT vs r6 H1 on 2026-12-01 (1,315 pairs, +35.4±13.3 Elo) |
+| Candidate B | HalfKP 512x2-32-32 (`--half 512`, engine feature `halfkp_l1_512`); training finished 2026-12-03; SPRT vs candidate A in progress |
+
+Neither candidate is published. Publishing needs the owner's explicit approval.
+
+## Known gaps
+
+- The initial parameters of `nn_gen0` are not recorded. The Mac trainer of that
+  time (`data/selfplay/nnue/train_halfkp.py`, `mac_nnue_ctl.sh`) was never
+  committed. Its committed successor (22b12de) initialises uniformly in
+  ±0.05 when `--init` is absent, so a random start is likely but unconfirmed.
+- Per-step records for `nn_gen0`..`nn_gen9` (which generation's data, which
+  init) survive only as fragments. The originals (`nnue_ctl.log`,
+  `nnue_gen0.log`, Mac `data/selfplay/nnue/gen0..gen10`) were probably moved to
+  the external SSD `ESD-EPA` on 2026-11-30 and have not been checked yet.
+- r6's 32 raw training shards are unavailable
+  ([#284](https://github.com/kent-tokyo/sekirei/issues/284)). The "no external
+  teacher" statement rests on the owner records above, not on a re-check of raw
+  data.

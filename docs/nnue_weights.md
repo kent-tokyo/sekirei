@@ -14,7 +14,8 @@ outside Git.
 | `nn_r3` | HalfKP 256x2-32-32, `FV_SCALE=24` | Historical local candidate; binary not distributed in Git. |
 
 Use [weights/README.md](../weights/README.md) for downloads, checksums, and
-loading commands. Both distributed weights are CC BY 4.0. The r6
+loading commands. The teacher lineage of every network is in
+[nnue_lineage.md](nnue_lineage.md). Both distributed weights are CC BY 4.0. The r6
 [qualification record](../weights/releases/README.md) gives exact source,
 settings, and results. Its material gates do not establish an external rating,
 a default-selection decision, or WASM/mobile qualification.

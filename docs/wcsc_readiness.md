@@ -103,11 +103,11 @@ DfPn（MATE / NO_MATE / UNKNOWN）とSekireiの判定を局面ごとに比べま
 ソースはMIT OR Apache-2.0、Sekireiが作った評価関数はCC BY 4.0です（[NNUE-LICENSE.md](../NNUE-LICENSE.md)）。
 外部のエンジン・評価関数・定跡は使いません。Suisho5などの他者の成果物は測定以外に使いません。
 
-評価関数の出所:
+評価関数の出所（詳細は[NNUEの系譜](nnue_lineage.md)）:
 
 | 候補 | 教師データ | 状態 |
 |---|---|---|
-| r6（HalfKP 256） | 1,980万局面の自前学習。原データ32shardは所在不明（[#284](https://github.com/kent-tokyo/sekirei/issues/284)） | 出所の説明が弱い。大会では新しい重みを優先する |
+| r6（HalfKP 256） | 1,980万局面の自前学習。系譜は駒得評価の自己対局（gen0）から自前ネットのみで連続（[系譜](nnue_lineage.md)）。原データ32shardは所在不明（[#284](https://github.com/kent-tokyo/sekirei/issues/284)） | 出所は記録で説明できる。nn_gen0の初期値など一部は未記録 |
 | 自己対局データで学習した新しい重み | r6を使ったSekirei同士の自己対局6,038万局面（2026-11-28〜30、`gensfen`、深さ8・1.2万ノード） | 教師データの生成条件と保存先が揃っている |
 
 アピール文書には、教師データがSekirei自身の自己対局であること、r6がその種であること、
