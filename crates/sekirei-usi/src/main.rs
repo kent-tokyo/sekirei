@@ -45,6 +45,7 @@ mod book_log;
 mod declaration;
 mod go;
 mod invariant;
+mod mate_cmd;
 mod session;
 #[cfg(feature = "opening-book")]
 use book::{Book, BookProvenance};
@@ -1943,6 +1944,34 @@ fn main() {
                 // Abort any in-flight search and join before starting a new one.
                 // suppress_bm stays false so the dying thread still emits bestmove.
                 abort_and_join_inflight_search(&mut search_abort, &mut search_handle);
+                if let Some(time_limit) = mate_cmd::parse_go_mate(rest) {
+                    // Tsume search: answers with `checkmate ...`, never `bestmove`.
+                    active_ponder = false;
+                    ponder_go_args = None;
+                    pending_declaration = false;
+                    declaration_waits_for_stop = false;
+                    suppress_bm.store(false, Ordering::Relaxed);
+                    let generation = search_generation.fetch_add(1, Ordering::AcqRel) + 1;
+                    let stop = Arc::new(AtomicBool::new(false));
+                    search_abort = Some(Arc::clone(&stop));
+                    let limits = mate_cmd::limits(time_limit, stop);
+                    let board2 = board.clone();
+                    let search_generation2 = Arc::clone(&search_generation);
+                    search_handle = Some(spawn_search_thread(move || {
+                        let started = Instant::now();
+                        let report = sekirei_core::mate::solve_mate_report(&board2, limits);
+                        if search_generation2.load(Ordering::Acquire) != generation {
+                            return;
+                        }
+                        let elapsed_ms = started.elapsed().as_millis() as u64;
+                        let mut out = io::stdout().lock();
+                        for line in mate_cmd::render(&report, elapsed_ms) {
+                            writeln!(out, "{line}").ok();
+                        }
+                        out.flush().ok();
+                    }));
+                    continue;
+                }
                 let pondering = rest.split_whitespace().any(|t| t == "ponder");
                 let infinite = rest.split_whitespace().any(|t| t == "infinite");
                 active_ponder = pondering;
