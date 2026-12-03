@@ -52,9 +52,12 @@ def load_cases(path: Path) -> list[dict]:
     ]
 
 
-def run_probe(probe: Path, cases: list[dict], max_ply: int, nodes: int) -> dict[str, dict]:
+def run_probe(
+    probe: Path, cases: list[dict], max_ply: int, nodes: int, with_dfpn: bool = False
+) -> dict[str, dict]:
     stdin = "".join(f"{c['id']}\t{c['sfen']}\t{max_ply}\t{nodes}\n" for c in cases)
-    done = subprocess.run([str(probe)], input=stdin, text=True, capture_output=True)
+    command = [str(probe)] if with_dfpn else [str(probe), "--skip-dfpn"]
+    done = subprocess.run(command, input=stdin, text=True, capture_output=True)
     if done.returncode:
         raise SystemExit(done.stderr.strip() or "probe failed")
     return {row["id"]: row for row in map(json.loads, done.stdout.splitlines())}
@@ -95,6 +98,11 @@ def main() -> int:
     parser.add_argument("--max-ply", type=int, default=31)
     parser.add_argument("--nodes", type=int, default=2_000_000)
     parser.add_argument("--cshogi-nodes", type=int, default=None)
+    parser.add_argument(
+        "--with-dfpn",
+        action="store_true",
+        help="also run the slower bounded DfpnSolver in the probe (diagnostic only)",
+    )
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
 
@@ -107,7 +115,7 @@ def main() -> int:
         raise SystemExit(f"cshogi {version} found; the oracle is pinned to {REQUIRED_CSHOGI}")
 
     cases = load_cases(args.corpus)
-    sekirei = run_probe(args.probe, cases, args.max_ply, args.nodes)
+    sekirei = run_probe(args.probe, cases, args.max_ply, args.nodes, args.with_dfpn)
     cs_nodes = args.cshogi_nodes or args.nodes
     failures: list[dict] = []
     tally: Counter = Counter()

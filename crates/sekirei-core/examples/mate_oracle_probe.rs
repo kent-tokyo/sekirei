@@ -9,6 +9,12 @@
 //! its verified mating line, plus the bounded `DfpnSolver` result. It is a
 //! diagnostic for `scripts/compare_cshogi_mate_oracle.py`; neither solver's
 //! answer is assumed correct here.
+//!
+//! Pass `--skip-dfpn` to leave out the bounded `DfpnSolver` run (its JSON
+//! field becomes `null`); that solver is far slower at long ply limits.
+//! Pass `--eval PATH` to load an evaluator first, as the USI engine does
+//! before `go mate`; the mate solvers never evaluate, so this only measures
+//! evaluator bookkeeping overhead.
 
 use std::io::{BufRead, Write};
 
@@ -20,6 +26,15 @@ fn main() {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
+    let args: Vec<String> = std::env::args().collect();
+    let skip_dfpn = args.iter().any(|arg| arg == "--skip-dfpn");
+    if let Some(path) = args
+        .iter()
+        .position(|arg| arg == "--eval")
+        .and_then(|i| args.get(i + 1))
+    {
+        sekirei_core::nnue::load_evaluator(std::path::Path::new(path)).expect("load evaluator");
+    }
     for line in stdin.lock().lines() {
         let line = line.expect("read stdin");
         if line.trim().is_empty() {
@@ -48,22 +63,33 @@ fn main() {
         );
         let mate_ms = started.elapsed().as_secs_f64() * 1000.0;
         let pv: Vec<String> = report.line.iter().map(|&m| move_to_usi(m)).collect();
-        let dfpn = DfpnSolver.solve(
-            &board,
-            DfpnConfig {
-                max_depth: max_ply.min(u32::from(u16::MAX)) as u16,
-                node_limit,
-                ..DfpnConfig::default()
-            },
-        );
-        let dfpn_outcome = match dfpn.outcome {
-            DfpnOutcome::Proven => "mate",
-            DfpnOutcome::Disproven => "no_mate",
-            DfpnOutcome::Unknown => "unknown",
+        let dfpn_json = if skip_dfpn {
+            "null".to_string()
+        } else {
+            let dfpn = DfpnSolver.solve(
+                &board,
+                DfpnConfig {
+                    max_depth: max_ply.min(u32::from(u16::MAX)) as u16,
+                    node_limit,
+                    ..DfpnConfig::default()
+                },
+            );
+            let dfpn_outcome = match dfpn.outcome {
+                DfpnOutcome::Proven => "mate",
+                DfpnOutcome::Disproven => "no_mate",
+                DfpnOutcome::Unknown => "unknown",
+            };
+            format!(
+                "{{\"outcome\":\"{dfpn_outcome}\",\"aborted\":{},\"nodes\":{},\"move\":{}}}",
+                dfpn.aborted,
+                dfpn.nodes,
+                dfpn.best_move
+                    .map_or("null".to_string(), |m| format!("\"{}\"", move_to_usi(m))),
+            )
         };
         writeln!(
             out,
-            "{{\"id\":\"{id}\",\"outcome\":\"{}\",\"stop\":{},\"move\":{},\"pv\":[{}],\"nodes\":{},\"ms\":{mate_ms:.3},\"dfpn\":{{\"outcome\":\"{dfpn_outcome}\",\"aborted\":{},\"nodes\":{},\"move\":{}}}}}",
+            "{{\"id\":\"{id}\",\"outcome\":\"{}\",\"stop\":{},\"move\":{},\"pv\":[{}],\"nodes\":{},\"ms\":{mate_ms:.3},\"dfpn\":{dfpn_json}}}",
             report.outcome.code(),
             report
                 .stop
@@ -76,10 +102,6 @@ fn main() {
                 .collect::<Vec<_>>()
                 .join(","),
             report.nodes,
-            dfpn.aborted,
-            dfpn.nodes,
-            dfpn.best_move
-                .map_or("null".to_string(), |m| format!("\"{}\"", move_to_usi(m))),
         )
         .unwrap();
     }
