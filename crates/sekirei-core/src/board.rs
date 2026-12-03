@@ -819,6 +819,21 @@ impl Board {
         token
     }
 
+    /// Apply a move updating the hash and ply but not any evaluator state.
+    /// For move-tree searches that never evaluate (the mate solver); pair it
+    /// with [`Board::undo_move_without_eval`]. Evaluator accumulators are left
+    /// as they were, so they stay valid once every such move is undone.
+    #[inline(always)]
+    pub(crate) fn do_move_without_eval(&mut self, m: Move) -> MoveToken {
+        self.do_move_impl::<false, true, true>(m)
+    }
+
+    /// Undo a move made by [`Board::do_move_without_eval`].
+    #[inline(always)]
+    pub(crate) fn undo_move_without_eval(&mut self, token: MoveToken) {
+        self.undo_move_impl::<false, true, true>(token);
+    }
+
     /// Apply a pawn drop for a short-lived uchifuzume probe. Only the board
     /// occupancy and hand are changed; metadata and side-to-move remain
     /// untouched because the probe already knows both values.

@@ -207,6 +207,23 @@ impl CheckSquares {
         CheckSquares(s)
     }
 
+    /// Squares where some hand piece kind would give direct check when
+    /// dropped (before excluding occupied squares).
+    #[inline]
+    pub fn drop_squares(&self) -> Bitboard {
+        [
+            PieceKind::Fu,
+            PieceKind::Kyou,
+            PieceKind::Kei,
+            PieceKind::Gin,
+            PieceKind::Kin,
+            PieceKind::Kaku,
+            PieceKind::Hisha,
+        ]
+        .iter()
+        .fold(Bitboard::EMPTY, |acc, kind| acc | self.0[kind.index()])
+    }
+
     /// Whether `m` gives direct check (as [`move_gives_direct_check`]).
     #[inline]
     pub fn gives_direct_check(&self, m: Move) -> bool {
@@ -2266,6 +2283,17 @@ pub(crate) fn generate_moves_into_fixed(board: &Board, moves: &mut FixedMoveList
 
 #[inline(always)]
 fn generate_moves_into_sink(board: &Board, moves: &mut impl MoveSink) {
+    generate_moves_with_drop_mask_into_sink(board, Bitboard::FULL, moves);
+}
+
+/// Pseudo-legal moves like [`generate_moves_into_sink`], with drops limited
+/// to `drop_mask`. Board moves are not restricted.
+#[inline(always)]
+fn generate_moves_with_drop_mask_into_sink(
+    board: &Board,
+    drop_mask: Bitboard,
+    moves: &mut impl MoveSink,
+) {
     let color = board.side_to_move;
     let own = board.occ_for(color);
     let enemy = board.occ_for(color.flip());
@@ -2293,10 +2321,10 @@ fn generate_moves_into_sink(board: &Board, moves: &mut impl MoveSink) {
         moves,
     );
 
-    if board.hand(color).is_empty() {
+    if board.hand(color).is_empty() || drop_mask.is_empty() {
         return;
     }
-    gen_drops(board, color, Bitboard::FULL, moves);
+    gen_drops(board, color, drop_mask, moves);
 }
 
 /// Check whether the current position is uchifuzume (drop-pawn checkmate).
@@ -4058,6 +4086,15 @@ impl MoveBuffer {
     pub(crate) fn v2_quiets_outside_check(board: &mut Board) -> Self {
         let mut moves = take_fixed_move_buffer();
         generate_legal_v2_quiets_into_sink(board, &mut moves);
+        Self { moves: Some(moves) }
+    }
+
+    /// Pseudo-legal moves with drops limited to `drop_mask`, for callers that
+    /// filter a small subset (such as checks) and then confirm each survivor
+    /// with [`is_legal_move`].
+    pub(crate) fn pseudo_with_drop_mask(board: &Board, drop_mask: Bitboard) -> Self {
+        let mut moves = take_fixed_move_buffer();
+        generate_moves_with_drop_mask_into_sink(board, drop_mask, &mut moves);
         Self { moves: Some(moves) }
     }
 

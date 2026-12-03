@@ -54,11 +54,12 @@ use web_time::Instant;
 use crate::board::Board;
 use crate::color::Color;
 use crate::movegen::{
-    MoveBuffer, discovered_check_candidates, generate_legal_moves, is_in_check,
-    move_gives_direct_check,
+    CheckSquares, MoveBuffer, discovered_check_candidates, generate_legal_moves, is_in_check,
+    is_legal_move,
 };
 use crate::mv::Move;
 use crate::piece::PieceKind;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -646,8 +647,22 @@ struct PositionFacts {
     bounds: SolvedBounds,
 }
 
+/// A node's moves and the hash after each, in the same order.
+type Expansion = (Vec<Move>, Vec<u64>);
+
+/// df-pn re-enters a node many times; caching its expansion avoids
+/// regenerating moves and child hashes. Bounded so memory stays near the
+/// tables' own size; nodes beyond the bound are simply expanded again.
+const EXPANSION_CACHE_LIMIT: usize = 1 << 20;
+
 struct Solver {
     table: MateMap<(u64, u32), (u64, u64, bool)>,
+    expansions: MateMap<u64, Rc<Expansion>>,
+    /// df-pn+ starting proof numbers of unvisited defender nodes (their
+    /// legal reply count), shared across depths. Only a search-order hint.
+    seeds: MateMap<u64, u64>,
+    /// Latest unfinished (pn, dn) of each position at any depth.
+    progress: MateMap<u64, (u64, u64)>,
     facts: MateMap<u64, PositionFacts>,
     path: Vec<u64>,
     nodes: u64,
@@ -672,6 +687,9 @@ pub fn solve_mate(
 ) -> MateResult {
     let mut solver = Solver {
         table: MateMap::default(),
+        expansions: MateMap::default(),
+        seeds: MateMap::default(),
+        progress: MateMap::default(),
         facts: MateMap::default(),
         path: Vec::new(),
         nodes: 0,
@@ -687,9 +705,9 @@ pub fn solve_mate(
     let mut mate_move = None;
     if solver.lookup(root.hash(), 0).0 == 0 {
         for m in solver.children(&mut root, true) {
-            let tok = root.do_move_for_search(m);
+            let tok = root.do_move_without_eval(m);
             let proven = solver.lookup(root.hash(), 1).0 == 0;
-            root.undo_move_for_search(tok);
+            root.undo_move_without_eval(tok);
             if proven {
                 mate_move = Some(m);
                 break;
@@ -791,6 +809,9 @@ pub struct MateSearchReport {
 pub fn solve_mate_report(board: &Board, limits: MateSearchLimits) -> MateSearchReport {
     let mut solver = Solver {
         table: MateMap::default(),
+        expansions: MateMap::default(),
+        seeds: MateMap::default(),
+        progress: MateMap::default(),
         facts: MateMap::default(),
         path: Vec::new(),
         nodes: 0,
@@ -903,15 +924,23 @@ impl Solver {
             .table
             .get(&(hash, remaining))
             .copied()
-            .unwrap_or((1, 1, false));
+            .or_else(|| self.progress.get(&hash).map(|&(pn, dn)| (pn, dn, false)))
+            .unwrap_or_else(|| (self.seeds.get(&hash).copied().unwrap_or(1), 1, false));
         (pn, dn, path_dependent || conflicted)
     }
 
     fn save_result(&mut self, hash: u64, ply: u32, pn: u64, dn: u64, path_dependent: bool) {
         let remaining = self.max_ply.saturating_sub(ply);
+        if pn != 0 && dn != 0 {
+            // Unfinished numbers only order the search, so they are shared
+            // across depths. Conclusions stay depth-keyed below.
+            self.table.remove(&(hash, remaining));
+            self.progress.insert(hash, (pn, dn));
+            return;
+        }
         self.table
             .insert((hash, remaining), (pn, dn, path_dependent));
-        if path_dependent || self.aborted || (pn != 0 && dn != 0) {
+        if path_dependent || self.aborted {
             return;
         }
         let entry = &mut self.facts.entry(hash).or_default().bounds;
@@ -942,27 +971,48 @@ impl Solver {
         }
     }
 
+    /// Moves of this node and the hash after each. An attacker node also
+    /// seeds its defender children (see [`Solver::seed_defender_child`]).
+    fn expand(&mut self, board: &mut Board, attacker: bool, ply: u32) -> Rc<Expansion> {
+        let moves = self.children(board, attacker);
+        let child_hashes = moves
+            .iter()
+            .map(|&m| {
+                let tok = board.do_move_without_eval(m);
+                let h = board.hash();
+                if attacker && ply < self.max_ply {
+                    self.seed_defender_child(board, h);
+                }
+                board.undo_move_without_eval(tok);
+                h
+            })
+            .collect();
+        Rc::new((moves, child_hashes))
+    }
+
+    /// Give an unvisited defender child (the position after a check) its
+    /// df-pn+ starting numbers: a reply-less position is a terminal mate,
+    /// and otherwise the proof number starts at the number of legal replies.
+    /// Only the terminal case is a conclusion; the count is a search order
+    /// hint that the child's own expansion overwrites.
+    fn seed_defender_child(&mut self, board: &mut Board, hash: u64) {
+        if self.facts.contains_key(&hash) || self.seeds.contains_key(&hash) {
+            return;
+        }
+        let replies = MoveBuffer::legal(board).as_slice().len() as u64;
+        if replies == 0 {
+            self.facts.entry(hash).or_default().terminal = Some((0, INF));
+        } else {
+            self.seeds.insert(hash, replies);
+        }
+    }
+
     /// Attacker: checking moves only. Defender: every legal reply.
     fn children(&self, board: &mut Board, attacker: bool) -> Vec<Move> {
-        let legal = MoveBuffer::legal(board);
         if !attacker {
-            return legal.as_slice().to_vec();
+            return MoveBuffer::legal(board).as_slice().to_vec();
         }
-        let discoverers = discovered_check_candidates(board);
-        let mut checks = Vec::new();
-        for &m in legal.as_slice() {
-            if move_gives_direct_check(board, m) {
-                checks.push(m);
-            } else if m.from.is_some_and(|from| discoverers.contains(from)) {
-                let tok = board.do_move_for_search(m);
-                let check = is_in_check(board, board.side_to_move);
-                board.undo_move_for_search(tok);
-                if check {
-                    checks.push(m);
-                }
-            }
-        }
-        checks
+        legal_checks(board)
     }
 
     fn mid(&mut self, board: &mut Board, th_pn: u64, th_dn: u64, attacker: bool, ply: u32) {
@@ -981,7 +1031,17 @@ impl Solver {
         if self.aborted {
             return;
         }
-        let moves = self.children(board, attacker);
+        let expansion = match self.expansions.get(&hash) {
+            Some(expansion) => Rc::clone(expansion),
+            None => {
+                let expansion = self.expand(board, attacker, ply);
+                if self.expansions.len() < EXPANSION_CACHE_LIMIT {
+                    self.expansions.insert(hash, Rc::clone(&expansion));
+                }
+                expansion
+            }
+        };
+        let (moves, child_hashes) = (&expansion.0, &expansion.1);
         if moves.is_empty() {
             // No checks: the attack fails. No replies to a check: mate.
             let value = if attacker { (INF, 0) } else { (0, INF) };
@@ -993,21 +1053,23 @@ impl Solver {
             self.save_result(hash, ply, INF, 0, false);
             return;
         }
-        let child_hashes: Vec<u64> = moves
-            .iter()
-            .map(|&m| {
-                let tok = board.do_move_for_search(m);
-                let h = board.hash();
-                board.undo_move_for_search(tok);
-                h
-            })
-            .collect();
+        // At a defender node, interpositions dropped on the same square are
+        // usually refuted the same way, so their proof numbers count once
+        // (the group maximum) instead of adding up. This only orders the
+        // search: the node is still proven only when every reply is.
+        let (groups, group_count) = if attacker {
+            (Vec::new(), 0)
+        } else {
+            interposition_groups(moves)
+        };
+        let mut group_max = vec![0u64; group_count];
         self.path.push(hash);
         loop {
             let mut best = 0;
             let mut min = INF;
             let mut second = INF;
             let mut sum = 0u64;
+            group_max.fill(0);
             let mut any_path_dependency = false;
             let mut independent_proof_child = false;
             let mut independent_disproof_child = false;
@@ -1029,7 +1091,15 @@ impl Solver {
                 } else if selected < second {
                     second = selected;
                 }
-                sum = (sum + summed).min(INF);
+                if attacker {
+                    sum = (sum + summed).min(INF);
+                } else {
+                    let slot = &mut group_max[groups[i]];
+                    *slot = (*slot).max(summed);
+                }
+            }
+            if !attacker {
+                sum = group_max.iter().fold(0u64, |acc, &v| (acc + v).min(INF));
             }
             let (pn, dn) = if attacker { (min, sum) } else { (sum, min) };
             if pn >= th_pn || dn >= th_dn || self.aborted {
@@ -1044,24 +1114,83 @@ impl Solver {
                 self.save_result(hash, ply, pn, dn, path_dependent);
                 break;
             }
-            let (cp, cd) = self.lookup(child_hashes[best], ply + 1);
+            let (_, cd) = self.lookup(child_hashes[best], ply + 1);
             let (child_pn, child_dn) = if attacker {
                 (
                     th_pn.min(second.saturating_add(second / 4).saturating_add(1)),
                     th_dn - dn + cd,
                 )
             } else {
+                // The node's proof number only moves once the chosen reply
+                // passes its group's maximum.
                 (
-                    th_pn - pn + cp,
+                    th_pn - pn + group_max[groups[best]],
                     th_dn.min(second.saturating_add(second / 4).saturating_add(1)),
                 )
             };
-            let tok = board.do_move_for_search(moves[best]);
+            let tok = board.do_move_without_eval(moves[best]);
             self.mid(board, child_pn, child_dn, !attacker, ply + 1);
-            board.undo_move_for_search(tok);
+            board.undo_move_without_eval(tok);
         }
         self.path.pop();
     }
+}
+
+/// Every legal move of the side to move that gives check, direct or
+/// discovered. Only check candidates are generated (drops on checking squares,
+/// any move that lands on a checking square or uncovers a slider), and each
+/// candidate is then confirmed legal, so the result equals the legal moves
+/// filtered by "gives check".
+fn legal_checks(board: &mut Board) -> Vec<Move> {
+    let discoverers = discovered_check_candidates(board);
+    let check_squares = CheckSquares::new(board);
+    let pseudo = MoveBuffer::pseudo_with_drop_mask(board, check_squares.drop_squares());
+    let mut checks = Vec::new();
+    for &m in pseudo.as_slice() {
+        let direct = check_squares.gives_direct_check(m);
+        let discovering = m.from.is_some_and(|from| discoverers.contains(from));
+        if !direct && !discovering {
+            continue;
+        }
+        if !is_legal_move(board, m) {
+            continue;
+        }
+        if direct {
+            checks.push(m);
+            continue;
+        }
+        let tok = board.do_move_without_eval(m);
+        let check = is_in_check(board, board.side_to_move);
+        board.undo_move_without_eval(tok);
+        if check {
+            checks.push(m);
+        }
+    }
+    checks
+}
+
+/// Group index per defender reply: drops on the same square share a group,
+/// every other reply has its own. Returns the indices and the group count.
+fn interposition_groups(moves: &[Move]) -> (Vec<usize>, usize) {
+    let mut drop_group = [usize::MAX; 81];
+    let mut count = 0;
+    let groups = moves
+        .iter()
+        .map(|m| {
+            if m.from.is_none() {
+                let slot = &mut drop_group[m.to.index() as usize];
+                if *slot == usize::MAX {
+                    *slot = count;
+                    count += 1;
+                }
+                *slot
+            } else {
+                count += 1;
+                count - 1
+            }
+        })
+        .collect();
+    (groups, count)
 }
 
 /// A check-only mating strategy: one checking move at each attacker node and
@@ -1229,6 +1358,9 @@ pub fn prove_mate_existence(
     }
     let mut solver = Solver {
         table: MateMap::default(),
+        expansions: MateMap::default(),
+        seeds: MateMap::default(),
+        progress: MateMap::default(),
         facts: MateMap::default(),
         path: Vec::new(),
         nodes: 0,
@@ -1353,7 +1485,7 @@ fn with_proof_child<T>(
     path: &mut Vec<u64>,
     step: impl FnOnce(&mut Board, &mut Vec<u64>) -> Result<T, TreeWorkStop>,
 ) -> Result<T, TreeWorkStop> {
-    let token = board.do_move_for_search(mv);
+    let token = board.do_move_without_eval(mv);
     let hash = board.hash();
     let outcome = if path.contains(&hash) {
         Err(TreeWorkStop::Invalid)
@@ -1363,7 +1495,7 @@ fn with_proof_child<T>(
         path.pop();
         outcome
     };
-    board.undo_move_for_search(token);
+    board.undo_move_without_eval(token);
     outcome
 }
 
@@ -1537,6 +1669,9 @@ mod tests {
             let mut board = original.clone();
             let mut solver = Solver {
                 table: MateMap::default(),
+                expansions: MateMap::default(),
+                seeds: MateMap::default(),
+                progress: MateMap::default(),
                 facts: MateMap::default(),
                 path: Vec::new(),
                 nodes: 0,
@@ -1701,6 +1836,9 @@ mod tests {
     fn bounds_test_solver(max_ply: u32) -> Solver {
         Solver {
             table: MateMap::default(),
+            expansions: MateMap::default(),
+            seeds: MateMap::default(),
+            progress: MateMap::default(),
             facts: MateMap::default(),
             path: Vec::new(),
             nodes: 0,
@@ -1786,11 +1924,20 @@ mod tests {
         assert_eq!(solver.lookup_with_dependency(12, 4), (INF, 0, true));
         assert_eq!(solver.lookup(12, 5), (1, 1));
         assert!(!solver.facts.contains_key(&12));
+        // Unfinished numbers are a search-order hint shared across depths;
+        // they never become a conclusion at any depth.
         solver.save_result(13, 4, 2, 9, false);
         assert_eq!(solver.lookup_with_dependency(13, 4), (2, 9, false));
-        assert_eq!(solver.lookup(13, 3), (1, 1));
-        assert_eq!(solver.lookup(13, 5), (1, 1));
+        assert_eq!(solver.lookup(13, 3), (2, 9));
+        assert_eq!(solver.lookup(13, 5), (2, 9));
         assert!(!solver.facts.contains_key(&13));
+        // A later unfinished save replaces an exact-depth conclusion at that
+        // depth only; other depths keep theirs.
+        solver.save_result(14, 4, 0, INF, true);
+        solver.save_result(14, 3, 0, INF, true);
+        solver.save_result(14, 4, 3, 3, false);
+        assert_eq!(solver.lookup(14, 4), (3, 3));
+        assert_eq!(solver.lookup_with_dependency(14, 3), (0, INF, true));
     }
 
     #[test]
@@ -2140,7 +2287,7 @@ mod tests {
         // check filter must agree with playing the move.
         let mut probe = board.clone();
         for m in generate_legal_moves(&mut probe) {
-            let direct = move_gives_direct_check(&board, m);
+            let direct = crate::movegen::move_gives_direct_check(&board, m);
             let mut after = board.clone();
             after.do_move_for_search(m);
             let check = is_in_check(&after, after.side_to_move);
@@ -2154,6 +2301,9 @@ mod tests {
     fn attacker_moves_are_exactly_the_checks() {
         let solver = Solver {
             table: MateMap::default(),
+            expansions: MateMap::default(),
+            seeds: MateMap::default(),
+            progress: MateMap::default(),
             facts: MateMap::default(),
             path: Vec::new(),
             nodes: 0,
@@ -2171,9 +2321,23 @@ mod tests {
             state ^= state << 17;
             (state % n as u64) as usize
         };
+        // Tsume-style starts (no attacker king, large hands on both sides)
+        // exercise drop checks and replies to counter-checks.
+        let starts = [
+            None,
+            Some("9/1p2S4/2k6/1Pp1G4/S8/9/9/9/9 b RG2S2L2Pr2b2g4n2l13p 1"),
+            Some("lk1S5/9/3S5/1G7/9/9/9/9/9 b RBGNL6Prb2g2s3n2l12p 1"),
+            Some("lr7/2+B6/k8/9/9/2G6/9/9/9 b BG2S2N8Pr2g2s2n3l10p 1"),
+            Some("6B1l/3r4k/5+R3/9/9/9/9/9/9 b N2Pb4g4s3n3l16p 1"),
+            Some("9/8R/3+N5/4k4/4B4/4+L4/9/9/9 b rb4g4s3n3l18p 1"),
+            Some("4k4/9/4P4/9/9/9/9/9/4K4 b RBGSNLPrbgsnl2p 1"),
+        ];
         let mut compared = 0;
-        for _ in 0..100 {
-            let mut board = Board::startpos();
+        for game in 0..140 {
+            let mut board = match starts[game % starts.len()] {
+                None => Board::startpos(),
+                Some(sfen) => Board::from_sfen(sfen).unwrap(),
+            };
             for _ in 0..(20 + rand(120)) {
                 let moves = generate_legal_moves(&mut board);
                 if moves.is_empty() {
@@ -2196,7 +2360,7 @@ mod tests {
                 board.do_move(moves[rand(moves.len())]);
             }
         }
-        assert!(compared > 1000);
+        assert!(compared > 1500);
     }
 
     #[test]
