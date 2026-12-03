@@ -1250,6 +1250,44 @@ impl CsaClient {
             .increment_ms
             .filter(|increment| *increment > 0);
 
+        // A resumed game (CSA 1.2.1 "BEGIN Position" with prior moves) carries
+        // each move's consumed time. Debit both clocks so a restart from an
+        // interrupted tournament game resumes from the real remaining time.
+        let our_increment = is_fischer.then_some(increment_or_byoyomi_ms);
+        let Some((resumed_ours, resumed_opponent, history_moves)) = clocks_after_position_history(
+            &position_lines,
+            our_color,
+            HistoryClock {
+                remaining_ms: time_left_ms,
+                increment_ms: our_increment,
+                unit_ms: parsed_time_control.unit_ms,
+            },
+            HistoryClock {
+                remaining_ms: opponent_time_left_ms,
+                increment_ms: opponent_fischer_increment,
+                unit_ms: opponent_time_control.unit_ms,
+            },
+        ) else {
+            eprintln!("[csa] invalid consumed time in server position; refusing game");
+            self.set_status("client_error", Some("invalid_initial_position"));
+            return Ok(GameResult::Aborted);
+        };
+        if history_moves > 0 {
+            eprintln!(
+                "[csa] resumed after {history_moves} moves: our clock {}ms -> {}ms, opponent {}ms -> {}ms",
+                time_left_ms, resumed_ours, opponent_time_left_ms, resumed_opponent
+            );
+        }
+        time_left_ms = resumed_ours;
+        opponent_time_left_ms = resumed_opponent;
+        display_position(
+            &board,
+            ply_count,
+            our_color,
+            time_left_ms,
+            opponent_time_left_ms,
+        );
+
         if let Some(path) = self.config.run_manifest.as_deref()
             && let Err(error) = update_run_manifest_game(
                 path,
@@ -1327,6 +1365,7 @@ impl CsaClient {
                         .expect("our move is guarded by the tournament ply boundary");
                     // Read T{units} from the server echo and debit our clock.
                     let mut our_move_recorded = false;
+                    let mut our_used_units: Option<u64> = None;
                     let echo_window = self.active_receive_window(OWN_MOVE_ECHO_DEADLINE);
                     loop {
                         let t_line = self.recv_active("own_move_echo_or_result", &echo_window)?;
@@ -1395,10 +1434,18 @@ impl CsaClient {
                                 return Ok(GameResult::Aborted);
                             };
                             time_left_ms = remaining_ms;
+                            our_used_units = Some(used_units);
                             eprintln!(
                                 "[csa] used {}ms, remaining {}s",
                                 used_ms,
                                 time_left_ms / 1000
+                            );
+                            display_position(
+                                &board,
+                                ply_count,
+                                our_color,
+                                time_left_ms,
+                                opponent_time_left_ms,
                             );
                         } else if t_line
                             .rsplit(',')
@@ -1415,7 +1462,12 @@ impl CsaClient {
                         && !our_move_recorded
                         && let Some(csa_move) = result.csa_move.as_deref()
                     {
-                        record.append(csa_move);
+                        // Keep each move's consumed time (`+7776FU,T3`), as the
+                        // tournament rules require a move and time log.
+                        match our_used_units {
+                            Some(units) => record.append(&format!("{csa_move},T{units}")),
+                            None => record.append(csa_move),
+                        }
                     }
                     if record.as_ref().is_some_and(|record| !record.healthy()) {
                         eprintln!("[csa] aborting game: move record write failed");
@@ -1534,7 +1586,10 @@ impl CsaClient {
                                 continue;
                             };
                             if let Some(record) = record.as_mut() {
-                                record.append(bare_move);
+                                match parse_time_from_echo(&line) {
+                                    Some(units) => record.append(&format!("{bare_move},T{units}")),
+                                    None => record.append(bare_move),
+                                }
                                 if !record.healthy() {
                                     eprintln!(
                                         "[csa] aborting game: opponent move record write failed"
@@ -1555,6 +1610,13 @@ impl CsaClient {
                                 };
                                 opponent_time_left_ms = remaining_ms;
                             }
+                            display_position(
+                                &board,
+                                position_history.entries().len() - 1,
+                                our_color,
+                                time_left_ms,
+                                opponent_time_left_ms,
+                            );
                             self.status_details.last_opponent_move_ms =
                                 Some(current_timestamp_ms());
                             self.emit_status(Some("opponent_move"));
@@ -2262,6 +2324,76 @@ fn is_adjudication_marker(line: &str) -> bool {
     )
 }
 
+/// Show the operator the current position and both remaining main times.
+fn display_position(board: &Board, ply: usize, our_color: Color, ours_ms: u64, theirs_ms: u64) {
+    let (black_ms, white_ms) = if our_color == Color::Black {
+        (ours_ms, theirs_ms)
+    } else {
+        (theirs_ms, ours_ms)
+    };
+    let mut text = format!(
+        "[csa] position ply {ply} remaining black {}.{:03}s white {}.{:03}s\n",
+        black_ms / 1000,
+        black_ms % 1000,
+        white_ms / 1000,
+        white_ms % 1000
+    );
+    for line in crate::moves::board_to_csa_diagram(board) {
+        text.push_str("[csa]   ");
+        text.push_str(&line);
+        text.push('\n');
+    }
+    eprint!("{text}");
+}
+
+#[derive(Clone, Copy, Debug)]
+struct HistoryClock {
+    remaining_ms: u64,
+    increment_ms: Option<u64>,
+    unit_ms: u64,
+}
+
+/// Replay the consumed times of moves listed in the server's `BEGIN Position`
+/// block. Returns `(our_remaining_ms, opponent_remaining_ms, moves_seen)`, or
+/// `None` when a time field is malformed or overflows.
+fn clocks_after_position_history(
+    position_lines: &[String],
+    our_color: Color,
+    ours: HistoryClock,
+    opponent: HistoryClock,
+) -> Option<(u64, u64, usize)> {
+    let mut our_left = ours.remaining_ms;
+    let mut opponent_left = opponent.remaining_ms;
+    let mut moves = 0usize;
+    for line in position_lines {
+        let (token, time) = match line.split_once(',') {
+            Some((token, time)) => (token, Some(time)),
+            None => (line.as_str(), None),
+        };
+        if !is_csa_move_token(token) {
+            continue;
+        }
+        let mover = if token.starts_with('+') {
+            Color::Black
+        } else {
+            Color::White
+        };
+        moves += 1;
+        let Some(time) = time else { continue };
+        let used_units = time.strip_prefix('T')?.parse::<u64>().ok()?;
+        let clock = if mover == our_color { ours } else { opponent };
+        let left = if mover == our_color {
+            &mut our_left
+        } else {
+            &mut opponent_left
+        };
+        let (remaining, _) =
+            clock_after_echo(*left, clock.increment_ms, used_units, clock.unit_ms)?;
+        *left = remaining;
+    }
+    Some((our_left, opponent_left, moves))
+}
+
 /// The CSA increment is added immediately before this move's time is spent.
 fn clock_after_echo(
     remaining_ms: u64,
@@ -2372,21 +2504,86 @@ fn parse_time_from_echo(line: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    fn history_lines(lines: &[&str]) -> Vec<String> {
+        lines.iter().map(|line| line.to_string()).collect()
+    }
+
+    #[test]
+    fn resumed_position_debits_both_fischer_clocks() {
+        let lines = history_lines(&["PI", "+", "+7776FU,T12", "-3334FU,T7", "+2726FU,T30"]);
+        let clock = |remaining_ms| HistoryClock {
+            remaining_ms,
+            increment_ms: Some(5_000),
+            unit_ms: 1_000,
+        };
+        let (ours, theirs, moves) =
+            clocks_after_position_history(&lines, Color::Black, clock(900_000), clock(900_000))
+                .unwrap();
+        assert_eq!(moves, 3);
+        assert_eq!(ours, 900_000 + 5_000 - 12_000 + 5_000 - 30_000);
+        assert_eq!(theirs, 900_000 + 5_000 - 7_000);
+        let (as_white, opponent, _) =
+            clocks_after_position_history(&lines, Color::White, clock(900_000), clock(900_000))
+                .unwrap();
+        assert_eq!((as_white, opponent), (theirs, ours));
+    }
+
+    #[test]
+    fn resumed_position_respects_time_unit_and_untimed_moves() {
+        let lines = history_lines(&["PI", "+", "+7776FU", "-3334FU,T15"]);
+        let ours = HistoryClock {
+            remaining_ms: 60_000,
+            increment_ms: None,
+            unit_ms: 1_000,
+        };
+        let opponent = HistoryClock {
+            remaining_ms: 60_000,
+            increment_ms: None,
+            unit_ms: 100,
+        };
+        assert_eq!(
+            clocks_after_position_history(&lines, Color::Black, ours, opponent),
+            Some((60_000, 58_500, 2))
+        );
+    }
+
+    #[test]
+    fn resumed_position_rejects_malformed_time() {
+        let clock = HistoryClock {
+            remaining_ms: 1_000,
+            increment_ms: None,
+            unit_ms: 1_000,
+        };
+        for bad in ["+7776FU,X3", "+7776FU,T-1", "+7776FU,T"] {
+            let lines = history_lines(&["PI", "+", bad]);
+            assert_eq!(
+                clocks_after_position_history(&lines, Color::Black, clock, clock),
+                None,
+                "{bad}"
+            );
+        }
+        let lines = history_lines(&["PI", "+", "+7776FU,T5"]);
+        assert_eq!(
+            clocks_after_position_history(&lines, Color::Black, clock, clock),
+            Some((0, 1_000, 1))
+        );
+    }
+
     use super::framing::{CsaLineReader, MAX_CSA_LINE_BYTES};
     use super::time_control::{
         CsaTimeControl, CsaTimeControlSet, parse_decimal, parse_time_unit_ms,
     };
     use super::{
         AnalysisLog, BetweenGameReceiveWindow, Color, Config, CsaClient, EnteringKingRule,
-        EvaluationMode, GameRecord, GameResult, KachiAttribution, RecordMetadata,
+        EvaluationMode, GameRecord, GameResult, HistoryClock, KachiAttribution, RecordMetadata,
         RootCandidateRecord, RuntimeStatusDetails, ServerLine, TOURNAMENT_MAX_PLIES, ThinkResult,
         advance_tournament_ply, attribute_server_kachi, bare_server_move, classify_server_line,
-        clock_after_echo, csa_fischer_bank_reserve_budget_ms, csa_think_budget_ms,
-        current_timestamp_ms, game_result_name, json_string, opponent_receive_deadline,
-        parse_game_end, parse_our_color, parse_time_from_echo, pv_to_csa, root_candidates_json,
-        score_kind, should_declare, update_run_manifest_game, update_run_manifest_progress,
-        write_reconnect_exhausted_progress, write_runtime_status_progress,
-        write_runtime_status_snapshot,
+        clock_after_echo, clocks_after_position_history, csa_fischer_bank_reserve_budget_ms,
+        csa_think_budget_ms, current_timestamp_ms, game_result_name, json_string,
+        opponent_receive_deadline, parse_game_end, parse_our_color, parse_time_from_echo,
+        pv_to_csa, root_candidates_json, score_kind, should_declare, update_run_manifest_game,
+        update_run_manifest_progress, write_reconnect_exhausted_progress,
+        write_runtime_status_progress, write_runtime_status_snapshot,
     };
     use sekirei_core::board::Board;
     use sekirei_core::color::Color as CoreColor;
@@ -4156,7 +4353,7 @@ mod tests {
         let record = fs::read_to_string(&records[0]).unwrap();
         assert!(record.contains("#WIN"));
         assert!(record.lines().any(|line| line == "PI"));
-        assert!(record.lines().any(|line| line == "+7776FU"));
+        assert!(record.lines().any(|line| line == "+7776FU,T3"));
         assert_eq!(
             record.lines().filter(|line| line.starts_with('+')).count(),
             1
