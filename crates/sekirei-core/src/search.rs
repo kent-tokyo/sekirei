@@ -2489,7 +2489,14 @@ impl Searcher {
                 best_score = evaluate_for_search(&state, board);
             }
         }
-        let pv = if best_pv.is_empty() {
+        let probed_line = root_mate_safety_cache
+            .probed_mate_line()
+            .filter(|line| line.first().copied() == best_move);
+        let pv = if let Some(line) = probed_line {
+            // A root probe mate ends the search at once, so the TT holds no
+            // line for it; report the solver's verified mating line instead.
+            line.to_vec()
+        } else if best_pv.is_empty() {
             extract_pv(&self.tt, board, best_move, done_depth)
         } else {
             best_pv
@@ -2843,7 +2850,13 @@ fn root_search_with_window(
 
     let safe_moves = if root_mate_safety {
         match root_mate_safety_filter(state, board, ordered, depth, root_mate_safety_cache) {
-            RootSafety::Mate(m) => return (Some(m), MATE_SCORE - 1, SearchBound::Exact),
+            RootSafety::Mate(m, plies) => {
+                return (
+                    Some(m),
+                    MATE_SCORE - plies.min(999) as i32,
+                    SearchBound::Exact,
+                );
+            }
             RootSafety::Aborted => return (None, 0, SearchBound::Unknown),
             RootSafety::Filtered(moves) => moves,
         }
@@ -8548,12 +8561,16 @@ mod regression_tests {
                 let _ = board.do_move(mv);
             }
 
-            let info = Searcher::new(Tt::new(128)).search(
+            // The root mate probe would prove this mate before alpha-beta
+            // runs; this test checks alpha-beta's own PV extraction.
+            let history = PositionHistory::initial(board.hash());
+            let info = Searcher::new(Tt::new(128)).search_with_history_without_root_mate_safety(
                 &mut board,
                 SearchConfig {
                     max_depth: 7,
                     ..SearchConfig::default()
                 },
+                &history,
             );
             assert_eq!(info.depth, 7);
             assert!(info.score >= MATE_SCORE - 7);
@@ -8569,6 +8586,52 @@ mod regression_tests {
             }
             assert!(is_in_check(&board, board.side_to_move));
             assert!(MoveBuffer::legal(&mut board).is_empty());
+        });
+    }
+
+    #[test]
+    fn root_mate_probe_plays_long_checking_mates_from_real_games() {
+        // Issue #280: public Floodgate positions where alpha-beta alone chose
+        // another move within 1M nodes although a check-only mate exists.
+        on_search_stack(|| {
+            for (sfen, mating) in [
+                (
+                    "l5snk/5BgLp/p2pp1gpP/2p2p1nN/4P1S2/2sB1Pl2/P2P2RP1/3S5/L+rG2K3 b G2Pn3p 97",
+                    "2b2a+",
+                ),
+                (
+                    "1n7/l1S1+P4/k1p4p1/ppsN1bp1p/7N1/P1PLp1gP1/1P1P1+p2P/1K1S5/LN1S2+r2 b 2Grbgl3p 157",
+                    "G*8c",
+                ),
+                (
+                    "lnSB1+B1nl/3+P2gk1/p1p1pPspp/3r1pp2/7P1/1pPpSGP2/PGN+n4P/4P1R2/L3K3L b GSp 89",
+                    "4a3b",
+                ),
+            ] {
+                let mut board = Board::from_sfen(sfen).unwrap();
+                let info = Searcher::new(Tt::new(16)).search(
+                    &mut board,
+                    SearchConfig {
+                        max_depth: 64,
+                        node_limit: Some(1_000_000),
+                        ..SearchConfig::default()
+                    },
+                );
+                let best = info.best_move.unwrap();
+                assert_eq!(crate::sfen::move_to_usi(best), mating, "{sfen}");
+                assert!(info.score >= MATE_SCORE - 999, "{sfen}");
+                assert_eq!(info.bound, SearchBound::Exact);
+                assert_eq!(info.pv.first(), Some(&best));
+                assert_eq!(info.pv.len() % 2, 1, "mating line ends on the attacker");
+                let mut line = board.clone();
+                for &mv in &info.pv {
+                    assert!(MoveBuffer::legal(&mut line).as_slice().contains(&mv));
+                    let _ = line.do_move(mv);
+                }
+                assert!(is_in_check(&line, line.side_to_move));
+                assert!(MoveBuffer::legal(&mut line).is_empty());
+                assert_eq!(info.score, MATE_SCORE - info.pv.len() as i32);
+            }
         });
     }
 

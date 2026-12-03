@@ -20,13 +20,18 @@ use super::{ProfileTimer, SearchState};
 #[derive(Default)]
 pub(super) struct RootMateSafetyCache {
     mate_in_one_checked: bool,
+    /// Result of the bounded check-only mate probe, once it has run.
+    probed_mate: Option<(Move, u32)>,
+    /// The verified mating line behind `probed_mate`.
+    probed_line: Vec<Move>,
     unsafe_moves: Option<Vec<Move>>,
 }
 
 /// Outcome of the root mate-safety filters.
 pub(super) enum RootSafety {
-    /// A move mates at once; the search is over.
-    Mate(Move),
+    /// A move starts a proven forced mate in the given number of plies
+    /// (1 for an immediate mate); the search is over.
+    Mate(Move, u32),
     /// The budget ran out inside the filters.
     Aborted,
     /// The root moves to search: `None` keeps the ordered list as it is.
@@ -63,13 +68,29 @@ pub(super) fn root_mate_safety_filter(
             );
         }
         if let Some(m) = mate_in_one {
-            return RootSafety::Mate(m);
+            return RootSafety::Mate(m, 1);
         }
+        // The check-only probe runs once per search, only for the main root
+        // (the caller that owns a cache), after the cheap mate-in-one scan.
         if !state.budget.should_abort()
             && let Some(cache) = root_mate_safety_cache.as_deref_mut()
         {
-            cache.mate_in_one_checked = true;
+            if let Some((m, line)) = root_mate_probe(state, board) {
+                cache.probed_mate = Some((m, line.len().max(1) as u32));
+                cache.probed_line = line;
+            }
+            if !state.budget.should_abort() {
+                cache.mate_in_one_checked = true;
+            }
+            if let Some((m, plies)) = cache.probed_mate {
+                return RootSafety::Mate(m, plies);
+            }
         }
+    } else if let Some((m, plies)) = root_mate_safety_cache
+        .as_ref()
+        .and_then(|cache| cache.probed_mate)
+    {
+        return RootSafety::Mate(m, plies);
     } else if let Some(diagnostics) = state.diagnostics.as_deref() {
         diagnostics
             .root_mate_in_one_cache_hits
@@ -110,6 +131,54 @@ pub(super) fn root_mate_safety_filter(
     } else {
         None
     })
+}
+
+/// Node budget of the root check-only mate probe.
+const ROOT_MATE_PROBE_NODES: u64 = 4096;
+/// Longest mating line the root probe looks for, in plies.
+const ROOT_MATE_PROBE_MAX_PLY: u32 = 15;
+
+/// Bounded df-pn search for a forced check-only mate from the root.
+///
+/// Alpha-beta can miss a long checking sequence that the dedicated solver
+/// proves in a few hundred nodes (issue #280). The probe uses at most
+/// [`ROOT_MATE_PROBE_NODES`] (and never more than the caller's remaining node
+/// budget), honours the search deadline and `stop`, and charges its nodes to
+/// the search budget. Only a verified `Mate` is returned; `Unknown` and
+/// `NoMate` leave the normal search unchanged.
+fn root_mate_probe(state: &SearchState, board: &Board) -> Option<(Move, Vec<Move>)> {
+    let node_limit = state
+        .budget
+        .remaining_nodes()
+        .map_or(ROOT_MATE_PROBE_NODES, |left| {
+            left.min(ROOT_MATE_PROBE_NODES)
+        });
+    if node_limit == 0 {
+        return None;
+    }
+    let report = crate::mate::solve_mate_report(
+        board,
+        crate::mate::MateSearchLimits {
+            node_limit,
+            max_ply: ROOT_MATE_PROBE_MAX_PLY,
+            deadline: state.budget.deadline(),
+            stop_flag: Some(state.budget.external_abort_flag()),
+            line_nodes: node_limit,
+        },
+    );
+    state.budget.charge(report.nodes);
+    if report.outcome != crate::mate::MateAnalysisOutcome::Mate {
+        return None;
+    }
+    let m = report.mate_move?;
+    (report.line.first() == Some(&m)).then_some((m, report.line))
+}
+
+impl RootMateSafetyCache {
+    /// The probe's verified mating line, if the probe proved a mate.
+    pub(super) fn probed_mate_line(&self) -> Option<&[Move]> {
+        self.probed_mate.map(|_| self.probed_line.as_slice())
+    }
 }
 
 /// Whether `m` can give check: a direct check, or a move of a piece that
