@@ -223,6 +223,49 @@ impl Budget {
         self.nodes.load(Ordering::Relaxed)
     }
 
+    /// Nodes left before the node limit, or `None` without one. A cooperative
+    /// child reports its parent's allowance.
+    pub(crate) fn remaining_nodes(&self) -> Option<u64> {
+        if let Some(parent) = &self.parent {
+            return parent.remaining_nodes();
+        }
+        self.node_limit
+            .map(|limit| limit.saturating_sub(self.nodes()))
+    }
+
+    /// Absolute deadline of the invocation, if it has a time limit.
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        if let Some(parent) = &self.parent {
+            return parent.deadline();
+        }
+        self.time_limit.map(|limit| self.start + limit)
+    }
+
+    /// The USI `stop` flag shared with this budget.
+    pub(crate) fn external_abort_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.external_abort)
+    }
+
+    /// Count `nodes` spent outside alpha-beta (e.g. a root mate probe) and
+    /// latch the node or time limit as `tick` would.
+    pub(crate) fn charge(&self, nodes: u64) {
+        if nodes == 0 {
+            return;
+        }
+        let total = self.nodes.fetch_add(nodes, Ordering::Relaxed) + nodes;
+        if let Some(parent) = &self.parent {
+            parent.charge(nodes);
+            return;
+        }
+        if self.node_limit.is_some_and(|limit| total >= limit)
+            || self
+                .time_limit
+                .is_some_and(|limit| self.start.elapsed() >= limit)
+        {
+            self.abort.store(true, Ordering::Relaxed);
+        }
+    }
+
     pub(crate) fn elapsed(&self) -> Duration {
         self.start.elapsed()
     }
