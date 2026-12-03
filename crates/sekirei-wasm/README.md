@@ -42,7 +42,7 @@ result.free(); // Free every returned wasm-bindgen object, including MultiPV can
 ```
 
 Other entry points are `legalMoves`, `applyMove`, `computerMove`,
-`analyzePositionMultiPv`, `loadEvaluator`, `searchCapabilities`,
+`analyzePositionMultiPv`, `computerMoveWithEvaluator`, `loadEvaluator`, `searchCapabilities`,
 `analyzeMateInOne`, `analyzeSingleKingMateInOne`, `analyzeMate`, and
 `analyzeSingleKingMate`. See the contracts below before using their results.
 
@@ -163,6 +163,24 @@ Web Worker to select another checkpoint. `searchCapabilities()` publishes the
 accepted formats, maximum byte count, and `evaluatorReloadSupported = false`.
 The package does not fetch or redistribute weights, and this API does not make
 a playing-strength claim for any checkpoint.
+
+### Choosing the evaluator for one search
+
+`computerMoveWithEvaluator(sfen, maxDepth, maxNodes, evaluator)` is
+`computerMove` with an explicit evaluator for that call only:
+
+| `evaluator` | Search uses | Result metadata |
+| --- | --- | --- |
+| `"active"` | Same as `computerMove`: material before a load, the loaded network after | `evaluatorId` of that evaluator and its `evaluatorWeightSha256` |
+| `"material"` | Built-in material evaluator, even after `loadEvaluator` succeeded | `material`, `material-v1`, no `evaluatorWeightSha256` |
+
+The loaded network is kept: a `"material"` search neither unloads nor re-reads
+it, and the next `"active"` search uses it again, so one Worker can play
+NNUE, then material, then NNUE games. Any other value throws
+`invalid_evaluator_choice`. `searchCapabilities().searchEvaluatorChoices` lists
+the accepted values. Read `evaluatorId` on each result to confirm which
+evaluator a move came from. `computerMove` and the analysis APIs keep using the
+active evaluator.
 
 ## Mate-in-one validation
 

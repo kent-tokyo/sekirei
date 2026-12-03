@@ -269,6 +269,47 @@ pub fn install_weights(w: NnueWeights) -> io::Result<()> {
     }
 }
 
+/// Guard returned by [`suspend_loaded_evaluator`]; restores the loaded
+/// evaluator when dropped (also on unwind).
+#[cfg(feature = "evaluator_suspend")]
+#[must_use = "the loaded evaluator is restored when this guard is dropped"]
+#[derive(Debug)]
+pub struct LoadedEvaluatorSuspension {
+    nnue: bool,
+    halfkp: bool,
+}
+
+#[cfg(feature = "evaluator_suspend")]
+impl Drop for LoadedEvaluatorSuspension {
+    fn drop(&mut self) {
+        if self.nnue {
+            NNUE_ACTIVE.store(true, Ordering::Relaxed);
+        }
+        if self.halfkp {
+            crate::halfkp::set_active_flag(true);
+        }
+    }
+}
+
+/// Make [`crate::eval::evaluate`] use material counting until the returned
+/// guard is dropped, while keeping any installed network for later searches.
+///
+/// The switch is process-wide. It is meant for single-threaded hosts such as
+/// the WASM build, where no other search can run while the guard is alive.
+/// Boards must be built after the call and not reused after the guard drops,
+/// because NNUE accumulators are not maintained while suspended.
+#[cfg(feature = "evaluator_suspend")]
+pub fn suspend_loaded_evaluator() -> LoadedEvaluatorSuspension {
+    let guard = LoadedEvaluatorSuspension {
+        nnue: NNUE_ACTIVE.swap(false, Ordering::Relaxed),
+        halfkp: crate::halfkp::is_active(),
+    };
+    if guard.halfkp {
+        crate::halfkp::set_active_flag(false);
+    }
+    guard
+}
+
 /// Evaluation file formats accepted by [`load_evaluator`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvalFileFormat {
