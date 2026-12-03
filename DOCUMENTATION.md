@@ -8,7 +8,7 @@
 
 | 目的 | 文書 |
 |---|---|
-| 重みを選び、読み込む | [NNUE重み](docs/nnue_weights.md)、[ファイル配置](weights/README.md) |
+| 重みを選び、読み込む | [NNUE重み](docs/nnue_weights.md)、[ファイル配置](weights/README.md)、[重みの系譜と出所](docs/nnue_lineage.md) |
 | ビルド・テストを行う | [開発手順](docs/development.md) |
 | 変更の棋力を判定する | [標準の棋力テスト](docs/strength_testing.md) |
 | 速度や棋力の測定方法・結果を調べる | [ベンチマーク](docs/benchmarks.md) |
