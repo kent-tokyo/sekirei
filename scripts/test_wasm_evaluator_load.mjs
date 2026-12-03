@@ -80,6 +80,29 @@ async function inFreshWorker() {
       () => api.loadEvaluator(bytes),
       error => error.code === 'evaluator_already_loaded',
     );
+
+    // Per-search choice: NNUE -> material -> NNUE in this same instance,
+    // without reloading the weights.
+    assert.deepEqual(capabilities.searchEvaluatorChoices, ['active', 'material']);
+    for (const [choice, id, sha] of [
+      ['active', 'sekirei-nnue', hash],
+      ['material', 'material', undefined],
+      ['active', 'sekirei-nnue', hash],
+    ]) {
+      const result = api.computerMoveWithEvaluator(api.startSfen(), 1, 10_000, choice);
+      try {
+        assert.equal(result.evaluatorId, id);
+        assert.equal(result.evaluatorWeightSha256, sha);
+        const next = api.applyMove(api.startSfen(), result.bestMove);
+        assert.equal(typeof next, 'string');
+      } finally {
+        result.free();
+      }
+    }
+    assert.throws(
+      () => api.computerMoveWithEvaluator(api.startSfen(), 1, 10_000, 'nnue'),
+      error => error.code === 'invalid_evaluator_choice',
+    );
     return hash;
   } finally {
     capabilities.free();

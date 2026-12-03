@@ -731,12 +731,54 @@ fn validate_search_limits(max_depth: u32, max_nodes: u32) -> Result<(), ApiError
     Ok(())
 }
 
+/// Evaluator chosen for one search call.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SearchEvaluator {
+    /// Whatever is loaded in this instance: material until `loadEvaluator`
+    /// succeeds, then that network.
+    Active,
+    /// The built-in material evaluator, even when a network is loaded.
+    Material,
+}
+
+impl SearchEvaluator {
+    fn parse(value: &str) -> Result<Self, ApiError> {
+        match value {
+            "active" => Ok(Self::Active),
+            "material" => Ok(Self::Material),
+            _ => Err(ApiError::new(
+                "invalid_evaluator_choice",
+                "evaluator must be \"active\" or \"material\"",
+            )),
+        }
+    }
+}
+
 fn computer_move_impl(
     sfen: &str,
     max_depth: u32,
     max_nodes: u32,
 ) -> Result<SearchResult, ApiError> {
+    computer_move_with_evaluator_impl(sfen, max_depth, max_nodes, SearchEvaluator::Active)
+}
+
+fn computer_move_with_evaluator_impl(
+    sfen: &str,
+    max_depth: u32,
+    max_nodes: u32,
+    evaluator: SearchEvaluator,
+) -> Result<SearchResult, ApiError> {
     validate_search_limits(max_depth, max_nodes)?;
+    // The material choice switches the process-wide evaluator off until the
+    // guard drops at the end of this call. Every board and searcher below is
+    // built inside that window, and WASM runs one search at a time.
+    let (_suspension, metadata) = match evaluator {
+        SearchEvaluator::Active => (None, evaluator_metadata()),
+        SearchEvaluator::Material => (
+            Some(sekirei_core::nnue::suspend_loaded_evaluator()),
+            EvaluatorMetadata::material(),
+        ),
+    };
     let mut board = parse_board(sfen)?;
     let mut legal = generate_legal_moves(&mut board);
     if legal.is_empty() {
@@ -769,7 +811,7 @@ fn computer_move_impl(
         depth: info.depth,
         nodes: info.nodes.min(u64::from(u32::MAX)) as u32,
         used_fallback,
-        evaluator: evaluator_metadata(),
+        evaluator: metadata,
     })
 }
 
@@ -1343,6 +1385,16 @@ impl SearchCapabilities {
     pub fn evaluator_reload_supported(&self) -> bool {
         false
     }
+
+    /// Values accepted by [`computer_move_with_evaluator`].
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(getter, js_name = searchEvaluatorChoices, unchecked_return_type = "string[]")]
+    pub fn search_evaluator_choices(&self) -> Array {
+        let choices = Array::new();
+        choices.push(&JsValue::from_str("active"));
+        choices.push(&JsValue::from_str("material"));
+        choices
+    }
 }
 
 /// Complete mate-in-one analysis for a browser-supplied SFEN position.
@@ -1660,6 +1712,29 @@ pub fn computer_move(sfen: &str, max_depth: u32, max_nodes: u32) -> Result<Compu
         .map_err(ApiError::into_js)
 }
 
+/// Select one legal move like [`computer_move`], choosing the evaluator for
+/// this search only.
+///
+/// `evaluator` is `"active"` (same as [`computer_move`]) or `"material"`.
+/// `"material"` uses the built-in material evaluator even after
+/// [`load_evaluator`] succeeded, without unloading or re-reading the network;
+/// later `"active"` searches use the loaded network again. The result's
+/// `evaluatorId`, `evaluatorVersion` and `evaluatorWeightSha256` describe the
+/// evaluator this search actually used; material has no hash. Any other value
+/// throws `invalid_evaluator_choice`.
+#[wasm_bindgen(js_name = computerMoveWithEvaluator)]
+pub fn computer_move_with_evaluator(
+    sfen: &str,
+    max_depth: u32,
+    max_nodes: u32,
+    #[wasm_bindgen(unchecked_param_type = "'active' | 'material'")] evaluator: &str,
+) -> Result<ComputerMove, JsValue> {
+    SearchEvaluator::parse(evaluator)
+        .and_then(|choice| computer_move_with_evaluator_impl(sfen, max_depth, max_nodes, choice))
+        .map(|result| ComputerMove { result })
+        .map_err(ApiError::into_js)
+}
+
 /// Analyze a position without applying a move. Score, bound, and depth always
 /// refer to the same fully completed iteration. An initial node-limit fallback
 /// returns `unknown`, never a fabricated zero. Limits match [`computer_move`].
@@ -1695,6 +1770,33 @@ pub fn analyze_position_multi_pv(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_evaluator_choice_is_strict() {
+        assert_eq!(
+            SearchEvaluator::parse("active").unwrap(),
+            SearchEvaluator::Active
+        );
+        assert_eq!(
+            SearchEvaluator::parse("material").unwrap(),
+            SearchEvaluator::Material
+        );
+        for bad in ["", "nnue", "Material", "material "] {
+            assert_eq!(
+                SearchEvaluator::parse(bad).unwrap_err().code,
+                "invalid_evaluator_choice"
+            );
+        }
+        // Without a loaded network both choices run the same material search.
+        let active =
+            computer_move_with_evaluator_impl(STARTPOS_SFEN, 2, 10_000, SearchEvaluator::Active)
+                .unwrap();
+        let material =
+            computer_move_with_evaluator_impl(STARTPOS_SFEN, 2, 10_000, SearchEvaluator::Material)
+                .unwrap();
+        assert_eq!(active, material);
+        assert_eq!(material.evaluator, EvaluatorMetadata::material());
+    }
 
     const ASYMMETRIC_BLACK: &str = "4k4/9/9/9/9/9/9/9/4K4 b P 1";
     const ASYMMETRIC_WHITE: &str = "4k4/9/9/9/9/9/9/9/4K4 w P 1";

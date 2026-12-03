@@ -679,6 +679,15 @@ pub fn install_network(network: HalfKpNetwork) -> io::Result<()> {
     Ok(())
 }
 
+/// Toggle the process-wide HalfKP flag for an installed network.
+///
+/// Used only by [`crate::nnue::suspend_loaded_evaluator`]; it never installs
+/// or removes the network itself.
+#[cfg(feature = "evaluator_suspend")]
+pub(crate) fn set_active_flag(active: bool) {
+    ACTIVE.store(active && NETWORK.get().is_some(), Ordering::Release);
+}
+
 /// The active process-wide network, if one has been loaded.
 #[inline(always)]
 pub fn active_network() -> Option<&'static HalfKpNetwork> {
