@@ -1,0 +1,124 @@
+# WCSC参加準備
+
+世界コンピュータ将棋選手権（WCSC）に出場するための機能・試験・届出の確認表です。
+WCSC37の規定は2026-12-03時点で未公表なので、[第36回の参加者募集](https://www.computer-shogi.org/wcsc36/cfp.html)
+と大会ルール（`rule.pdf`）を基準にしています。37回の規定が出たら差分を確認し直します。
+
+## 第36回の主な条件
+
+| 項目 | 第36回 | Sekireiでの扱い |
+|---|---|---|
+| 接続 | CSAサーバプロトコル | `sekirei-csa` |
+| 持ち時間 | 15分＋1手5秒（フィッシャー） | `Total_Time`/`Increment`をGame_Summaryから読む |
+| 日程 | 一次8局、二次9局、決勝7局 | 1日最大9局。下の連続稼働試験で確認 |
+| 申込 | 1月31日締切、参加費1万円 | 37回の告知待ち |
+| 届出 | 3月31日までに使用機材と、他者のプログラム・データの利用を説明するアピール文書 | 下の「依存物と評価データ」を元に作る |
+| 保存義務 | 対戦に使った全版の実行ファイル・データと、思考部のソース全体を決勝翌日から1年保存（第30条第1項） | 下の「大会版の保存」 |
+| 決勝 | 主要開発者1名以上の現地参加が必須 | 運用で対応 |
+| 持ち込み機材 | 複数PC、1000W超、70dB超は事前申請 | Mac 1台なら不要 |
+
+## 対局プログラムに求められる機能
+
+| 機能 | 対応 | 方法 |
+|---|---|---|
+| 任意の局面・手番から開始 | 済 | CSA: サーバの`BEGIN Position`（P1〜P9・PI・駒打ち・手番・指し手列）を読む。USI: `position sfen ... moves ...` |
+| 残り時間を指定して再開 | 済 | CSA: `BEGIN Position`の各手の`,T<秒>`を両者の持ち時間から差し引く（[#307](https://github.com/kent-tokyo/sekirei/pull/307)）。USI: `go btime wtime binc winc` |
+| 対局の中断 | 済 | CSA: `%CHUDAN`・`#CHUDAN`を受けて終了し、`--loop`で再接続。USI: `stop`、`gameover` |
+| 局面と残り時間の表示 | 済 | `sekirei-csa`が開始時と毎手、局面図（CSA形式）と先後の残り時間を標準エラーへ出す（#307）。手入力時はGUIが表示 |
+| 指し手と消費時間の記録 | 済 | `--record-dir`のCSA棋譜に`+7776FU,T3`の形で各手の消費時間を残す（#307） |
+| 手入力対局 | 済 | USIエンジン`sekirei`をShogiHome・将棋所などのGUIに登録し、相手の手を人が入力する。任意局面・残り時間もGUIで設定する |
+| 入玉宣言 | 済 | `--entering-king-rule csa27`（27点法）。37回の規定で方式を確認する |
+| 最大手数 | 済 | サーバの`Max_Moves`ではなく内部上限512手で打ち切る。37回の手数制限を確認する |
+
+## 試験
+
+### 再開と通信断のリハーサル
+
+[`scripts/local_csa_server.py`](../scripts/local_csa_server.py)は、2つのクライアントに
+15分＋5秒で対局させる手元用のCSAサーバです。`--resume-game G --resume-ply P`で、G局目のP手目
+の後に両方の接続を切り、再接続したクライアントへ指し手と消費時間つきのGame_Summaryを送って
+同じ対局を続けます。合否判定にcshogiを使います（`pip install cshogi==1.3.3`、開発用のみ）。
+
+```bash
+cargo build --release -p sekirei-csa
+OUT=data/wcsc-soak/RUN_ID
+python3 scripts/local_csa_server.py --port 4081 --games 24 \
+  --resume-game 2 --resume-ply 60 --output "$OUT/server" > server.log 2>&1 &
+SERVER=$!
+for user in sekirei-a sekirei-b; do
+  # 対局中に切断されたクライアントは終了するので、大会と同じく起動し直す。
+  ( while kill -0 "$SERVER" 2>/dev/null; do
+      target/release/sekirei-csa --server 127.0.0.1 --port 4081 \
+        --user "$user" --password local --game wcsc-soak \
+        --eval nnue --weights /path/to/eval.bin --fv-scale 24 --threads 1 \
+        --loop --max-games 100 --record-dir "$OUT/$user" 2>> "$OUT/$user.log"
+      sleep 1
+    done ) &
+done
+wait "$SERVER"
+```
+
+合格条件は、`summary.json`の`failures`が0（時間切れ・反則・切断なし）で、再開した局の
+クライアントログに`resumed after N moves`が出ていることです。`sekirei-csa`は対局中の切断で
+終了する（再接続するのは対局の間だけ）ので、大会でも切断後は運営の指示でクライアントを
+起動し直します。サーバは本当の残り時間で
+時間切れを判定するので、再開時の時間計算が誤っていれば時間切れか過剰な消費として現れます。
+
+### 連続稼働試験
+
+上と同じ手順で、大会と同じ設定（評価関数・スレッド数・Hash）で24局続けて動かします。
+1局は最長で約50分、24局で十数時間かかります。棋力測定や学習と同時に実行しません
+（[AGENTS.md](../AGENTS.md)の「Machine resources」）。
+
+### 詰み探索とcshogiの比較
+
+[`scripts/compare_cshogi_mate.py`](../scripts/compare_cshogi_mate.py)は、cshogi 1.3.3の
+DfPn（MATE / NO_MATE / UNKNOWN）とSekireiの判定を局面ごとに比べます。cshogiは王手だけを
+読む詰将棋、Sekireiの`SearchMode Dfpn`は攻め方の全手を読む有限深さ探索なので、矛盾として
+扱うのは「cshogiが深さ内の詰みを示したのにSekireiが不詰とした」場合だけです。
+`--mode default`では対局用の探索が`score mate +N`を出すかを調べます。
+
+2026-12-03の確認（無作為局面、20万ノード、材料評価）:
+
+| 対象 | 結果 |
+|---|---|
+| `SearchMode Dfpn`、深さ5、200局面 | 矛盾0。cshogiが詰みとした52局面のうち、詰みを示せたのは2局面だけ（1手詰5局面も「不明」） |
+| 対局用探索、同じ52局面 | 7手以内の詰み28局面はすべて`score mate +N`。9手以上は24局面中9局面 |
+
+対局では対局用探索を使うので、短い詰みの見逃しは確認されませんでした。`SearchMode Dfpn`
+は王手に絞らず、詰みを見つけても他の手を読み続けるため、詰将棋用には弱いです。
+大量の詰将棋（Generated Tsume-Shogi v5など）を回帰試験に使う場合は、手数・合駒・持駒で
+層化した少数の局面を固定してから使います。
+
+## 依存物と評価データ
+
+大会で使う2つの実行ファイルは、Pure Rustで書かれた次のクレートだけに依存します
+（`cargo tree -e normal`、2026-12-03）。
+
+| 実行ファイル | 依存クレート | ライセンス |
+|---|---|---|
+| `sekirei`（USI） | `sekirei-core`、rayon（rayon-core、crossbeam-deque/epoch/utils、either）、web-time | MIT OR Apache-2.0 |
+| `sekirei-csa` | 上記に加えて dotenvy、serde_json（itoa、memchr、serde_core、zmij） | dotenvy・zmijはMIT、memchrはUnlicense OR MIT、他はMIT OR Apache-2.0 |
+
+ソースはMIT OR Apache-2.0、Sekireiが作った評価関数はCC BY 4.0です（[NNUE-LICENSE.md](../NNUE-LICENSE.md)）。
+外部のエンジン・評価関数・定跡は使いません。Suisho5などの他者の成果物は測定以外に使いません。
+
+評価関数の出所:
+
+| 候補 | 教師データ | 状態 |
+|---|---|---|
+| r6（HalfKP 256） | 1,980万局面の自前学習。原データ32shardは所在不明（[#284](https://github.com/kent-tokyo/sekirei/issues/284)） | 出所の説明が弱い。大会では新しい重みを優先する |
+| 自己対局データで学習した新しい重み | r6を使ったSekirei同士の自己対局6,038万局面（2026-11-28〜30、`gensfen`、深さ8・1.2万ノード） | 教師データの生成条件と保存先が揃っている |
+
+アピール文書には、教師データがSekirei自身の自己対局であること、r6がその種であること、
+外部の評価関数や他者の棋譜を学習に使っていないことを書きます。
+
+## 大会版の保存
+
+大会で使う版ごとに、次をまとめて外付けSSD（`/Volumes/ESD-EPA/Projects/sekirei_data`）へ
+保存し、SHA-256を記録します。決勝の翌日から1年間は削除しません。
+
+- Gitのタグとコミット（思考部のソース全体）と、`cargo build --release`の実行ファイル
+- 評価関数ファイルと`FV_SCALE`、起動設定（`--run-manifest`の出力）
+- 教師データ（圧縮済みのgensfen出力）と学習ログ
+- 大会中の棋譜・クライアントログ

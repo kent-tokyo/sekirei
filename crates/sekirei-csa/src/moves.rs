@@ -328,6 +328,59 @@ fn sfen_piece(kind: PieceKind, black: bool) -> String {
     }
 }
 
+/// Render a board as a CSA position diagram (`P1`..`P9`, `P+`/`P-` hands and
+/// the side to move) so an operator can read or re-enter the current position.
+pub fn board_to_csa_diagram(board: &Board) -> Vec<String> {
+    let mut lines = Vec::with_capacity(12);
+    for rank in 1u8..=9 {
+        let mut line = format!("P{rank}");
+        for file in (1u8..=9).rev() {
+            match board.piece_at(Square::from_shogi(file, rank)) {
+                Some(piece) => {
+                    line.push(if piece.color == Color::Black {
+                        '+'
+                    } else {
+                        '-'
+                    });
+                    line.push_str(piece_to_csa(piece.kind));
+                }
+                None => line.push_str(" * "),
+            }
+        }
+        lines.push(line);
+    }
+    for (color, sign) in [(Color::Black, '+'), (Color::White, '-')] {
+        let hand = board.hand(color);
+        let mut line = format!("P{sign}");
+        for kind in [
+            PieceKind::Hisha,
+            PieceKind::Kaku,
+            PieceKind::Kin,
+            PieceKind::Gin,
+            PieceKind::Kei,
+            PieceKind::Kyou,
+            PieceKind::Fu,
+        ] {
+            for _ in 0..hand.get(kind) {
+                line.push_str("00");
+                line.push_str(piece_to_csa(kind));
+            }
+        }
+        if line.len() > 2 {
+            lines.push(line);
+        }
+    }
+    lines.push(
+        if board.side_to_move == Color::Black {
+            "+"
+        } else {
+            "-"
+        }
+        .to_string(),
+    );
+    lines
+}
+
 /// Serialise a Move into CSA format: `"+7776FU"`.
 ///
 /// `color` must be the side that made the move.
@@ -359,6 +412,24 @@ pub fn move_to_csa(m: Move, color: Color) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn csa_diagram_round_trips_through_the_position_parser() {
+        let sfen = "lnsgk2nl/1r4gs1/p1pppp1pp/1p4p2/7P1/2P6/PP1PPPP1P/1SG4R1/LN2KGSNL b Bb 11";
+        let board = Board::from_sfen(sfen).unwrap();
+        let diagram = board_to_csa_diagram(&board);
+        assert_eq!(diagram[0], "P1-KY-KE-GI-KI-OU *  * -KE-KY");
+        assert_eq!(diagram.last().unwrap(), "+");
+        assert!(diagram.contains(&"P+00KA".to_string()));
+        assert!(diagram.contains(&"P-00KA".to_string()));
+        let parsed = board_from_csa_position(&diagram).unwrap();
+        assert_eq!(parsed.hash(), board.hash());
+        let start: Vec<String> = board_to_csa_diagram(&Board::startpos())
+            .into_iter()
+            .map(|line| line.trim_end().to_string())
+            .collect();
+        assert_eq!(start, start_position());
+    }
     use super::*;
 
     fn start_position() -> Vec<String> {

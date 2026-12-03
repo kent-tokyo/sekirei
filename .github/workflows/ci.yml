@@ -453,6 +453,7 @@ jobs:
             scripts/test_idle_search_admission.py \
             scripts/test_idle_capacity_admission.py \
             scripts/test_compare_yaneura_speed.py \
+            scripts/test_compare_cshogi_mate.py \
             scripts/test_freeze_material_gate_openings.py \
             scripts/test_freeze_balanced_gate_openings.py \
             scripts/test_validate_opening_corpus.py \
