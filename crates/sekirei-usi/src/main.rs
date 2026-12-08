@@ -1312,14 +1312,14 @@ fn main() {
     if let Some(path) = std::env::args().nth(1) {
         match load_evaluator(Path::new(&path)) {
             Ok(format) => {
-                eprintln!(
+                sekirei_core::elog!(
                     "info string NNUE weights loaded from {path} ({})",
                     format.as_str()
                 );
                 weight_hash = invariant::hash_file(&path);
                 weight_path = path;
             }
-            Err(e) => eprintln!("info string weight load failed ({path}): {e}"),
+            Err(e) => sekirei_core::elog!("info string weight load failed ({path}): {e}"),
         }
     }
     let binary_hash = std::env::current_exe()
@@ -1971,7 +1971,7 @@ fn main() {
                             },
                         );
                     }
-                    Err(e) => eprintln!("position error: {e}"),
+                    Err(e) => sekirei_core::elog!("position error: {e}"),
                 }
             }
 
@@ -2300,7 +2300,7 @@ fn main() {
             }
 
             _ => {
-                eprintln!("unknown command: '{cmd}'");
+                sekirei_core::elog!("unknown command: '{cmd}'");
             }
         }
     }

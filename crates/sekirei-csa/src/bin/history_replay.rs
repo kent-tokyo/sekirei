@@ -28,12 +28,12 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--export-json") {
         if args.len() != 3 && args.len() != 5 {
-            eprintln!("{}", usage());
+            sekirei_core::elog!("{}", usage());
             process::exit(2);
         }
         let player = if args.len() == 5 {
             if args[3] != "--player" {
-                eprintln!("{}", usage());
+                sekirei_core::elog!("{}", usage());
                 process::exit(2);
             }
             Some(args[4].as_str())
@@ -49,18 +49,18 @@ fn main() {
         }) {
             Ok(count) => println!("exported {count} positions to {}", args[2]),
             Err(error) => {
-                eprintln!("history export failed: {error}");
+                sekirei_core::elog!("history export failed: {error}");
                 process::exit(1);
             }
         }
         return;
     }
     if args.len() != 3 {
-        eprintln!("{}", usage());
+        sekirei_core::elog!("{}", usage());
         process::exit(2);
     }
     let ply: usize = args[2].parse().unwrap_or_else(|_| {
-        eprintln!("invalid ply: {}", args[2]);
+        sekirei_core::elog!("invalid ply: {}", args[2]);
         process::exit(2);
     });
     match replay(&args[0], &args[1], ply) {
@@ -74,7 +74,7 @@ fn main() {
             }
         }
         Err(error) => {
-            eprintln!("history replay failed: {error}");
+            sekirei_core::elog!("history replay failed: {error}");
             process::exit(1);
         }
     }

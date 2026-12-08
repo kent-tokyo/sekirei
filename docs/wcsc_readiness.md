@@ -26,6 +26,7 @@ WCSC37の規定は2026-12-03時点で未公表なので、[第36回の参加者�
 | 対局の中断 | 済 | CSA: `%CHUDAN`・`#CHUDAN`を受けて終了し、`--loop`で再接続。USI: `stop`、`gameover` |
 | 局面と残り時間の表示 | 済 | `sekirei-csa`が開始時と毎手、局面図（CSA形式）と先後の残り時間を標準エラーへ出す（#307）。手入力時はGUIが表示 |
 | 指し手と消費時間の記録 | 済 | `--record-dir`のCSA棋譜に`+7776FU,T3`の形で各手の消費時間を残す（#307） |
+| ログ・棋譜の書き込み失敗 | 済 | 標準エラーへの書き込み失敗（ディスク満杯など）では止まらず、失った行数を復旧後に1行で報告する。大会では`--record-failure continue`を付け、棋譜の書き込み失敗でも対局を続ける（失敗は1回だけ報告し、以降その局の棋譜は書かない）。既定の`abort`は学習データ収集用 |
 | 手入力対局 | 済 | USIエンジン`sekirei`をShogiHome・将棋所などのGUIに登録し、相手の手を人が入力する。任意局面・残り時間もGUIで設定する |
 | 入玉宣言 | 済 | `--entering-king-rule csa27`（27点法）。37回の規定で方式を確認する |
 | 最大手数 | 済 | サーバの`Max_Moves`ではなく内部上限512手で打ち切る。37回の手数制限を確認する |
@@ -51,7 +52,8 @@ for user in sekirei-a sekirei-b; do
       target/release/sekirei-csa --server 127.0.0.1 --port 4081 \
         --user "$user" --password local --game wcsc-soak \
         --eval nnue --weights /path/to/eval.bin --fv-scale 24 --threads 1 \
-        --loop --max-games 100 --record-dir "$OUT/$user" 2>> "$OUT/$user.log"
+        --loop --max-games 100 --record-dir "$OUT/$user" --record-failure continue \
+        2>> "$OUT/$user.log"
       sleep 1
     done ) &
 done
@@ -81,6 +83,12 @@ wait "$SERVER"
 
 ディスク満杯時、`sekirei-csa`は標準エラーへの書き込みに失敗してpanicで終了しました。
 大会機では空き容量を十分に確保し、ログは別ディスクに出さないようにします。
+
+2026-12-08の対応: 標準エラーへの出力をすべて失敗しても止まらない書き込みに替えました
+（`sekirei_core::elog!`、USIエンジン`sekirei`も同じ）。また`--record-failure continue`で、
+棋譜・解析ログの書き込み失敗でも対局を続けます（既定の`abort`は従来どおり対局を中断）。
+`2>/dev/full`で起動した`sekirei-csa`は、修正前はpanic（終了コード101）、修正後は通常の
+終了をすることを確認しました。満杯のディスクでの24局試験はまだ行っていません。
 
 ### 詰み探索とcshogiの比較
 
