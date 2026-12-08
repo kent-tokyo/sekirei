@@ -15,11 +15,11 @@ use serde_json::Value;
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.len() != 2 {
-        eprintln!("usage: sekirei-analysis-replay GAME.csa GAME.analysis.jsonl");
+        sekirei_core::elog!("usage: sekirei-analysis-replay GAME.csa GAME.analysis.jsonl");
         process::exit(2);
     }
     if let Err(error) = verify(&args[0], &args[1]) {
-        eprintln!("analysis replay failed: {error}");
+        sekirei_core::elog!("analysis replay failed: {error}");
         process::exit(1);
     }
 }

@@ -16,6 +16,8 @@
 //!   --fv-scale <n>     HalfKP output divisor (1..=128, default: 16)
 //!   --record-dir <dir> local CSA record directory (default: data/floodgate)
 //!   --analysis-dir <dir> optional per-game search JSONL directory
+//!   --record-failure <abort|continue> on a record/analysis write failure,
+//!                      abort the game (default) or keep playing (tournaments)
 //!   --root-candidates <moves> comma-separated USI root moves for diagnostics
 //!   --run-manifest <file> write active startup settings as JSON
 //!   --status-file <file>  write atomic runtime state for a supervisor
@@ -51,7 +53,7 @@ fn main() {
 fn run() -> i32 {
     let _ = dotenvy::dotenv();
     let config = parse_args().unwrap_or_else(|e| {
-        eprintln!("error: {e}");
+        sekirei_core::elog!("error: {e}");
         print_usage();
         std::process::exit(64);
     });
@@ -61,23 +63,23 @@ fn run() -> i32 {
             .num_threads(threads)
             .build_global()
     {
-        eprintln!("[csa] failed to configure {threads} Rayon workers: {error}");
+        sekirei_core::elog!("[csa] failed to configure {threads} Rayon workers: {error}");
         return 64;
     }
-    eprintln!("[csa] Rayon workers {}", rayon::current_num_threads());
+    sekirei_core::elog!("[csa] Rayon workers {}", rayon::current_num_threads());
 
     sekirei_core::halfkp::set_fv_scale(config.fv_scale).expect("FV_SCALE was validated");
-    eprintln!("[csa] FV_SCALE {}", sekirei_core::halfkp::fv_scale());
+    sekirei_core::elog!("[csa] FV_SCALE {}", sekirei_core::halfkp::fv_scale());
     if config.evaluation == EvaluationMode::Nnue {
         let path = config.weights_path.as_deref().expect("NNUE path validated");
         match sekirei_core::nnue::load_evaluator(path) {
-            Ok(format) => eprintln!(
+            Ok(format) => sekirei_core::elog!(
                 "[csa] NNUE weights loaded from {} ({})",
                 path.display(),
                 format.as_str()
             ),
             Err(error) => {
-                eprintln!("[csa] NNUE weight load failed before connect: {error}");
+                sekirei_core::elog!("[csa] NNUE weight load failed before connect: {error}");
                 std::process::exit(2);
             }
         }
@@ -85,7 +87,7 @@ fn run() -> i32 {
     if let Some(path) = config.run_manifest.as_deref()
         && let Err(error) = write_run_manifest(path, &config)
     {
-        eprintln!("[csa] run manifest unavailable: {error}");
+        sekirei_core::elog!("[csa] run manifest unavailable: {error}");
         std::process::exit(3);
     }
 
@@ -113,7 +115,7 @@ fn run() -> i32 {
                 }
                 Err(e) => {
                     if client.has_terminal_client_error() {
-                        eprintln!("[csa] terminal client error: {e}");
+                        sekirei_core::elog!("[csa] terminal client error: {e}");
                         return 3;
                     }
                     let made_progress = completed_attempts > completed_before_connection;
@@ -134,7 +136,7 @@ fn run() -> i32 {
                             recovering_post_game_disconnect = true;
                             attempts = 0;
                             client.mark_reconnect_pending(completed_attempts);
-                            eprintln!(
+                            sekirei_core::elog!(
                                 "[csa] post-game connection error: {e}; reconnecting \
                                  ({post_game_reconnect_attempts}/{POST_GAME_RECONNECT_LIMIT})"
                             );
@@ -143,11 +145,11 @@ fn run() -> i32 {
                         if let Err(status_error) =
                             client.mark_reconnect_exhausted(completed_attempts)
                         {
-                            eprintln!(
+                            sekirei_core::elog!(
                                 "[csa] reconnect terminal status unavailable: {status_error}"
                             );
                         }
-                        eprintln!(
+                        sekirei_core::elog!(
                             "[csa] post-game reconnect exhausted after \
                              {POST_GAME_RECONNECT_LIMIT} attempts: {e}"
                         );
@@ -160,7 +162,7 @@ fn run() -> i32 {
                     // their status had already become `client_error`.
                     // Supervisors may decide whether a new generation is
                     // appropriate; this process must exit non-zero now.
-                    eprintln!("[csa] run error: {e}");
+                    sekirei_core::elog!("[csa] run error: {e}");
                     return 1;
                 }
             },
@@ -173,7 +175,7 @@ fn run() -> i32 {
                         completed_attempts,
                         Some("invalid_server_line"),
                     );
-                    eprintln!("[csa] terminal protocol error during connect: {e}");
+                    sekirei_core::elog!("[csa] terminal protocol error during connect: {e}");
                     return 3;
                 }
                 attempts += 1;
@@ -194,11 +196,11 @@ fn run() -> i32 {
                         if let Err(status_error) =
                             write_reconnect_exhausted_progress(&config, completed_attempts)
                         {
-                            eprintln!(
+                            sekirei_core::elog!(
                                 "[csa] reconnect terminal status unavailable: {status_error}"
                             );
                         }
-                        eprintln!(
+                        sekirei_core::elog!(
                             "[csa] post-game reconnect exhausted after \
                              {POST_GAME_RECONNECT_LIMIT} attempts: {e}"
                         );
@@ -213,7 +215,7 @@ fn run() -> i32 {
                         None,
                     );
                 }
-                eprintln!("[csa] connect failed (attempt {attempts}): {e}");
+                sekirei_core::elog!("[csa] connect failed (attempt {attempts}): {e}");
                 if !config.keep_alive {
                     return 1;
                 }
@@ -224,7 +226,7 @@ fn run() -> i32 {
             return 0;
         }
         let wait = (30 * attempts.min(4)) as u64;
-        eprintln!("[csa] retrying in {wait}s…");
+        sekirei_core::elog!("[csa] retrying in {wait}s…");
         std::thread::sleep(Duration::from_secs(wait));
     }
 }
@@ -354,6 +356,18 @@ fn parse_args_with_args(argv: Vec<String>) -> Result<Config, String> {
                 i += 1;
                 cfg.analysis_dir = Some(arg(&argv, i)?.into());
             }
+            "--record-failure" => {
+                i += 1;
+                cfg.record_best_effort = match arg(&argv, i)?.as_str() {
+                    "abort" => false,
+                    "continue" => true,
+                    other => {
+                        return Err(format!(
+                            "--record-failure must be abort or continue, got {other}"
+                        ));
+                    }
+                };
+            }
             "--run-manifest" => {
                 i += 1;
                 cfg.run_manifest = Some(arg(&argv, i)?.into());
@@ -432,7 +446,7 @@ fn parse_args_with_args(argv: Vec<String>) -> Result<Config, String> {
     }
 
     if cfg.user == "anonymous" {
-        eprintln!("warning: no --user specified, using 'anonymous'");
+        sekirei_core::elog!("warning: no --user specified, using 'anonymous'");
     }
     if cfg.keep_alive && !evaluation_explicit {
         return Err(
@@ -514,6 +528,7 @@ impl RunManifest<'_> {
             "port": config.port,
             "record_dir": config.record_dir,
             "analysis_dir": config.analysis_dir,
+            "record_failure": if config.record_best_effort { "continue" } else { "abort" },
             "active_receive": {
                 "poll_seconds": config.active_receive_poll.as_secs(),
                 "deadline_override_seconds": config.active_receive_deadline_override.map(|value| value.as_secs()),
@@ -555,34 +570,45 @@ fn arg(argv: &[String], i: usize) -> Result<String, String> {
 }
 
 fn print_usage() {
-    eprintln!("Usage: sekirei-csa --user <name> [--trip <secret> | --password <pass>] [OPTIONS]");
-    eprintln!();
-    eprintln!("  Account: set FLOODGATE_ACCOUNT env var or use --user <name>");
-    eprintln!("  Trip (recommended): set FLOODGATE_TRIP env var or use --trip <secret>");
-    eprintln!("  Password is built automatically as \"<game-id>,<trip>\"");
-    eprintln!();
-    eprintln!("  --server <host>    floodgate server (default: wdoor.c.u-tokyo.ac.jp)");
-    eprintln!("  --port <port>      TCP port (default: 4081)");
-    eprintln!("  --game <id>        game ID (default: floodgate-300-10F)");
-    eprintln!("  --hash <MB>        hash table MB (default: 256)");
-    eprintln!("  --fischer-time-policy <legacy|bank-reserve>  Fischer budget (default: legacy)");
-    eprintln!("  --entering-king-rule <off|csa27>  declaration rule (default: off)");
-    eprintln!("  --weights <file>   NNUE weight file");
-    eprintln!("  --fv-scale <n>     HalfKP output divisor (1..=128, default: 16)");
-    eprintln!("  --threads <n>      Rayon workers (1..=64, default: automatic)");
-    eprintln!("  --eval <mode>      material or nnue (default: material)");
-    eprintln!("  --record-dir <dir> local CSA record directory (default: data/floodgate)");
-    eprintln!("  --analysis-dir <dir> per-game search summary JSONL (disabled by default)");
-    eprintln!("  --root-candidates <moves> comma-separated USI diagnostic root moves");
-    eprintln!("  --run-manifest <file> active startup settings JSON");
-    eprintln!("  --status-file <file>  atomic runtime state for supervisor");
-    eprintln!("  --status-journal <file> append runtime state transitions as JSONL");
-    eprintln!("  --resign <cp>      resign threshold in centipawns (default: 2000)");
-    eprintln!("  --depth <n>        max search depth (default: 50)");
-    eprintln!("  --loop             reconnect after each game");
-    eprintln!("  --max-games <n>    stop after n game attempts (requires --loop)");
-    eprintln!("  --completed-attempts <n> resume a bounded batch (requires --loop)");
-    eprintln!(
+    sekirei_core::elog!(
+        "Usage: sekirei-csa --user <name> [--trip <secret> | --password <pass>] [OPTIONS]"
+    );
+    sekirei_core::elog!();
+    sekirei_core::elog!("  Account: set FLOODGATE_ACCOUNT env var or use --user <name>");
+    sekirei_core::elog!("  Trip (recommended): set FLOODGATE_TRIP env var or use --trip <secret>");
+    sekirei_core::elog!("  Password is built automatically as \"<game-id>,<trip>\"");
+    sekirei_core::elog!();
+    sekirei_core::elog!("  --server <host>    floodgate server (default: wdoor.c.u-tokyo.ac.jp)");
+    sekirei_core::elog!("  --port <port>      TCP port (default: 4081)");
+    sekirei_core::elog!("  --game <id>        game ID (default: floodgate-300-10F)");
+    sekirei_core::elog!("  --hash <MB>        hash table MB (default: 256)");
+    sekirei_core::elog!(
+        "  --fischer-time-policy <legacy|bank-reserve>  Fischer budget (default: legacy)"
+    );
+    sekirei_core::elog!("  --entering-king-rule <off|csa27>  declaration rule (default: off)");
+    sekirei_core::elog!("  --weights <file>   NNUE weight file");
+    sekirei_core::elog!("  --fv-scale <n>     HalfKP output divisor (1..=128, default: 16)");
+    sekirei_core::elog!("  --threads <n>      Rayon workers (1..=64, default: automatic)");
+    sekirei_core::elog!("  --eval <mode>      material or nnue (default: material)");
+    sekirei_core::elog!(
+        "  --record-dir <dir> local CSA record directory (default: data/floodgate)"
+    );
+    sekirei_core::elog!(
+        "  --analysis-dir <dir> per-game search summary JSONL (disabled by default)"
+    );
+    sekirei_core::elog!(
+        "  --record-failure <abort|continue> abort the game on a record write failure (default) or keep playing"
+    );
+    sekirei_core::elog!("  --root-candidates <moves> comma-separated USI diagnostic root moves");
+    sekirei_core::elog!("  --run-manifest <file> active startup settings JSON");
+    sekirei_core::elog!("  --status-file <file>  atomic runtime state for supervisor");
+    sekirei_core::elog!("  --status-journal <file> append runtime state transitions as JSONL");
+    sekirei_core::elog!("  --resign <cp>      resign threshold in centipawns (default: 2000)");
+    sekirei_core::elog!("  --depth <n>        max search depth (default: 50)");
+    sekirei_core::elog!("  --loop             reconnect after each game");
+    sekirei_core::elog!("  --max-games <n>    stop after n game attempts (requires --loop)");
+    sekirei_core::elog!("  --completed-attempts <n> resume a bounded batch (requires --loop)");
+    sekirei_core::elog!(
         "  --active-receive-deadline-seconds <n> active-game response deadline override (1..=2400)"
     );
 }
@@ -594,6 +620,22 @@ mod tests {
         write_run_manifest,
     };
     use std::fs;
+
+    #[test]
+    fn record_failure_policy_parses_and_defaults_to_abort() {
+        assert!(!parse_args_from([]).unwrap().record_best_effort);
+        assert!(
+            parse_args_from(["--record-failure", "continue"])
+                .unwrap()
+                .record_best_effort
+        );
+        assert!(
+            !parse_args_from(["--record-failure", "abort"])
+                .unwrap()
+                .record_best_effort
+        );
+        assert!(parse_args_from(["--record-failure", "ignore"]).is_err());
+    }
 
     #[test]
     fn run_manifest_contains_active_contract_without_credentials() {

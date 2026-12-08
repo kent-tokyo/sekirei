@@ -177,6 +177,10 @@ pub struct Config {
     pub record_dir: PathBuf,
     /// Optional directory for one JSONL search summary per game.
     pub analysis_dir: Option<PathBuf>,
+    /// Keep playing when the local game record or analysis log cannot be
+    /// written (for example on a full disk). The default aborts the game so
+    /// that data-collection runs never keep an incomplete record.
+    pub record_best_effort: bool,
     /// Evaluation mode selected before connecting to the server.
     pub evaluation: EvaluationMode,
     /// Validated NNUE checkpoint, when `evaluation` is `Nnue`.
@@ -249,6 +253,7 @@ impl Default for Config {
             max_depth: 50,
             record_dir: PathBuf::from("data/floodgate"),
             analysis_dir: None,
+            record_best_effort: false,
             evaluation: EvaluationMode::Material,
             weights_path: None,
             fv_scale: sekirei_core::halfkp::DEFAULT_FV_SCALE,
@@ -414,7 +419,7 @@ fn write_runtime_status_snapshot(
             fs::rename(temporary, path)
         })();
         if let Err(error) = result {
-            eprintln!("[csa] runtime status unavailable: {error}");
+            sekirei_core::elog!("[csa] runtime status unavailable: {error}");
         }
     }
     if let Some(path) = config.status_journal.as_deref() {
@@ -431,7 +436,7 @@ fn write_runtime_status_snapshot(
             file.flush()
         })();
         if let Err(error) = result {
-            eprintln!("[csa] runtime status journal unavailable: {error}");
+            sekirei_core::elog!("[csa] runtime status journal unavailable: {error}");
         }
     }
 }
@@ -548,7 +553,7 @@ impl CsaClient {
     /// the durable runtime status across reconnects.
     pub fn connect_with_progress(config: Config, completed_attempts: u32) -> io::Result<Self> {
         let addr = format!("{}:{}", config.server, config.port);
-        eprintln!("[csa] connecting to {addr}");
+        sekirei_core::elog!("[csa] connecting to {addr}");
         write_runtime_status_progress(&config, "connecting", None, completed_attempts, None);
         let stream = TcpStream::connect(&addr)?;
         // The inter-game wait may span a skipped pairing slot. Active reads use short
@@ -607,7 +612,7 @@ impl CsaClient {
             request_game = true;
             *completed_attempts = completed_attempts.saturating_add(1);
             self.status_details.completed_attempts = *completed_attempts;
-            eprintln!("[csa] game over: {result:?}");
+            sekirei_core::elog!("[csa] game over: {result:?}");
             // Preserve a precise recording/operational error set by play_game.
             // Replacing it with `game_finished/aborted` would hide the reason
             // from the supervisor, even though the result is not a loss.
@@ -638,7 +643,7 @@ impl CsaClient {
                 self.stop_for_limit(*completed_attempts)?;
                 break;
             }
-            eprintln!("[csa] waiting for next game…");
+            sekirei_core::elog!("[csa] waiting for next game…");
         }
         Ok(())
     }
@@ -751,7 +756,7 @@ impl CsaClient {
     }
 
     fn send(&mut self, msg: &str) -> io::Result<()> {
-        eprintln!("[csa] >> {msg}");
+        sekirei_core::elog!("[csa] >> {msg}");
         writeln!(self.writer, "{msg}")?;
         self.writer.flush()
     }
@@ -759,7 +764,7 @@ impl CsaClient {
     /// Sends credentials without constructing a value that the general
     /// protocol logger can receive.
     fn send_login(&mut self) -> io::Result<()> {
-        eprintln!("[csa] >> LOGIN <redacted>");
+        sekirei_core::elog!("[csa] >> LOGIN <redacted>");
         writeln!(
             self.writer,
             "LOGIN {} {}",
@@ -827,7 +832,7 @@ impl CsaClient {
                         .between_game_receive_poll_count
                         .is_multiple_of(10)
                     {
-                        eprintln!(
+                        sekirei_core::elog!(
                             "[csa] between-game receive idle: elapsed_ms={} pending_line_bytes={}",
                             window.started.elapsed().as_millis(),
                             self.reader.pending_bytes(),
@@ -913,7 +918,7 @@ impl CsaClient {
                         ));
                     }
                     self.emit_status(Some("active_receive_idle"));
-                    eprintln!(
+                    sekirei_core::elog!(
                         "[csa] active receive idle: phase={phase} elapsed={}ms pending_line_bytes={}",
                         elapsed.as_millis(),
                         self.reader.pending_bytes(),
@@ -964,7 +969,7 @@ impl CsaClient {
                 self.status_details.terminal_stop_reason =
                     Some("between_game_receive_timeout".into());
                 self.set_status("connection_error", Some("between_game_receive_timeout"));
-                eprintln!(
+                sekirei_core::elog!(
                     "[csa] between-game receive timeout: kind={:?}, os_error={:?}, \
                      idle_ms={idle_ms:?}, partial_line_bytes={}",
                     error.kind(),
@@ -979,7 +984,7 @@ impl CsaClient {
             }
         };
         let trimmed = line.trim_end().to_string();
-        eprintln!("[csa] << {trimmed}");
+        sekirei_core::elog!("[csa] << {trimmed}");
         let event = match classify_server_line(&trimmed) {
             ServerLine::Terminal(_) => "terminal",
             ServerLine::Event(_) => "event",
@@ -1008,7 +1013,7 @@ impl CsaClient {
         self.send_login()?;
         let resp = self.recv_expect("LOGIN:")?;
         if resp.contains(" OK") {
-            eprintln!("[csa] logged in");
+            sekirei_core::elog!("[csa] logged in");
             Ok(())
         } else {
             Err(io::Error::new(io::ErrorKind::PermissionDenied, resp))
@@ -1079,11 +1084,11 @@ impl CsaClient {
                     && self.awaiting_aborted_game_result
                     && delayed_result != GameResult::Aborted
                 {
-                    eprintln!("[csa] consumed trailing result for aborted game: {line}");
+                    sekirei_core::elog!("[csa] consumed trailing result for aborted game: {line}");
                     self.awaiting_aborted_game_result = false;
                     continue;
                 }
-                eprintln!("[csa] unexpected terminal before START: {line}");
+                sekirei_core::elog!("[csa] unexpected terminal before START: {line}");
                 self.stop_for_protocol_error("unexpected_terminal_before_game");
                 return Ok(GameResult::Aborted);
             }
@@ -1093,7 +1098,7 @@ impl CsaClient {
             self.awaiting_aborted_game_result = false;
             if let Some(rest) = line.strip_prefix("Game_ID:") {
                 if !game_summary_id.is_empty() {
-                    eprintln!("[csa] duplicate Game_ID field");
+                    sekirei_core::elog!("[csa] duplicate Game_ID field");
                     self.stop_for_protocol_error("invalid_game_summary");
                     return Ok(GameResult::Aborted);
                 }
@@ -1103,13 +1108,13 @@ impl CsaClient {
                 let color = match parse_our_color(value) {
                     Ok(color) => color,
                     Err(_) => {
-                        eprintln!("[csa] invalid Your_Turn field: {line}");
+                        sekirei_core::elog!("[csa] invalid Your_Turn field: {line}");
                         self.stop_for_protocol_error("invalid_game_summary");
                         return Ok(GameResult::Aborted);
                     }
                 };
                 if our_color.replace(color).is_some() {
-                    eprintln!("[csa] duplicate Your_Turn field");
+                    sekirei_core::elog!("[csa] duplicate Your_Turn field");
                     self.stop_for_protocol_error("invalid_game_summary");
                     return Ok(GameResult::Aborted);
                 }
@@ -1119,19 +1124,19 @@ impl CsaClient {
                 white_player = Some(rest.to_string());
             } else if CsaTimeControlSet::is_time_line(&line) {
                 if summary_validated {
-                    eprintln!("[csa] time control field appeared after END Game_Summary");
+                    sekirei_core::elog!("[csa] time control field appeared after END Game_Summary");
                     self.stop_for_protocol_error("invalid_game_summary");
                     return Ok(GameResult::Aborted);
                 }
                 let result = time_control.apply(&line);
                 if let Err(error) = result {
-                    eprintln!("[csa] invalid time control: {error}");
+                    sekirei_core::elog!("[csa] invalid time control: {error}");
                     self.stop_for_protocol_error("invalid_game_summary");
                     return Ok(GameResult::Aborted);
                 }
             } else if line == "END Game_Summary" {
                 if game_summary_id.is_empty() || our_color.is_none() || summary_validated {
-                    eprintln!("[csa] Game_Summary is missing Game_ID or Your_Turn");
+                    sekirei_core::elog!("[csa] Game_Summary is missing Game_ID or Your_Turn");
                     self.stop_for_protocol_error("invalid_game_summary");
                     return Ok(GameResult::Aborted);
                 }
@@ -1141,7 +1146,7 @@ impl CsaClient {
                 {
                     Ok(control) => control,
                     Err(error) => {
-                        eprintln!("[csa] invalid opponent time control: {error}");
+                        sekirei_core::elog!("[csa] invalid opponent time control: {error}");
                         self.stop_for_protocol_error("invalid_game_summary");
                         return Ok(GameResult::Aborted);
                     }
@@ -1151,7 +1156,7 @@ impl CsaClient {
                 {
                     Ok(control) => control,
                     Err(error) => {
-                        eprintln!("[csa] invalid time control: {error}");
+                        sekirei_core::elog!("[csa] invalid time control: {error}");
                         self.stop_for_protocol_error("invalid_game_summary");
                         return Ok(GameResult::Aborted);
                     }
@@ -1160,7 +1165,9 @@ impl CsaClient {
                 self.send(&format!("AGREE:{}", game_summary_id))?;
             } else if let Some(start_id) = line.strip_prefix("START:") {
                 if !summary_validated || start_id != game_summary_id {
-                    eprintln!("[csa] START does not match validated Game_Summary: {start_id:?}");
+                    sekirei_core::elog!(
+                        "[csa] START does not match validated Game_Summary: {start_id:?}"
+                    );
                     self.stop_for_protocol_error("invalid_game_summary");
                     return Ok(GameResult::Aborted);
                 }
@@ -1180,7 +1187,7 @@ impl CsaClient {
         let increment_ms = parsed_time_control.increment_ms;
         let is_fischer = increment_ms.is_some_and(|increment| increment > 0);
 
-        eprintln!("[csa] game started, we are {:?}", our_color);
+        sekirei_core::elog!("[csa] game started, we are {:?}", our_color);
         // `emit_status` uses `status_state`.  Keeping only the serialized
         // snapshot at `in_game` made the next received line overwrite it with
         // the stale `waiting_for_game` state and led monitors to interrupt a
@@ -1201,16 +1208,19 @@ impl CsaClient {
             &self.config.record_dir,
             metadata,
             self.config.analysis_dir.as_deref(),
+            self.config.record_best_effort,
         );
-        if record.is_none() {
-            eprintln!("[csa] refusing game: local record initialization failed");
+        if record.is_none() && self.config.record_best_effort {
+            sekirei_core::elog!("[csa] continuing without a local game record");
+        } else if record.is_none() {
+            sekirei_core::elog!("[csa] refusing game: local record initialization failed");
             self.set_status("client_error", Some("record_initialization_failed"));
             return Ok(GameResult::Aborted);
         }
         if let Some(record) = record.as_mut() {
             record.append_position(&position_lines);
             if !record.healthy() {
-                eprintln!("[csa] refusing game: initial position record failed");
+                sekirei_core::elog!("[csa] refusing game: initial position record failed");
                 self.set_status("client_error", Some("initial_position_record_failed"));
                 return Ok(GameResult::Aborted);
             }
@@ -1220,7 +1230,7 @@ impl CsaClient {
             match position_with_history_from_csa_position(&position_lines) {
                 Ok(position) => position,
                 Err(error) => {
-                    eprintln!("[csa] invalid server position ({error}); refusing game");
+                    sekirei_core::elog!("[csa] invalid server position ({error}); refusing game");
                     self.set_status("client_error", Some("invalid_initial_position"));
                     return Ok(GameResult::Aborted);
                 }
@@ -1228,7 +1238,7 @@ impl CsaClient {
         board.refresh_acc();
         let mut ply_count = position_history.entries().len() - 1;
         if ply_count > TOURNAMENT_MAX_PLIES {
-            eprintln!("[csa] initial position exceeds the 512-ply boundary");
+            sekirei_core::elog!("[csa] initial position exceeds the 512-ply boundary");
             self.stop_for_protocol_error("initial_position_past_max_ply");
             return Ok(GameResult::Aborted);
         }
@@ -1268,14 +1278,17 @@ impl CsaClient {
                 unit_ms: opponent_time_control.unit_ms,
             },
         ) else {
-            eprintln!("[csa] invalid consumed time in server position; refusing game");
+            sekirei_core::elog!("[csa] invalid consumed time in server position; refusing game");
             self.set_status("client_error", Some("invalid_initial_position"));
             return Ok(GameResult::Aborted);
         };
         if history_moves > 0 {
-            eprintln!(
+            sekirei_core::elog!(
                 "[csa] resumed after {history_moves} moves: our clock {}ms -> {}ms, opponent {}ms -> {}ms",
-                time_left_ms, resumed_ours, opponent_time_left_ms, resumed_opponent
+                time_left_ms,
+                resumed_ours,
+                opponent_time_left_ms,
+                resumed_opponent
             );
         }
         time_left_ms = resumed_ours;
@@ -1306,12 +1319,12 @@ impl CsaClient {
                 },
             )
         {
-            eprintln!("[csa] run manifest game update failed: {error}");
+            sekirei_core::elog!("[csa] run manifest game update failed: {error}");
             self.set_status("client_error", Some("run_manifest_game_update_failed"));
             return Ok(GameResult::Aborted);
         }
 
-        eprintln!(
+        sekirei_core::elog!(
             "[csa] time budget: {}s main + {}s {}",
             time_left_ms / 1000,
             increment_or_byoyomi_ms / 1000,
@@ -1341,7 +1354,7 @@ impl CsaClient {
                     record.append_analysis(&analysis_board, our_color, &result);
                 }
                 if record.as_ref().is_some_and(|record| !record.healthy()) {
-                    eprintln!("[csa] aborting game: analysis record write failed");
+                    sekirei_core::elog!("[csa] aborting game: analysis record write failed");
                     self.set_status("client_error", Some("analysis_record_write_failed"));
                     return Ok(GameResult::Aborted);
                 }
@@ -1355,7 +1368,7 @@ impl CsaClient {
                         record.append(&format!("'sekirei_kachi_turn: {side}"));
                     }
                     if record.as_ref().is_some_and(|record| !record.healthy()) {
-                        eprintln!("[csa] aborting game: declaration record write failed");
+                        sekirei_core::elog!("[csa] aborting game: declaration record write failed");
                         return Ok(GameResult::Aborted);
                     }
                     // The server, not the local board check, decides the result.
@@ -1379,7 +1392,9 @@ impl CsaClient {
                                 }
                                 record.append(&t_line);
                                 if !record.healthy() {
-                                    eprintln!("[csa] aborting game: terminal record write failed");
+                                    sekirei_core::elog!(
+                                        "[csa] aborting game: terminal record write failed"
+                                    );
                                     return Ok(GameResult::Aborted);
                                 }
                             }
@@ -1417,7 +1432,9 @@ impl CsaClient {
                             } else if let Some(record) = record.as_mut() {
                                 record.append(&t_line);
                                 if !record.healthy() {
-                                    eprintln!("[csa] aborting game: event record write failed");
+                                    sekirei_core::elog!(
+                                        "[csa] aborting game: event record write failed"
+                                    );
                                     return Ok(GameResult::Aborted);
                                 }
                             }
@@ -1435,7 +1452,7 @@ impl CsaClient {
                             };
                             time_left_ms = remaining_ms;
                             our_used_units = Some(used_units);
-                            eprintln!(
+                            sekirei_core::elog!(
                                 "[csa] used {}ms, remaining {}s",
                                 used_ms,
                                 time_left_ms / 1000
@@ -1452,7 +1469,7 @@ impl CsaClient {
                             .next()
                             .is_some_and(|field| field.starts_with('T'))
                         {
-                            eprintln!("[csa] invalid time echo: {t_line}");
+                            sekirei_core::elog!("[csa] invalid time echo: {t_line}");
                             self.stop_for_protocol_error("invalid_time_echo");
                             return Ok(GameResult::Aborted);
                         }
@@ -1470,7 +1487,7 @@ impl CsaClient {
                         }
                     }
                     if record.as_ref().is_some_and(|record| !record.healthy()) {
-                        eprintln!("[csa] aborting game: move record write failed");
+                        sekirei_core::elog!("[csa] aborting game: move record write failed");
                         return Ok(GameResult::Aborted);
                     }
                 } else {
@@ -1478,7 +1495,7 @@ impl CsaClient {
                         record.append("%TORYO");
                     }
                     if record.as_ref().is_some_and(|record| !record.healthy()) {
-                        eprintln!("[csa] aborting game: resignation record write failed");
+                        sekirei_core::elog!("[csa] aborting game: resignation record write failed");
                         return Ok(GameResult::Aborted);
                     }
                     // %TORYO sent — wait for server's #LOSE so the buffer is clean
@@ -1515,7 +1532,9 @@ impl CsaClient {
                                     record.append(&line);
                                 }
                                 if record.as_ref().is_some_and(|record| !record.healthy()) {
-                                    eprintln!("[csa] aborting game: terminal record write failed");
+                                    sekirei_core::elog!(
+                                        "[csa] aborting game: terminal record write failed"
+                                    );
                                     return Ok(GameResult::Aborted);
                                 }
                                 continue;
@@ -1545,14 +1564,18 @@ impl CsaClient {
                                 }
                                 record.append(&line);
                                 if !record.healthy() {
-                                    eprintln!("[csa] aborting game: terminal record write failed");
+                                    sekirei_core::elog!(
+                                        "[csa] aborting game: terminal record write failed"
+                                    );
                                     return Ok(GameResult::Aborted);
                                 }
                                 record.finish_with_result(result);
                                 if record.healthy() {
                                     return Ok(result);
                                 }
-                                eprintln!("[csa] terminal record is incomplete; returning aborted");
+                                sekirei_core::elog!(
+                                    "[csa] terminal record is incomplete; returning aborted"
+                                );
                                 return Ok(GameResult::Aborted);
                             }
                             return Ok(result);
@@ -1565,14 +1588,14 @@ impl CsaClient {
                         {
                             // Opponent's move
                             if let Err(error) = advance_tournament_ply(&mut ply_count) {
-                                eprintln!("[csa] {error}");
+                                sekirei_core::elog!("[csa] {error}");
                                 self.stop_for_protocol_error("move_after_max_ply");
                                 return Ok(GameResult::Aborted);
                             }
                             let bare_move = match bare_server_move(move_line) {
                                 Some(token) => token,
                                 None => {
-                                    eprintln!("[csa] malformed opponent move: {line}");
+                                    sekirei_core::elog!("[csa] malformed opponent move: {line}");
                                     awaiting_opponent_adjudication =
                                         Some("unparseable_server_move");
                                     self.emit_status(Some("awaiting_server_adjudication"));
@@ -1580,7 +1603,7 @@ impl CsaClient {
                                 }
                             };
                             let Some(m) = csa_to_move(&mut board, bare_move) else {
-                                eprintln!("[csa] illegal opponent move: {line}");
+                                sekirei_core::elog!("[csa] illegal opponent move: {line}");
                                 awaiting_opponent_adjudication = Some("illegal_server_move");
                                 self.emit_status(Some("awaiting_server_adjudication"));
                                 continue;
@@ -1591,7 +1614,7 @@ impl CsaClient {
                                     None => record.append(bare_move),
                                 }
                                 if !record.healthy() {
-                                    eprintln!(
+                                    sekirei_core::elog!(
                                         "[csa] aborting game: opponent move record write failed"
                                     );
                                     return Ok(GameResult::Aborted);
@@ -1636,7 +1659,9 @@ impl CsaClient {
                             } else if let Some(record) = record.as_mut() {
                                 record.append(event);
                                 if !record.healthy() {
-                                    eprintln!("[csa] aborting game: event record write failed");
+                                    sekirei_core::elog!(
+                                        "[csa] aborting game: event record write failed"
+                                    );
                                     return Ok(GameResult::Aborted);
                                 }
                             }
@@ -1769,7 +1794,7 @@ impl CsaClient {
             && info.score < self.config.resign_score
             && info.score > -sekirei_core::search::MATE_SCORE + 1000;
         if ordinary_loss {
-            eprintln!("[csa] resigning (score={})", info.score);
+            sekirei_core::elog!("[csa] resigning (score={})", info.score);
             self.send("%TORYO")?;
             return Ok(ThinkResult {
                 move_made: None,
@@ -1795,9 +1820,10 @@ impl CsaClient {
         }
 
         if info.score <= -sekirei_core::search::MATE_SCORE + 1000 {
-            eprintln!(
+            sekirei_core::elog!(
                 "[csa] mate-like score={} with bestmove={:?}; refusing automatic resign",
-                info.score, info.best_move
+                info.score,
+                info.best_move
             );
         }
 
@@ -1984,6 +2010,8 @@ struct GameRecord {
     ply: u32,
     result_written: bool,
     write_failed: bool,
+    /// Report a write failure once and keep playing instead of aborting.
+    best_effort: bool,
 }
 
 impl GameRecord {
@@ -1991,9 +2019,10 @@ impl GameRecord {
         directory: &Path,
         metadata: RecordMetadata<'_>,
         analysis_dir: Option<&Path>,
+        best_effort: bool,
     ) -> Option<Self> {
         if let Err(error) = fs::create_dir_all(directory) {
-            eprintln!("[csa] record directory unavailable: {error}");
+            sekirei_core::elog!("[csa] record directory unavailable: {error}");
             return None;
         }
         let stamp = SystemTime::now()
@@ -2009,13 +2038,15 @@ impl GameRecord {
         let file = match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => file,
             Err(error) => {
-                eprintln!("[csa] record file unavailable: {error}");
+                sekirei_core::elog!("[csa] record file unavailable: {error}");
                 return None;
             }
         };
         let analysis = AnalysisLog::open(analysis_dir, &name, &metadata);
-        if analysis_dir.is_some() && analysis.is_none() {
-            eprintln!("[csa] refusing game: analysis log initialization failed");
+        if analysis_dir.is_some() && analysis.is_none() && best_effort {
+            sekirei_core::elog!("[csa] continuing without an analysis log");
+        } else if analysis_dir.is_some() && analysis.is_none() {
+            sekirei_core::elog!("[csa] refusing game: analysis log initialization failed");
             drop(file);
             let _ = fs::remove_file(&path);
             return None;
@@ -2026,6 +2057,7 @@ impl GameRecord {
             ply: 0,
             result_written: false,
             write_failed: false,
+            best_effort,
         };
         record.append("V2.2");
         let name_tag = if metadata.color == Color::Black {
@@ -2038,22 +2070,30 @@ impl GameRecord {
             record.append(&format!("$EVENT:{}", metadata.game_id));
         }
         if !record.healthy() {
-            eprintln!("[csa] record initialization write failed");
+            sekirei_core::elog!("[csa] record initialization write failed");
             drop(record);
             let _ = fs::remove_file(&path);
             return None;
         }
-        eprintln!("[csa] recording game to {}", path.display());
+        sekirei_core::elog!("[csa] recording game to {}", path.display());
         Some(record)
     }
 
     fn append(&mut self, line: &str) {
-        if let Err(error) = writeln!(self.writer, "{line}") {
-            eprintln!("[csa] record write failed: {error}");
-            self.write_failed = true;
-        } else if let Err(error) = self.writer.flush() {
-            eprintln!("[csa] record flush failed: {error}");
-            self.write_failed = true;
+        // After the first failure the record is incomplete: stop writing so
+        // that the failure is reported once and no later line lands after a gap.
+        if !self.write_failed {
+            let result = writeln!(self.writer, "{line}").and_then(|()| self.writer.flush());
+            if let Err(error) = result {
+                self.write_failed = true;
+                if self.best_effort {
+                    sekirei_core::elog!(
+                        "[csa] record write failed: {error}; the game continues and the rest of this record is not saved"
+                    );
+                } else {
+                    sekirei_core::elog!("[csa] record write failed: {error}");
+                }
+            }
         }
         if is_csa_move_token(line.split(',').next().unwrap_or(line)) {
             self.ply = self.ply.saturating_add(1);
@@ -2081,18 +2121,22 @@ impl GameRecord {
         }
     }
 
+    /// Whether the game may continue. In best-effort mode a failed record
+    /// never stops play; otherwise any record or analysis failure does.
     fn healthy(&self) -> bool {
-        !self.write_failed && self.analysis.as_ref().is_none_or(AnalysisLog::healthy)
+        self.best_effort
+            || (!self.write_failed && self.analysis.as_ref().is_none_or(AnalysisLog::healthy))
     }
 
     fn finish(&mut self) {
-        if let Err(error) = self.writer.flush() {
-            eprintln!("[csa] record final flush failed: {error}");
-            self.write_failed = true;
-        }
-        if let Err(error) = self.writer.get_ref().sync_data() {
-            eprintln!("[csa] record final sync failed: {error}");
-            self.write_failed = true;
+        if !self.write_failed {
+            if let Err(error) = self.writer.flush() {
+                sekirei_core::elog!("[csa] record final flush failed: {error}");
+                self.write_failed = true;
+            } else if let Err(error) = self.writer.get_ref().sync_data() {
+                sekirei_core::elog!("[csa] record final sync failed: {error}");
+                self.write_failed = true;
+            }
         }
         if let Some(analysis) = self.analysis.as_mut() {
             analysis.finish();
@@ -2121,7 +2165,7 @@ impl AnalysisLog {
     ) -> Option<Self> {
         let directory = directory?;
         if let Err(error) = fs::create_dir_all(directory) {
-            eprintln!("[csa] analysis directory unavailable: {error}");
+            sekirei_core::elog!("[csa] analysis directory unavailable: {error}");
             return None;
         }
         let stem = csa_name.strip_suffix(".csa").unwrap_or(csa_name);
@@ -2129,7 +2173,7 @@ impl AnalysisLog {
         let file = match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => file,
             Err(error) => {
-                eprintln!("[csa] analysis log unavailable: {error}");
+                sekirei_core::elog!("[csa] analysis log unavailable: {error}");
                 return None;
             }
         };
@@ -2160,7 +2204,7 @@ impl AnalysisLog {
         );
         log.write_line(&header);
         log.finish();
-        eprintln!("[csa] recording analysis to {}", path.display());
+        sekirei_core::elog!("[csa] recording analysis to {}", path.display());
         Some(log)
     }
 
@@ -2217,11 +2261,13 @@ impl AnalysisLog {
     }
 
     fn write_line(&mut self, line: &str) {
-        if let Err(error) = writeln!(self.writer, "{line}") {
-            eprintln!("[csa] analysis write failed: {error}");
-            self.write_failed = true;
-        } else if let Err(error) = self.writer.flush() {
-            eprintln!("[csa] analysis flush failed: {error}");
+        // Report the first failure only; later lines would follow a gap.
+        if self.write_failed {
+            return;
+        }
+        let result = writeln!(self.writer, "{line}").and_then(|()| self.writer.flush());
+        if let Err(error) = result {
+            sekirei_core::elog!("[csa] analysis write failed: {error}");
             self.write_failed = true;
         }
     }
@@ -2231,12 +2277,14 @@ impl AnalysisLog {
     }
 
     fn finish(&mut self) {
-        if let Err(error) = self.writer.flush() {
-            eprintln!("[csa] analysis final flush failed: {error}");
-            self.write_failed = true;
+        if self.write_failed {
+            return;
         }
-        if let Err(error) = self.writer.get_ref().sync_data() {
-            eprintln!("[csa] analysis final sync failed: {error}");
+        if let Err(error) = self.writer.flush() {
+            sekirei_core::elog!("[csa] analysis final flush failed: {error}");
+            self.write_failed = true;
+        } else if let Err(error) = self.writer.get_ref().sync_data() {
+            sekirei_core::elog!("[csa] analysis final sync failed: {error}");
             self.write_failed = true;
         }
     }
@@ -2343,7 +2391,7 @@ fn display_position(board: &Board, ply: usize, our_color: Color, ours_ms: u64, t
         text.push_str(&line);
         text.push('\n');
     }
-    eprint!("{text}");
+    let _ = sekirei_core::diag::write_stderr_text(&text);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2677,7 +2725,7 @@ mod tests {
         }
         lines.push("+".to_owned());
 
-        let mut record = GameRecord::open(&root, test_metadata(), None).unwrap();
+        let mut record = GameRecord::open(&root, test_metadata(), None, false).unwrap();
         record.append_position(&lines);
         record.append("+9998OU");
         record.append("%TORYO");
@@ -3835,6 +3883,80 @@ mod tests {
     }
 
     #[test]
+    fn best_effort_record_failure_keeps_playing() {
+        use sekirei_core::search::Searcher;
+        use sekirei_core::tt::Tt;
+
+        // A regular file where the record directory should be makes every
+        // record write fail, as a full disk would. In best-effort mode the
+        // client must still agree, move and finish the game.
+        let blocked = unique_test_directory("best-effort-record-blocked");
+        fs::write(&blocked, "not a directory\n").unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        server
+            .write_all(
+                b"Game_ID:best-effort\nYour_Turn:+\nTotal_Time:180\nIncrement:2\nEND Game_Summary\nBEGIN Position\nPI\nEND Position\nSTART:best-effort\n",
+            )
+            .unwrap();
+        let mut client = CsaClient {
+            reader: CsaLineReader::new(stream.try_clone().unwrap()),
+            writer: stream,
+            searcher: Searcher::new(Tt::new(1)),
+            config: Config {
+                max_depth: 1,
+                resign_score: -sekirei_core::search::MATE_SCORE,
+                record_dir: blocked.clone(),
+                analysis_dir: Some(blocked.join("analysis")),
+                record_best_effort: true,
+                ..Config::default()
+            },
+            status_state: "connected",
+            status_event: None,
+            status_details: RuntimeStatusDetails::default(),
+            awaiting_aborted_game_result: false,
+        };
+        let server_thread = thread::spawn(move || {
+            let mut reader = BufReader::new(server.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line.trim(), "AGREE:best-effort");
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            assert!(line.starts_with('+'));
+            server.write_all(b"#SENNICHITE\n#DRAW\n").unwrap();
+            server.flush().unwrap();
+        });
+        assert_eq!(client.play_game().unwrap(), GameResult::Draw);
+        server_thread.join().unwrap();
+        assert_ne!(client.status_state, "client_error");
+        fs::remove_file(blocked).unwrap();
+    }
+
+    #[test]
+    fn best_effort_record_reports_one_failure_and_stays_playable() {
+        // A read-only handle fails every write, like a disk that filled mid-game.
+        let read_only = fs::File::open("/dev/null").unwrap();
+        let mut record = GameRecord {
+            writer: std::io::BufWriter::with_capacity(1, read_only),
+            analysis: None,
+            ply: 0,
+            result_written: false,
+            write_failed: false,
+            best_effort: true,
+        };
+        record.append("+7776FU,T1");
+        assert!(record.write_failed);
+        assert!(record.healthy());
+        // Later lines are skipped (not retried) but still advance the ply.
+        record.append("-3334FU,T1");
+        assert_eq!(record.ply, 2);
+        record.finish_with_result(GameResult::Draw);
+        assert!(record.healthy());
+    }
+
+    #[test]
     fn summary_overflow_and_record_initialization_fail_before_play() {
         use sekirei_core::search::Searcher;
         use sekirei_core::tt::Tt;
@@ -3905,6 +4027,7 @@ mod tests {
             ply: 0,
             result_written: false,
             write_failed: false,
+            best_effort: false,
         });
         assert!(
             fs::read_to_string(root.join("game.analysis.jsonl"))
@@ -4063,6 +4186,7 @@ mod tests {
             ply: 0,
             result_written: true,
             write_failed: false,
+            best_effort: false,
         };
         record.append(&"x".repeat(16 * 1024));
         record.finish();
@@ -5354,7 +5478,7 @@ mod tests {
     fn record_initialization_failure_refuses_to_start_recorded_game() {
         let path = unique_test_directory("record-file");
         fs::write(&path, "not a directory\n").unwrap();
-        assert!(GameRecord::open(&path, test_metadata(), None,).is_none());
+        assert!(GameRecord::open(&path, test_metadata(), None, false).is_none());
         fs::remove_file(path).unwrap();
     }
 
@@ -5364,7 +5488,9 @@ mod tests {
         let analysis_path = unique_test_directory("analysis-file");
         fs::create_dir_all(&record_dir).unwrap();
         fs::write(&analysis_path, "not a directory\n").unwrap();
-        assert!(GameRecord::open(&record_dir, test_metadata(), Some(&analysis_path),).is_none());
+        assert!(
+            GameRecord::open(&record_dir, test_metadata(), Some(&analysis_path), false).is_none()
+        );
         assert_eq!(fs::read_dir(&record_dir).unwrap().count(), 0);
         fs::remove_dir_all(record_dir).unwrap();
         fs::remove_file(analysis_path).unwrap();
@@ -5378,7 +5504,7 @@ mod tests {
             game_id: "../../outside/controlled-game",
             ..test_metadata()
         };
-        let mut record = GameRecord::open(&record_dir, metadata, None).unwrap();
+        let mut record = GameRecord::open(&record_dir, metadata, None, false).unwrap();
         record.finish();
 
         let records: Vec<PathBuf> = fs::read_dir(&record_dir)
@@ -5481,7 +5607,7 @@ mod tests {
                 resign_score: -2_000,
                 run_manifest: None,
             };
-            let mut record = GameRecord::open(&records, metadata, Some(&analyses)).unwrap();
+            let mut record = GameRecord::open(&records, metadata, Some(&analyses), false).unwrap();
             record.append_position(&["PI".to_string(), "+".to_string()]);
             record.append(&bestmove_csa);
             record.append_analysis(&board, Color::Black, &result);

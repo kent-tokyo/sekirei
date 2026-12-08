@@ -195,6 +195,7 @@ def run_phase(
         "--depth", "1",
         "--hash", "1",
         "--record-dir", str(phase_root / "records"),
+        "--record-failure", "continue",
         "--run-manifest", str(phase_root / "run-manifest.json"),
         "--status-file", str(phase_root / "status.json"),
         "--status-journal", str(journal),
