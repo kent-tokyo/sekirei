@@ -1,0 +1,66 @@
+{
+  "schema": "sekirei.release-manifest.v1",
+  "release": "v0.5.6",
+  "commit": "cd0654ad167712a4cc2324b20bfbc18c7fa35169",
+  "branch_at_release": "main",
+  "candidate_state": "release preparation; publication pending",
+  "packages": {
+    "sekirei": "0.5.6",
+    "sekirei-core": "0.5.6",
+    "sekirei-bench": "0.5.6",
+    "sekirei-csa": "0.5.6",
+    "sekirei-match-runner": "0.5.6",
+    "sekirei-train": "0.5.6"
+  },
+  "dependencies": {
+    "lineprior": "0.12.6",
+    "shogiesa-core": "0.11.8",
+    "veridict": "0.19.7"
+  },
+  "toolchain": "rustc 1.97.0 (2d8144b78 2026-07-07); crates.io workflow uses stable",
+  "binary": {
+    "path": "target/release/sekirei",
+    "sha256": "6299338904541c04967e2b412d53a9c6262c827b612e01b6f306613485c294eb"
+  },
+  "publish": {
+    "workflow_run": null,
+    "registry": "crates.io",
+    "status": "planned",
+    "crates": [
+      "sekirei",
+      "sekirei-core",
+      "sekirei-bench",
+      "sekirei-csa",
+      "sekirei-match-runner",
+      "sekirei-train"
+    ]
+  },
+  "webassembly": {
+    "package": "sekirei-wasm",
+    "version": "0.5.6",
+    "registry": "github-release",
+    "asset": "sekirei-wasm-0.5.6.tgz",
+    "url": "https://github.com/kent-tokyo/sekirei/releases/download/v0.5.6/sekirei-wasm-0.5.6.tgz",
+    "status": "planned",
+    "npm_registry_status": "not_published"
+  },
+  "internal_measurement": {
+    "spec_top_n": 0,
+    "threads": 1,
+    "parallel": 1,
+    "status": "release_preparation",
+    "strength_claim": false,
+    "evaluator": "native USI smoke with material and with nn_r7",
+    "results": "The release-mode USI binary built from preparation commit cd0654ad167712a4cc2324b20bfbc18c7fa35169 answered usiok and readyok, and loaded sekirei-halfkp-r7-v0.5.6.bin (HalfKP 256x2-32-32, FV_SCALE 24). Playing-strength evidence for nn_r7 is the standard SPRT and YaneuraOu gauge recorded in weights/sekirei-halfkp-r7-v0.5.6.json, not this smoke test."
+  },
+  "external_opponents": {
+    "status": "excluded_from_release_evidence",
+    "configuration": "No external evaluator, weights, labels, or derived positions were used to train or select nn_r7. The YaneuraOu gauge in the weight card (YaneuraOu running Sekirei's own nn_r6) is a progress measurement only, not release qualification."
+  },
+  "known_limitations": [
+    "Local binary checksum identifies the preparation build, not distributed byte identity or playing strength.",
+    "nn_r7 is the recommended weight but is a separate GitHub Release asset; executables and crates still fall back to material evaluation without EvalFile.",
+    "The nn_r7 SPRT and gauge apply to native 1-thread settings, not WebAssembly or mobile.",
+    "Parallel search can vary by scheduler; deterministic diagnostics require one thread and SpecTopN=0."
+  ]
+}

@@ -3,13 +3,13 @@
 [![CI](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml/badge.svg)](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/kent-tokyo/sekirei/branch/main/graph/badge.svg?flag=rust-engine)](https://codecov.io/gh/kent-tokyo/sekirei)
 [![Ask DeepWiki](docs/assets/ask-deepwiki.svg)](https://deepwiki.com/kent-tokyo/sekirei)
-[![Release](https://img.shields.io/badge/release-v0.5.5-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.5)
+[![Release](https://img.shields.io/badge/release-v0.5.6-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.6)
 [![crates.io](https://img.shields.io/crates/v/sekirei.svg)](https://crates.io/crates/sekirei)
 [![License](https://img.shields.io/crates/l/sekirei.svg)](LICENSE)
 
 [日本語](README_ja.md)
 
-Sekirei is an experimental Pure Rust shogi engine. Version `0.5.5`
+Sekirei is an experimental Pure Rust shogi engine. Version `0.5.6`
 provides a native USI engine, CSA client, match runner, and browser API.
 It uses material evaluation by default; NNUE requires an explicit weight file.
 
@@ -30,8 +30,8 @@ Send `usi` to list options. For one-worker diagnostics, set `Threads=1`
 and `SpecTopN=0`. With `MultiPV=1`, `SearchMode=Auto` uses sequential
 search for one worker and Lazy SMP for multiple workers.
 
-To use the optional `nn_r6` weight, set `EvalFile` to its path,
-`NnueOutput=absolute`, and `FV_SCALE=24`.
+For playing strength, load the recommended `nn_r7` weight (attached to the
+v0.5.6 release): set `EvalFile` to its path and `FV_SCALE=24`.
 See [weight setup and evidence](docs/nnue_weights.md) for downloads,
 checksums, supported formats, and the scope of its qualification.
 
@@ -45,7 +45,7 @@ checksums, supported formats, and the scope of its qualification.
 | `sekirei-train` package | NNUE training; run with `cargo run --release -p sekirei-train -- --help` |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN, legal moves, bounded single-worker analysis, MultiPV, mate analysis |
 
-Install the browser package with `npm install sekirei-wasm@0.5.5`.
+Install the browser package with `npm install sekirei-wasm@0.5.6`.
 It accepts caller-supplied evaluator bytes and bundles no weights.
 Package identity is recorded in the [distribution guide](docs/releases/npm_wasm.md).
 

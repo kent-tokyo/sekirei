@@ -3,13 +3,13 @@
 [![CI](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml/badge.svg)](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/kent-tokyo/sekirei/branch/main/graph/badge.svg?flag=rust-engine)](https://codecov.io/gh/kent-tokyo/sekirei)
 [![Ask DeepWiki](docs/assets/ask-deepwiki.svg)](https://deepwiki.com/kent-tokyo/sekirei)
-[![Release](https://img.shields.io/badge/release-v0.5.5-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.5)
+[![Release](https://img.shields.io/badge/release-v0.5.6-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.6)
 [![crates.io](https://img.shields.io/crates/v/sekirei.svg)](https://crates.io/crates/sekirei)
 [![License](https://img.shields.io/crates/l/sekirei.svg)](LICENSE)
 
 [English](README.md)
 
-SekireiはPure Rustで実装した実験的な将棋エンジンです。`0.5.5`はUSIエンジン、
+SekireiはPure Rustで実装した実験的な将棋エンジンです。`0.5.6`はUSIエンジン、
 CSAクライアント、対局ランナー、ブラウザAPIを提供します。
 既定は駒得評価で、NNUEを使うには重みファイルの指定が必要です。
 
@@ -30,8 +30,8 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 `Threads=1`、`SpecTopN=0`を指定します。`MultiPV=1`のとき、
 `SearchMode=Auto`は1ワーカーで逐次探索、複数ワーカーでLazy SMPを使います。
 
-任意の`nn_r6`重みを使う場合は、`EvalFile`にパスを指定し、
-`NnueOutput=absolute`、`FV_SCALE=24`を設定します。
+対局には推奨重み`nn_r7`（v0.5.6のリリースに添付）を使います。
+`EvalFile`にパスを指定し、`FV_SCALE=24`を設定します。
 取得先、ハッシュ、対応形式、確認済みの範囲は[NNUE重み](docs/nnue_weights.md)を参照してください。
 
 ## 利用できる機能
@@ -44,7 +44,7 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 | `sekirei-train`パッケージ | NNUE学習。`cargo run --release -p sekirei-train -- --help`で引数を確認 |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN、合法手、上限付き1ワーカー解析、MultiPV、詰み解析 |
 
-ブラウザ用パッケージは`npm install sekirei-wasm@0.5.5`で導入します。
+ブラウザ用パッケージは`npm install sekirei-wasm@0.5.6`で導入します。
 評価器のバイト列を呼出側から渡せますが、重みは同梱しません。
 配布物の照合は[配布ガイド](docs/releases/npm_wasm.md)にまとめています。
 

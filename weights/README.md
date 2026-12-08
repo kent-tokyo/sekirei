@@ -4,7 +4,34 @@ Weights are optional and separate from the executable. Without a loaded weight,
 Sekirei uses material evaluation. Run the commands below from the repository
 root. Format and release-evidence rules are in [NNUE weights](../docs/nnue_weights.md).
 
-## HalfKP r6
+## HalfKP r7 (recommended)
+
+`nn_r7` is the recommended weight from v0.5.6. During development it was called
+candidate A. Download the [compressed weight](https://github.com/kent-tokyo/sekirei/releases/download/v0.5.6/sekirei-halfkp-r7-v0.5.6.bin.xz)
+and verify it against the [release card](sekirei-halfkp-r7-v0.5.6.json):
+
+| File | SHA-256 |
+|---|---|
+| `.bin.xz` | `ee749c9b4abd02b2cf0e39dedff1408850e9a74f53999d4d4b0500f159c950cd` |
+| Decompressed `.bin` | `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f` |
+
+```text
+usi
+setoption name EvalFile value /absolute/path/sekirei-halfkp-r7-v0.5.6.bin
+setoption name FV_SCALE value 24
+isready
+```
+
+For the CSA client, pass `--eval nnue --weights /absolute/path/sekirei-halfkp-r7-v0.5.6.bin --fv-scale 24`.
+It uses the same HalfKP 256x2-32-32 format as r6, so any v0.5.x engine loads it.
+It beat r6 in the [standard SPRT](../docs/strength_testing.md) (+35.4±13.3 Elo,
+H1) and scored +200.2±56.9 against the fixed YaneuraOu gauge (r6: +79.5±49.7).
+Its teacher data is Sekirei self-play with r6; see [NNUE lineage](../docs/nnue_lineage.md).
+The weight is not embedded in the executables or crates, so without `EvalFile`
+the engine still uses material evaluation.
+
+## HalfKP r6 (previous)
+
 
 Download the v0.5.0 [compressed weight](https://github.com/kent-tokyo/sekirei/releases/download/v0.5.0/sekirei-halfkp-r6-v0.5.0.bin.xz)
 and [evidence bundle](https://github.com/kent-tokyo/sekirei/releases/download/v0.5.0/sekirei-halfkp-r6-v0.5.0-bundle.tar.xz).
@@ -28,8 +55,8 @@ isready
 
 Confirm the weight-load acknowledgement and `info string FV_SCALE 24`.
 `NnueOutput` does not change HalfKP scores. The [qualification record](releases/README.md)
-applies to its pinned 1T/4T native builds and conditions; r6 is not the default
-and has no general external-rating or WASM/mobile qualification.
+applies to its pinned 1T/4T native builds and conditions. r7 replaces r6 as the
+recommended weight; r6 has no general external-rating or WASM/mobile qualification.
 
 ## Historical flat weight
 
@@ -52,7 +79,7 @@ selects a different checkpoint.
 
 ## Licensing and historical candidates
 
-Both distributed weights are [CC BY 4.0](../NNUE-LICENSE.md), separate from the
+All distributed weights are [CC BY 4.0](../NNUE-LICENSE.md), separate from the
 MIT OR Apache-2.0 source. Preserve each model card's attribution when
 redistributing or adapting its artifact.
 

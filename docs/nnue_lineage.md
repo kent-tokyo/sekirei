@@ -17,7 +17,7 @@ gen0 data: Sekirei gensfen v0.3.54 (c6d1437), material evaluator, depth 8, rando
 Mac (2026-09-29..10-01): nn_gen0 -> ... -> nn_gen8e -> nn_gen9      (24 nets, teachers nn_gen0b..nn_gen9)
 cloud: nn_g10_base (init nn_gen9.pt) -> nn_g11 -> nn_g12e1 -> nn_g14 -> nn_pool
        -> nn_r1 -> nn_r2 -> nn_r3 -> nn_r4 -> nn_r6                  (teachers nn_g10_base..nn_r4, data gen11..gen65)
-Mac (2026-11-28..): r6 self-play, 60.4M positions -> candidate A (256x2), candidate B (512x2)
+Mac (2026-11-28..): r6 self-play, 60.4M positions -> candidate A (256x2) = nn_r7 (published v0.5.6), candidate B (512x2, rejected)
 ```
 
 ## Sources
@@ -38,10 +38,14 @@ Mac (2026-11-28..): r6 self-play, 60.4M positions -> candidate A (256x2), candid
 | Data | 60,383,618 positions (pilot 1,365,395 + 438 zstd chunks), 2026-11-28..11-30, stored under `~/sekirei_data/selfplay-r6-d8-20261128/` |
 | Split and pack | 2% validation by whole game, `halfkp_pack pack` |
 | Training | `scripts/train_halfkp.py --fact`, from scratch, 4 epochs, lr 5e-4, lam 1.0, scale 400 |
-| Candidate A | HalfKP 256x2-32-32, SHA-256 `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f`; standard SPRT vs r6 H1 on 2026-12-01 (1,315 pairs, +35.4±13.3 Elo) |
-| Candidate B | HalfKP 512x2-32-32 (`--half 512`, engine feature `halfkp_l1_512`); training finished 2026-12-03; SPRT vs candidate A in progress |
+| Packing | 59,176,084 training and 1,207,534 validation positions (`train/prep.sh`: `split_gensfen_by_game.py --validation-ratio 0.02 --seed 1`, then `halfkp_pack pack`; each chunk's count checked against the generator log) |
+| Candidate A = `nn_r7` | HalfKP 256x2-32-32, SHA-256 `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f`, final validation loss 0.010275 (epoch 4); standard SPRT vs r6 H1 on 2026-12-01 (1,315 pairs, 1439-19-1172, +35.4±13.3 Elo); YaneuraOu gauge +200.2±56.9 on 2026-12-06. Published as `sekirei-halfkp-r7-v0.5.6.bin` in v0.5.6 ([card](../weights/sekirei-halfkp-r7-v0.5.6.json)) |
+| Candidate B | HalfKP 512x2-32-32 (`--half 512`, engine feature `halfkp_l1_512`); SPRT vs candidate A reached the 5,000-pair cap on 2026-12-03 (LLR +2.42, +8.6±6.8 Elo), so it was rejected. Not published |
 
-Neither candidate is published. Publishing needs the owner's explicit approval.
+The raw self-play chunks, packed bins, training log and checkpoint stay with the
+owner outside Git (`~/sekirei_data/selfplay-r6-d8-20261128/`). For the
+tournament retention rule they are archived with each tournament build
+([WCSC readiness](wcsc_readiness.md)).
 
 ## Known gaps
 
