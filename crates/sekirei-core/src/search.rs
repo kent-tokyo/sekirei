@@ -83,6 +83,7 @@ pub use eval_samples::{
 mod helper_retirement;
 mod heuristics;
 mod late_move;
+mod mate3;
 mod move_order;
 mod node;
 mod node_moves;
@@ -320,6 +321,7 @@ pub struct SearchDiagnostics {
     root_mate_in_one_cache_hits: AtomicU64,
     root_mate_blunder_cache_hits: AtomicU64,
     alpha_beta_calls: AtomicU64,
+    v2_mate3_hits: AtomicU64,
     quiescence_calls: AtomicU64,
     qsearch_mate_probe_calls: AtomicU64,
     qsearch_mate_probe_ns: AtomicU64,
@@ -935,6 +937,7 @@ impl SearchDiagnostics {
             root_mate_in_one_cache_hits: AtomicU64::new(0),
             root_mate_blunder_cache_hits: AtomicU64::new(0),
             alpha_beta_calls: AtomicU64::new(0),
+            v2_mate3_hits: AtomicU64::new(0),
             quiescence_calls: AtomicU64::new(0),
             qsearch_mate_probe_calls: AtomicU64::new(0),
             qsearch_mate_probe_ns: AtomicU64::new(0),
@@ -1017,6 +1020,11 @@ impl SearchDiagnostics {
         };
         self.cut_index[usize::from(!quiet) + 2 * usize::from(had_tt_move)][bucket]
             .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Interior nodes ended by a mate in three (SEARCH_V2).
+    pub fn v2_mate3_hits(&self) -> u64 {
+        self.v2_mate3_hits.load(Ordering::Relaxed)
     }
 
     /// Main-search calls by early exit (see the `exits` field).

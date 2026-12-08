@@ -530,6 +530,9 @@ search_params! {
     V2_CHECK_R = 64, 0, 64;
     /// SEARCH_V2: tactical moves are reduced like the others (1) or not (0).
     V2_CAPT_LMR = 1, 0, 1;
+    /// SEARCH_V2: nodes not in check, without a TT entry and with at least
+    /// this depth left look for a mate in three (0: off).
+    V2_MATE3_DEPTH = 2, 0, 16;
     /// SEARCH_V2 constants (see `search/v2.rs`): history bonus and penalty
     /// per depth and caps, move-count base, reverse-futility margin per
     /// depth, null-move eval divisor, exchange pruning of tactical moves per

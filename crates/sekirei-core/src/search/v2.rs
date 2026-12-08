@@ -1763,6 +1763,33 @@ fn node(
     // including in-check nodes that skip static evaluation.
     materialize_pending(board, pending);
 
+    // A mate in three ends the node too. Only at nodes with enough depth
+    // left, where its cost is small next to the subtree it can replace.
+    if p::V2_MATE3_DEPTH() > 0
+        && depth >= p::V2_MATE3_DEPTH()
+        && !in_check
+        && excluded.is_none()
+        && !tt_hit
+        && let Some(found) = super::mate3::mate_in_three(board, history)
+    {
+        if let Some(c) = state.counters() {
+            c.v2_mate3_hits.fetch_add(1, Ordering::Relaxed);
+        }
+        let score = MATE_SCORE - (ply as i32 + found.plies as i32);
+        store_tt_for_search_pv(
+            state,
+            hash,
+            TtEntry {
+                score: score_to_tt(score, ply),
+                depth: depth.clamp(0, 255) as u8,
+                bound: Bound::Exact,
+                mv: Some(found.mv),
+            },
+            tt_pv,
+        );
+        return score;
+    }
+
     // Static evaluation.
     let mut corr: Option<(CorrKeys, i32)> = None;
     let (static_eval, eval) = if in_check {

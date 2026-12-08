@@ -1141,7 +1141,7 @@ impl Solver {
 /// any move that lands on a checking square or uncovers a slider), and each
 /// candidate is then confirmed legal, so the result equals the legal moves
 /// filtered by "gives check".
-fn legal_checks(board: &mut Board) -> Vec<Move> {
+pub(crate) fn legal_checks(board: &mut Board) -> Vec<Move> {
     let discoverers = discovered_check_candidates(board);
     let check_squares = CheckSquares::new(board);
     let pseudo = MoveBuffer::pseudo_with_drop_mask(board, check_squares.drop_squares());
