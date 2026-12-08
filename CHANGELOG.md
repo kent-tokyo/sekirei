@@ -4,6 +4,37 @@ This file summarizes recent releases. The
 [archived detailed history](CHANGELOG_ARCHIVE.md)
 preserves older per-change notes.
 
+## [0.5.6] – 2026-12-08
+
+Version 0.5.6 publishes `nn_r7`, a HalfKP 256x2-32-32 weight trained on 60.4M
+positions of Sekirei self-play, as the recommended weight. It beat r6 in the
+standard SPRT (+35.4±13.3 Elo) and scored +200.2±56.9 against the fixed
+YaneuraOu gauge (r6: +79.5±49.7). The weight is a separate release asset; the
+engine still falls back to material evaluation without `EvalFile`.
+
+### Added
+
+- Release asset `sekirei-halfkp-r7-v0.5.6.bin.xz` (CC BY 4.0) with its
+  [card](weights/sekirei-halfkp-r7-v0.5.6.json) and lineage in
+  [docs/nnue_lineage.md](docs/nnue_lineage.md).
+- CSA client: debit consumed times when resuming from a Game_Summary, show the
+  board and both clocks every move, and record `,T<sec>` per move (#307).
+- `go mate` and a three-way mate / no-mate / unknown result for mate search;
+  faster check-only mate search that solves the 1,308-problem hold-out (#308, #310).
+- Experimental `halfkp_l1_512` build and `train_halfkp.py --half 512` (#305).
+- Parallel paired SPRT runner, frozen yardstick openings and the YaneuraOu
+  gauge for the [standard strength test](docs/strength_testing.md) (#298, #301, #304).
+
+### Fixed
+
+- Keep MultiPV scores non-increasing under parallel search (#313).
+- WASM: choose material evaluation per `computerMove` call (#311).
+
+### Changed
+
+- Remove unreferenced experiment scripts and the old strength-gate system (#300, #303).
+- Record WCSC readiness checks, the soak test and NNUE provenance (#307, #309, #315).
+
 ## [0.5.5] – 2026-11-17
 
 Version 0.5.5 improves the internal proof-table layout used by bounded mate

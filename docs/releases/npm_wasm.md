@@ -1,8 +1,8 @@
 # npm distribution for `sekirei-wasm`
 
-The [v0.5.5 release manifest](../../release-manifest-v0.5.5.json) records the
+The [v0.5.6 release manifest](../../release-manifest-v0.5.6.json) records the
 verified crates.io and npm publications, registry integrity, and GitHub Release
-archive hash. Install it with `npm install sekirei-wasm@0.5.5`.
+archive hash. Install it with `npm install sekirei-wasm@0.5.6`.
 
 The GitHub Release `sekirei-wasm-X.Y.Z.tgz` remains the primary, hashed release
 asset. The npm workflow publishes that same archive and then compares every

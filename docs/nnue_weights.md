@@ -9,13 +9,14 @@ outside Git.
 
 | Artifact | Format and setting | Evidence and use |
 |---|---|---|
-| `sekirei-halfkp-r6-v0.5.0.bin` (`nn_r6`) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Optional v0.5.0 asset; independent 1T/4T gates against material evaluation on a pinned native build. |
+| `sekirei-halfkp-r7-v0.5.6.bin` (`nn_r7`, candidate A) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Recommended v0.5.6 asset; standard SPRT vs r6 H1 (+35.4±13.3), YaneuraOu gauge +200.2±56.9. [Card](../weights/sekirei-halfkp-r7-v0.5.6.json). |
+| `sekirei-halfkp-r6-v0.5.0.bin` (`nn_r6`) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Previous v0.5.0 asset and teacher of r7; independent 1T/4T gates against material evaluation on a pinned native build. |
 | `sekirei-nnue-v0.3.38.bin` | Flat `SEKIRW01`, `NnueOutput=absolute` | Historical optional artifact for compatibility and experiments. |
 | `nn_r3` | HalfKP 256x2-32-32, `FV_SCALE=24` | Historical local candidate; binary not distributed in Git. |
 
 Use [weights/README.md](../weights/README.md) for downloads, checksums, and
 loading commands. The teacher lineage of every network is in
-[nnue_lineage.md](nnue_lineage.md). Both distributed weights are CC BY 4.0. The r6
+[nnue_lineage.md](nnue_lineage.md). All distributed weights are CC BY 4.0. The r6
 [qualification record](../weights/releases/README.md) gives exact source,
 settings, and results. Its material gates do not establish an external rating,
 a default-selection decision, or WASM/mobile qualification.
