@@ -42,6 +42,11 @@ Mac (2026-11-28..): r6 self-play, 60.4M positions -> candidate A (256x2) = nn_r7
 | Candidate A = `nn_r7` | HalfKP 256x2-32-32, SHA-256 `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f`, final validation loss 0.010275 (epoch 4); standard SPRT vs r6 H1 on 2026-12-01 (1,315 pairs, 1439-19-1172, +35.4±13.3 Elo); YaneuraOu gauge +200.2±56.9 on 2026-12-06. Published as `sekirei-halfkp-r7-v0.5.6.bin` in v0.5.6 ([card](../weights/sekirei-halfkp-r7-v0.5.6.json)) |
 | Candidate B | HalfKP 512x2-32-32 (`--half 512`, engine feature `halfkp_l1_512`); SPRT vs candidate A reached the 5,000-pair cap on 2026-12-03 (LLR +2.42, +8.6±6.8 Elo), so it was rejected. Not published |
 
+From the change after v0.5.6, the USI engine loads `nn_r7` by default when the
+file is installed in one of its search paths ([weights/README.md](../weights/README.md)).
+That changes only how the file is found; its identity is still checked by the
+SHA-256 values above (`scripts/install_default_weights.sh` verifies both).
+
 The raw self-play chunks, packed bins, training log and checkpoint stay with the
 owner outside Git (`~/sekirei_data/selfplay-r6-d8-20261128/`). For the
 tournament retention rule they are archived with each tournament build

@@ -6,6 +6,22 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Changed
+
+- Without `EvalFile`, the USI engine loads the recommended
+  `sekirei-halfkp-r7-v0.5.6.bin` from `SEKIREI_EVAL_FILE`, the executable's
+  directory or `~/.local/share/sekirei/` at the first `isready`, and reports
+  material evaluation when none is found. `EvalFile none` or
+  `SEKIREI_EVAL_FILE=none` keeps material evaluation; `sekirei-match` sets the
+  latter for the engines it starts.
+- `FV_SCALE` defaults to 24 (USI and `sekirei-csa`), the scale of every
+  HalfKP weight Sekirei distributes. Networks trained for 16 must set it.
+
+### Added
+
+- `scripts/install_default_weights.sh` downloads r7, checks both SHA-256
+  values and installs it where the engine finds it.
+
 ### Fixed
 
 - `sekirei-csa` and `sekirei` no longer panic when standard error cannot be

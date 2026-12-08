@@ -57,8 +57,10 @@ pub const HALF_DIMS: usize = 256;
 pub const HALF_DIMS: usize = 512;
 /// Hidden layer width.
 pub const HIDDEN: usize = 32;
-/// Default divisor applied to the final network output.
-pub const DEFAULT_FV_SCALE: i32 = 16;
+/// Default divisor applied to the final network output: 24, the scale of
+/// every HalfKP network Sekirei distributes (YaneuraOu-style networks often
+/// use 16 and must set it).
+pub const DEFAULT_FV_SCALE: i32 = 24;
 /// Static scores are clamped to this magnitude so that no network output can
 /// be confused with a mate score.
 pub const MAX_EVAL: i32 = 30_000;

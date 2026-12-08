@@ -1,7 +1,8 @@
 # NNUE downloads and loading
 
-Weights are optional and separate from the executable. Without a loaded weight,
-Sekirei uses material evaluation. Run the commands below from the repository
+Weights are separate from the executable. When `EvalFile` is not set, the
+engine looks for the recommended r7 file in fixed places (below) and loads it;
+if none is there it uses material evaluation. Run the commands below from the repository
 root. Format and release-evidence rules are in [NNUE weights](../docs/nnue_weights.md).
 
 ## HalfKP r7 (recommended)
@@ -15,6 +16,30 @@ and verify it against the [release card](sekirei-halfkp-r7-v0.5.6.json):
 | `.bin.xz` | `ee749c9b4abd02b2cf0e39dedff1408850e9a74f53999d4d4b0500f159c950cd` |
 | Decompressed `.bin` | `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f` |
 
+The quickest setup downloads, verifies and installs it where the engine finds
+it without any option:
+
+```bash
+scripts/install_default_weights.sh            # ~/.local/share/sekirei/ (or $XDG_DATA_HOME/sekirei/)
+scripts/install_default_weights.sh "$(dirname "$(command -v sekirei)")"   # next to the executable
+```
+
+With no `EvalFile` (an empty value counts as none), the first `isready` loads
+the first file found among:
+
+1. `SEKIREI_EVAL_FILE=<path>` if set (`SEKIREI_EVAL_FILE=none` keeps material evaluation)
+2. `<executable dir>/sekirei-halfkp-r7-v0.5.6.bin`, then `<executable dir>/eval/nn.bin`
+3. `$XDG_DATA_HOME/sekirei/sekirei-halfkp-r7-v0.5.6.bin`, else `~/.local/share/sekirei/…`;
+   on Windows also `%LOCALAPPDATA%\sekirei\…`
+
+The engine reports `info string default EvalFile <path>` and the usual load
+acknowledgement. `FV_SCALE` defaults to 24, r7's scale, from this change on.
+`setoption name EvalFile value none` selects material evaluation explicitly.
+`sekirei-match` sets `SEKIREI_EVAL_FILE=none` for the engines it starts, so
+matches use only the evaluator named on their command line.
+
+To point at the file yourself:
+
 ```text
 usi
 setoption name EvalFile value /absolute/path/sekirei-halfkp-r7-v0.5.6.bin
@@ -27,8 +52,10 @@ It uses the same HalfKP 256x2-32-32 format as r6, so any v0.5.x engine loads it.
 It beat r6 in the [standard SPRT](../docs/strength_testing.md) (+35.4±13.3 Elo,
 H1) and scored +200.2±56.9 against the fixed YaneuraOu gauge (r6: +79.5±49.7).
 Its teacher data is Sekirei self-play with r6; see [NNUE lineage](../docs/nnue_lineage.md).
-The weight is not embedded in the executables or crates, so without `EvalFile`
-the engine still uses material evaluation.
+The weight (64 MB) is not embedded in the executables or crates, because the
+crates.io package limit is 10 MB; install it once as above. The CSA client does
+not search default paths: tournament runs name the weight explicitly so the run
+manifest records it.
 
 ## HalfKP r6 (previous)
 

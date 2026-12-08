@@ -54,6 +54,7 @@ fn write_marker_weights() -> std::path::PathBuf {
 
 fn spawn_engine() -> (Child, Receiver<String>, ChildStdin) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sekirei"))
+        .env("SEKIREI_EVAL_FILE", "none")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -80,6 +81,7 @@ fn spawn_engine() -> (Child, Receiver<String>, ChildStdin) {
 
 fn spawn_engine_with_args(args: &[&std::path::Path]) -> (Child, Receiver<String>, ChildStdin) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sekirei"));
+    command.env("SEKIREI_EVAL_FILE", "none");
     command.args(args);
     let mut child = command
         .stdin(Stdio::piped())

@@ -13,7 +13,7 @@
 //!   --fischer-time-policy <legacy|bank-reserve>  opt-in Fischer clock policy
 //!   --entering-king-rule <off|csa27>  opt-in 27-point declaration
 //!   --weights <file>   NNUE weight file
-//!   --fv-scale <n>     HalfKP output divisor (1..=128, default: 16)
+//!   --fv-scale <n>     HalfKP output divisor (1..=128, default: 24)
 //!   --record-dir <dir> local CSA record directory (default: data/floodgate)
 //!   --analysis-dir <dir> optional per-game search JSONL directory
 //!   --record-failure <abort|continue> on a record/analysis write failure,
@@ -587,7 +587,7 @@ fn print_usage() {
     );
     sekirei_core::elog!("  --entering-king-rule <off|csa27>  declaration rule (default: off)");
     sekirei_core::elog!("  --weights <file>   NNUE weight file");
-    sekirei_core::elog!("  --fv-scale <n>     HalfKP output divisor (1..=128, default: 16)");
+    sekirei_core::elog!("  --fv-scale <n>     HalfKP output divisor (1..=128, default: 24)");
     sekirei_core::elog!("  --threads <n>      Rayon workers (1..=64, default: automatic)");
     sekirei_core::elog!("  --eval <mode>      material or nnue (default: material)");
     sekirei_core::elog!(
@@ -659,7 +659,7 @@ mod tests {
         assert!(text.contains("\"fischer_time_policy\": \"legacy\""));
         assert!(text.contains("\"max_depth\": 7"));
         assert!(text.contains("\"resign_score_cp\": -1234"));
-        assert!(text.contains("\"fv_scale\": 16"));
+        assert!(text.contains("\"fv_scale\": 24"));
         assert!(text.contains(&format!("\"threads\": {}", rayon::current_num_threads())));
         assert!(text.contains("\"active\": false"));
         assert!(text.contains("\"analysis_record_schema\": \"sekirei.analysis-record.v3\""));
@@ -800,8 +800,8 @@ mod tests {
     }
 
     #[test]
-    fn halfkp_fv_scale_defaults_to_16_and_accepts_usi_range() {
-        assert_eq!(parse_args_from([]).unwrap().fv_scale, 16);
+    fn halfkp_fv_scale_defaults_to_24_and_accepts_usi_range() {
+        assert_eq!(parse_args_from([]).unwrap().fv_scale, 24);
         for value in ["1", "24", "128"] {
             let config = parse_args_from(["--fv-scale", value]).unwrap();
             assert_eq!(config.fv_scale.to_string(), value);

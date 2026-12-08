@@ -30,8 +30,10 @@ Send `usi` to list options. For one-worker diagnostics, set `Threads=1`
 and `SpecTopN=0`. With `MultiPV=1`, `SearchMode=Auto` uses sequential
 search for one worker and Lazy SMP for multiple workers.
 
-For playing strength, load the recommended `nn_r7` weight (attached to the
-v0.5.6 release): set `EvalFile` to its path and `FV_SCALE=24`.
+For playing strength, install the recommended `nn_r7` weight (attached to the
+v0.5.6 release) once with `scripts/install_default_weights.sh`. The engine then
+loads it at `isready` without any `EvalFile` setting; without it, the engine
+uses material evaluation and says so. You can still set `EvalFile` to any path.
 See [weight setup and evidence](docs/nnue_weights.md) for downloads,
 checksums, supported formats, and the scope of its qualification.
 

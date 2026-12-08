@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 fn spawn_engine() -> (Child, Receiver<String>, ChildStdin) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sekirei"))
+        .env("SEKIREI_EVAL_FILE", "none")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -90,6 +90,11 @@ impl UsiEngine {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
+        // Sekirei loads a recommended weight from fixed paths when no
+        // EvalFile is given. A match must use exactly the evaluator named on
+        // its command line, so turn that search off; an explicit EvalFile or
+        // weight argument still loads. Other engines ignore the variable.
+        command.env("SEKIREI_EVAL_FILE", "none");
 
         // The USI `Threads` option is sent only after startup, but Rayon can
         // initialise its global pool while the engine constructs its initial

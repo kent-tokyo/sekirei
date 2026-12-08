@@ -31,7 +31,9 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 `SearchMode=Auto`は1ワーカーで逐次探索、複数ワーカーでLazy SMPを使います。
 
 対局には推奨重み`nn_r7`（v0.5.6のリリースに添付）を使います。
-`EvalFile`にパスを指定し、`FV_SCALE=24`を設定します。
+`scripts/install_default_weights.sh`で一度入れておけば、`EvalFile`を設定しなくても
+`isready`で自動的に読み込みます（`FV_SCALE`の既定値は24）。見つからない場合は駒得評価で動き、
+その旨を`info string`で出します。`EvalFile`に任意のパスを指定することもできます。
 取得先、ハッシュ、対応形式、確認済みの範囲は[NNUE重み](docs/nnue_weights.md)を参照してください。
 
 ## 利用できる機能
