@@ -22,6 +22,10 @@ use sekirei_core::{
     entering_king::{EnteringKingRule, check_declaration},
     search::{SearchConfig, Searcher},
     sfen::{PositionHistory, board_to_sfen},
+    time_budget::{
+        clock_limits, csa_fischer_bank_reserve_budget_ms,
+        csa_legacy_budget_ms as csa_think_budget_ms,
+    },
     tt::Tt,
 };
 
@@ -165,7 +169,11 @@ pub struct Config {
     pub password: String,
     pub game_id: String,
     pub hash_mb: usize,
-    /// Clock policy for Fischer games; the default preserves existing play.
+    /// Per-move time policy (hard + soft limit, or the historical budget).
+    pub time_policy: TimePolicy,
+    /// Transport allowance subtracted from the standard policy's limits.
+    pub move_overhead_ms: u64,
+    /// Clock policy for Fischer games under `TimePolicy::Legacy`.
     pub fischer_time_policy: FischerTimePolicy,
     /// Entering-king declaration rule for this connection (off by default).
     pub entering_king_rule: EnteringKingRule,
@@ -211,6 +219,30 @@ pub enum EvaluationMode {
     Nnue,
 }
 
+/// Default transport allowance for the standard time policy. It matches the
+/// legacy policy's 200 ms Fischer reserve.
+pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 200;
+
+/// Per-move time policy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimePolicy {
+    /// The USI engine's policy: a hard limit and a soft limit after which
+    /// the search stops once the best move is stable.
+    #[default]
+    Standard,
+    /// The historical CSA budget, spent in full on every move.
+    Legacy,
+}
+
+impl TimePolicy {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Legacy => "legacy",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FischerTimePolicy {
     #[default]
@@ -245,6 +277,8 @@ impl Default for Config {
             password: "anonymous".into(),
             game_id: "floodgate-300-10F".into(),
             hash_mb: 256,
+            time_policy: TimePolicy::Standard,
+            move_overhead_ms: DEFAULT_MOVE_OVERHEAD_MS,
             fischer_time_policy: FischerTimePolicy::Legacy,
             entering_king_rule: EnteringKingRule::NoEnteringKing,
             resign_score: -2000,
@@ -1762,14 +1796,15 @@ impl CsaClient {
                 root_candidates: None,
             });
         }
-        let time_limit = Some(Duration::from_millis(
-            match (is_fischer, self.config.fischer_time_policy) {
-                (true, FischerTimePolicy::BankReserve) => {
-                    csa_fischer_bank_reserve_budget_ms(time_left_ms, byoyomi_ms)
-                }
-                _ => csa_think_budget_ms(time_left_ms, byoyomi_ms, is_fischer),
-            },
-        ));
+        let (time_limit, soft_limit) = csa_search_limits(
+            self.config.time_policy,
+            self.config.fischer_time_policy,
+            self.config.move_overhead_ms,
+            time_left_ms,
+            byoyomi_ms,
+            is_fischer,
+        );
+        let time_limit = Some(time_limit);
         let budget_ms = time_limit.map_or(0, |limit| limit.as_millis());
 
         let info = self.searcher.search_with_history(
@@ -1778,7 +1813,7 @@ impl CsaClient {
                 max_depth: self.config.max_depth,
                 time_limit,
                 node_limit: None,
-                soft_limit: None,
+                soft_limit,
                 multi_pv: 1,
             },
             position_history,
@@ -2454,46 +2489,35 @@ fn clock_after_echo(
     Some((available_ms.saturating_sub(used_ms), used_ms))
 }
 
-fn csa_think_budget_ms(main_ms: u64, period_ms: u64, is_fischer: bool) -> u64 {
-    // Keep the established 30-move allocation, but never hand search more
-    // than this turn's Fischer balance after reserving transport time.
-    let floor_ms = if period_ms > 0 {
-        period_ms.saturating_mul(4) / 5
-    } else {
-        500
-    };
-    let allot_ms = if main_ms > 1_000 {
-        let share = main_ms / 30;
-        let cap = period_ms.saturating_mul(3).max(floor_ms);
-        share.min(cap)
-    } else {
-        0
-    };
-    let requested_ms = floor_ms.saturating_add(allot_ms).max(100);
-    if is_fischer {
-        let available_ms = main_ms.saturating_add(period_ms);
-        let reserve_ms = (available_ms / 5).min(200);
-        requested_ms.min(available_ms.saturating_sub(reserve_ms))
-    } else {
-        requested_ms
+/// Hard and soft limits for our move. `period_ms` is the increment in a
+/// Fischer game and the byoyomi otherwise; `main_ms` excludes it.
+fn csa_search_limits(
+    policy: TimePolicy,
+    fischer_policy: FischerTimePolicy,
+    overhead_ms: u64,
+    main_ms: u64,
+    period_ms: u64,
+    is_fischer: bool,
+) -> (Duration, Option<Duration>) {
+    match policy {
+        TimePolicy::Standard => {
+            let (increment_ms, byoyomi_ms) = if is_fischer {
+                (period_ms, 0)
+            } else {
+                (0, period_ms)
+            };
+            clock_limits(main_ms, increment_ms, byoyomi_ms, None, overhead_ms, 75)
+        }
+        TimePolicy::Legacy => {
+            let budget_ms = match (is_fischer, fischer_policy) {
+                (true, FischerTimePolicy::BankReserve) => {
+                    csa_fischer_bank_reserve_budget_ms(main_ms, period_ms)
+                }
+                _ => csa_think_budget_ms(main_ms, period_ms, is_fischer),
+            };
+            (Duration::from_millis(budget_ms), None)
+        }
     }
-}
-
-/// Opt-in Fischer development policy. Spread only the bank above one minute
-/// over twenty future moves. Search spends at most the increment less a
-/// transport reserve, plus that bank surplus. A full-budget game approaches
-/// the bank reserve even when transport consumes its allowance every turn.
-fn csa_fischer_bank_reserve_budget_ms(main_ms: u64, increment_ms: u64) -> u64 {
-    if increment_ms == 0 {
-        return csa_think_budget_ms(main_ms, increment_ms, true);
-    }
-    let surplus_ms = main_ms.saturating_sub(60_000);
-    let available_ms = main_ms.saturating_add(increment_ms);
-    let transport_reserve_ms = (increment_ms / 5).max(200).min(available_ms);
-    let requested_ms = increment_ms
-        .saturating_sub(transport_reserve_ms)
-        .saturating_add(surplus_ms / 20);
-    requested_ms.min(available_ms.saturating_sub(transport_reserve_ms))
 }
 
 enum ServerLine<'a> {

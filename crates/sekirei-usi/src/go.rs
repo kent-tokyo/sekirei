@@ -2,7 +2,17 @@
 
 use std::time::Duration;
 
-use sekirei_core::{color::Color, search::SearchConfig};
+use sekirei_core::{color::Color, search::SearchConfig, time_budget};
+
+/// Which per-move time policy `go` applies to clock-based searches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum TimePolicy {
+    /// Hard and soft limits (`time_budget::clock_limits`).
+    #[default]
+    Standard,
+    /// The CSA client's historical hard-only budget, for comparison matches.
+    CsaLegacy,
+}
 
 pub(crate) fn parse(
     args: &str,
@@ -11,6 +21,7 @@ pub(crate) fn parse(
     pondering: bool,
     multi_pv: u32,
     increment_use_percent: u64,
+    policy: TimePolicy,
 ) -> SearchConfig {
     let mut btime: Option<u64> = None;
     let mut wtime: Option<u64> = None;
@@ -91,39 +102,28 @@ pub(crate) fn parse(
             Color::White => winc.unwrap_or(0),
         };
         let byo_ms = byoyomi.unwrap_or(0);
-        let effective_time = our_time.saturating_add(increment);
-        let moves_left = movestogo.unwrap_or(30).max(1);
-        let from_main = if increment_use_percent > 0 {
-            (our_time / moves_left)
-                .saturating_add(increment.saturating_mul(increment_use_percent) / 100)
-        } else {
-            effective_time / moves_left
-        };
-        let from_byo = byo_ms.saturating_mul(13) / 20;
-        let panic = our_time < 5_000 && byo_ms > 0;
-        let base = if panic {
-            byo_ms
-        } else {
-            from_main.max(from_byo)
-        };
-        let base = base.saturating_sub(overhead_ms).max(50);
-        let byo_safe = byo_ms.saturating_sub(overhead_ms).max(50);
-        let hard_ms = if byo_ms > 0 {
-            (base.saturating_mul(3) / 2).min(byo_safe)
-        } else {
-            base.saturating_mul(3) / 2
+        match policy {
+            TimePolicy::Standard => {
+                let (hard, soft) = time_budget::clock_limits(
+                    our_time,
+                    increment,
+                    byo_ms,
+                    movestogo,
+                    overhead_ms,
+                    increment_use_percent,
+                );
+                (Some(hard), soft)
+            }
+            TimePolicy::CsaLegacy => {
+                // The CSA client's historical budget: one hard limit, no soft
+                // limit. CSA passes the increment, or else the byoyomi, as
+                // the period.
+                let is_fischer = increment > 0;
+                let period = if is_fischer { increment } else { byo_ms };
+                let budget = time_budget::csa_legacy_budget_ms(our_time, period, is_fischer);
+                (Some(Duration::from_millis(budget.max(1))), None)
+            }
         }
-        .max(50);
-        let hard_ms = if increment_use_percent > 0 && byo_ms == 0 {
-            hard_ms.min(effective_time.saturating_sub(overhead_ms).max(20))
-        } else {
-            hard_ms
-        };
-        let soft_ms = base.saturating_mul(4) / 5;
-        (
-            Some(Duration::from_millis(hard_ms)),
-            (!panic).then(|| Duration::from_millis(soft_ms)),
-        )
     } else {
         (None, None)
     };
@@ -150,9 +150,37 @@ mod tests {
             false,
             1,
             0,
+            TimePolicy::Standard,
         );
 
         assert_eq!(config.time_limit, Some(Duration::from_millis(3150)));
         assert_eq!(config.soft_limit, Some(Duration::from_millis(1680)));
+    }
+
+    #[test]
+    fn csa_legacy_policy_spends_one_hard_budget_without_a_soft_limit() {
+        let config = parse(
+            "btime 900000 wtime 900000 binc 5000 winc 5000",
+            Color::White,
+            50,
+            false,
+            1,
+            75,
+            TimePolicy::CsaLegacy,
+        );
+        assert_eq!(config.time_limit, Some(Duration::from_millis(19_000)));
+        assert_eq!(config.soft_limit, None);
+
+        let byoyomi = parse(
+            "btime 0 wtime 0 byoyomi 5000",
+            Color::Black,
+            50,
+            false,
+            1,
+            75,
+            TimePolicy::CsaLegacy,
+        );
+        assert_eq!(byoyomi.time_limit, Some(Duration::from_millis(4_000)));
+        assert_eq!(byoyomi.soft_limit, None);
     }
 }

@@ -1,0 +1,134 @@
+//! Per-move time budgets shared by the USI engine and the CSA client.
+//!
+//! Two policies exist:
+//!
+//! * [`clock_limits`] is the USI engine's policy: a hard limit plus a soft
+//!   limit, after which the search stops once the best move is stable.
+//! * [`csa_legacy_budget_ms`] and [`csa_fischer_bank_reserve_budget_ms`] are
+//!   the CSA client's historical policies: one hard limit and no soft limit,
+//!   so the whole budget is spent on every move.
+//!
+//! Both live here so that a USI match can play either policy (USI option
+//! `TimePolicy`) and the standard SPRT can compare them.
+
+use std::time::Duration;
+
+/// Hard and soft limits for a move under the USI policy.
+///
+/// `our_time_ms` is the main time left before this move, `increment_ms` the
+/// Fischer increment credited for this move, and `byoyomi_ms` the byoyomi
+/// period. The soft limit is `None` in byoyomi panic mode, where the whole
+/// period is used because unused byoyomi is lost.
+pub fn clock_limits(
+    our_time_ms: u64,
+    increment_ms: u64,
+    byoyomi_ms: u64,
+    moves_to_go: Option<u64>,
+    overhead_ms: u64,
+    increment_use_percent: u64,
+) -> (Duration, Option<Duration>) {
+    let effective_time = our_time_ms.saturating_add(increment_ms);
+    let moves_left = moves_to_go.unwrap_or(30).max(1);
+    let from_main = if increment_use_percent > 0 {
+        (our_time_ms / moves_left)
+            .saturating_add(increment_ms.saturating_mul(increment_use_percent) / 100)
+    } else {
+        effective_time / moves_left
+    };
+    let from_byo = byoyomi_ms.saturating_mul(13) / 20;
+    let panic = our_time_ms < 5_000 && byoyomi_ms > 0;
+    let base = if panic {
+        byoyomi_ms
+    } else {
+        from_main.max(from_byo)
+    };
+    let base = base.saturating_sub(overhead_ms).max(50);
+    let byo_safe = byoyomi_ms.saturating_sub(overhead_ms).max(50);
+    let hard_ms = if byoyomi_ms > 0 {
+        (base.saturating_mul(3) / 2).min(byo_safe)
+    } else {
+        base.saturating_mul(3) / 2
+    }
+    .max(50);
+    let hard_ms = if increment_use_percent > 0 && byoyomi_ms == 0 {
+        hard_ms.min(effective_time.saturating_sub(overhead_ms).max(20))
+    } else {
+        hard_ms
+    };
+    let soft_ms = base.saturating_mul(4) / 5;
+    (
+        Duration::from_millis(hard_ms),
+        (!panic).then(|| Duration::from_millis(soft_ms)),
+    )
+}
+
+/// The CSA client's historical budget: about 1/30 of the main time on top of
+/// 80% of the period (byoyomi or increment), spent in full on every move.
+pub fn csa_legacy_budget_ms(main_ms: u64, period_ms: u64, is_fischer: bool) -> u64 {
+    // Keep the established 30-move allocation, but never hand search more
+    // than this turn's Fischer balance after reserving transport time.
+    let floor_ms = if period_ms > 0 {
+        period_ms.saturating_mul(4) / 5
+    } else {
+        500
+    };
+    let allot_ms = if main_ms > 1_000 {
+        let share = main_ms / 30;
+        let cap = period_ms.saturating_mul(3).max(floor_ms);
+        share.min(cap)
+    } else {
+        0
+    };
+    let requested_ms = floor_ms.saturating_add(allot_ms).max(100);
+    if is_fischer {
+        let available_ms = main_ms.saturating_add(period_ms);
+        let reserve_ms = (available_ms / 5).min(200);
+        requested_ms.min(available_ms.saturating_sub(reserve_ms))
+    } else {
+        requested_ms
+    }
+}
+
+/// Opt-in Fischer development policy. Spread only the bank above one minute
+/// over twenty future moves. Search spends at most the increment less a
+/// transport reserve, plus that bank surplus. A full-budget game approaches
+/// the bank reserve even when transport consumes its allowance every turn.
+pub fn csa_fischer_bank_reserve_budget_ms(main_ms: u64, increment_ms: u64) -> u64 {
+    if increment_ms == 0 {
+        return csa_legacy_budget_ms(main_ms, increment_ms, true);
+    }
+    let surplus_ms = main_ms.saturating_sub(60_000);
+    let available_ms = main_ms.saturating_add(increment_ms);
+    let transport_reserve_ms = (increment_ms / 5).max(200).min(available_ms);
+    let requested_ms = increment_ms
+        .saturating_sub(transport_reserve_ms)
+        .saturating_add(surplus_ms / 20);
+    requested_ms.min(available_ms.saturating_sub(transport_reserve_ms))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usi_policy_keeps_soft_below_hard_and_within_fischer_balance() {
+        let (hard, soft) = clock_limits(900_000, 5_000, 0, None, 200, 75);
+        let soft = soft.expect("ample main time has a soft limit");
+        assert!(soft < hard);
+        // base = 900000/30 + 5000*75/100 - 200 = 33550
+        assert_eq!(hard, Duration::from_millis(50_325));
+        assert_eq!(soft, Duration::from_millis(26_840));
+
+        let (hard, _) = clock_limits(100, 5_000, 0, None, 200, 75);
+        assert!(hard <= Duration::from_millis(4_900));
+    }
+
+    #[test]
+    fn legacy_policy_matches_the_historical_csa_budget() {
+        assert_eq!(csa_legacy_budget_ms(900_000, 5_000, true), 19_000);
+        assert_eq!(csa_legacy_budget_ms(500, 1_000, true), 800);
+        assert_eq!(csa_legacy_budget_ms(0, 100, true), 80);
+        assert_eq!(csa_legacy_budget_ms(0, 0, true), 0);
+        assert_eq!(csa_legacy_budget_ms(300_000, 10_000, true), 18_000);
+    }
+}
