@@ -45,6 +45,7 @@ fn help_flag_describes_usi_usage_without_starting_the_loop() {
 #[test]
 fn usi_handshake_reports_the_same_package_version_as_version_flag() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sekirei"))
+        .env("SEKIREI_EVAL_FILE", "none")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

@@ -137,6 +137,11 @@ pnを合算しないこと、王手だけの生成、評価関数の差分更新
 | r6（HalfKP 256） | 1,980万局面の自前学習。系譜は駒得評価の自己対局（gen0）から自前ネットのみで連続（[系譜](nnue_lineage.md)）。原データ32shardは所在不明（[#284](https://github.com/kent-tokyo/sekirei/issues/284)） | 出所は記録で説明できる。nn_gen0の初期値など一部は未記録 |
 | r7（HalfKP 256、開発名 候補A） | r6を使ったSekirei同士の自己対局6,038万局面（2026-11-28〜30、`gensfen`、深さ8・1.2万ノード） | **大会用の重み**。v0.5.6で公開（CC BY 4.0、[カード](../weights/sekirei-halfkp-r7-v0.5.6.json)）。教師データの生成条件と保存先が揃っている。標準SPRTでr6に勝ち（+35.4±13.3）、上の連続稼働試験もこの重みで実施 |
 
+USIエンジン`sekirei`は`EvalFile`がなければr7を既定の場所（実行ファイルと同じフォルダ、
+`~/.local/share/sekirei/`、環境変数`SEKIREI_EVAL_FILE`）から読み込み、読んだパスを`info string`で出します。
+`FV_SCALE`の既定値は24です。大会用の`sekirei-csa`は既定パスを探さないので、
+従来どおり`--eval nnue --weights <r7のパス> --fv-scale 24`を明示し、run manifestに残します。
+
 アピール文書には、教師データがSekirei自身の自己対局であること、r6がその種であること、
 外部の評価関数や他者の棋譜を学習に使っていないことを書きます。
 

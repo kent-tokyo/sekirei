@@ -1,6 +1,7 @@
 # NNUE weights
 
-Sekirei uses material evaluation unless a weight is explicitly loaded. Weight
+Without `EvalFile`, Sekirei loads the recommended r7 weight from fixed paths
+when it is installed there, and otherwise uses material evaluation. Weight
 files are separate from the MIT OR Apache-2.0 source. Each needs its own license,
 checksum, provenance, and evidence. Private data and unpublished weights stay
 outside Git.
@@ -32,7 +33,11 @@ apply only to their recorded builds and conditions.
 ## Loading and compatibility
 
 Set an absolute `EvalFile` path before `isready`, or pass the path as the first
-command-line argument. Confirm the load acknowledgement. An initial load
+command-line argument. Without either, the first `isready` searches
+`SEKIREI_EVAL_FILE`, the executable's directory and the user data directory for
+`sekirei-halfkp-r7-v0.5.6.bin` ([search order](../weights/README.md#halfkp-r7-recommended));
+`EvalFile none` or `SEKIREI_EVAL_FILE=none` keeps material evaluation. Confirm
+the load acknowledgement. An initial load
 failure leaves material evaluation active; changing an already loaded file
 requires a new engine process.
 
@@ -53,7 +58,7 @@ Record the training commit when comparing exports.
 
 `EvalFile` also accepts HalfKP(Friend) 256x2-32-32. The version word
 `0x7AF32F16`, structural hashes, and exact length must match. `FV_SCALE`
-divides the integer output (default 16, range 1–128), then scores are clamped
+divides the integer output (default 24, Sekirei's own scale; range 1–128; networks trained for 16 must set it), then scores are clamped
 to ±30,000. `NnueOutput` does not affect HalfKP; it always supplies a full score.
 Only one evaluator can be active per process.
 

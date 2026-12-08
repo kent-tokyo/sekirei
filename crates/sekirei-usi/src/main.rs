@@ -43,6 +43,7 @@ mod book;
 #[cfg(feature = "opening-book")]
 mod book_log;
 mod declaration;
+mod default_eval;
 mod go;
 mod invariant;
 mod mate_cmd;
@@ -1297,8 +1298,9 @@ fn main() {
         && matches!(arg.as_str(), "--help" | "-h")
     {
         println!(
-            "Sekirei {}\n\nUSI shogi engine\n\nUsage:\n  sekirei [NNUE_WEIGHTS]\n  sekirei --version\n  sekirei --help\n\nThe engine reads USI commands from stdin.",
-            ENGINE_VERSION
+            "Sekirei {}\n\nUSI shogi engine\n\nUsage:\n  sekirei [NNUE_WEIGHTS]\n  sekirei --version\n  sekirei --help\n\nThe engine reads USI commands from stdin.\nWithout EvalFile or NNUE_WEIGHTS it loads {} from the executable directory\nor the user data directory (~/.local/share/sekirei) if present.\nSEKIREI_EVAL_FILE=<path> overrides that search; SEKIREI_EVAL_FILE=none keeps material evaluation.",
+            ENGINE_VERSION,
+            default_eval::DEFAULT_WEIGHT_FILE
         );
         return;
     }
@@ -1335,6 +1337,9 @@ fn main() {
     let mut entering_king_rule = EnteringKingRule::NoEnteringKing;
     let mut searcher = make_searcher(hash_mb, spec_top_n, threads_for_lazy_smp(0), search_mode);
     let mut eval_file: Option<String> = None;
+    // Set once the default-weight search has run, or when the GUI chose
+    // material evaluation with `EvalFile none`.
+    let mut default_eval_checked = false;
     // NNUE is intentionally a process-global OnceLock.  Remember the path
     // which filled it so every `isready` barrier (including match-runner's
     // per-game barrier) is quiet and does not attempt a second load.
@@ -1464,6 +1469,30 @@ fn main() {
             }
 
             "isready" => {
+                // Without EvalFile or a command-line weight, look once for
+                // the recommended weight (see default_eval.rs).
+                if eval_file.is_none() && loaded_eval_file.is_none() && !default_eval_checked {
+                    default_eval_checked = true;
+                    match default_eval::discover(&default_eval::SearchEnv::from_process()) {
+                        default_eval::Discovery::Disabled => {}
+                        default_eval::Discovery::Found(path) => {
+                            let path = path.display().to_string();
+                            println!("info string default EvalFile {path}");
+                            eval_file = Some(path);
+                        }
+                        default_eval::Discovery::NotFound(paths) => {
+                            let checked = paths
+                                .iter()
+                                .map(|p| p.display().to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            println!(
+                                "info string evaluator material: no EvalFile and {} not found (checked {checked}); run scripts/install_default_weights.sh or set EvalFile",
+                                default_eval::DEFAULT_WEIGHT_FILE
+                            );
+                        }
+                    }
+                }
                 if let Some(ref path) = eval_file
                     && loaded_eval_file.as_deref() != Some(path.as_str())
                 {
@@ -1715,7 +1744,13 @@ fn main() {
                     if let Some(val) = rest.split_once("value ").map(|(_, v)| v.trim())
                         && !val.is_empty()
                     {
-                        eval_file = Some(val.to_string());
+                        if default_eval::is_material_keyword(val) {
+                            // Explicit material evaluation: skip discovery.
+                            eval_file = None;
+                            default_eval_checked = true;
+                        } else {
+                            eval_file = Some(val.to_string());
+                        }
                     }
                 } else if parts.get(1) == Some(&"NnueOutput") {
                     let mode = match parts.get(3).copied() {
