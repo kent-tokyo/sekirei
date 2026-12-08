@@ -29,7 +29,7 @@ def test_same_entrypoint_captures_two_client_generations_and_bounds_restart():
             "'pid':os.getpid(),'active_game_id':'acceptance-game',"
             "'session_id':str(os.getpid())+'-'+str(time.time_ns())}; "
             "open(path,'w').write(json.dumps(document)); "
-            "time.sleep(0.08); sys.exit(7)"
+            "time.sleep(0.5); sys.exit(7)"
         )
         result = supervisor.run(
             [sys.executable, "-c", code, str(status_file)], state_dir, root / "stop",
