@@ -42,9 +42,17 @@
     "asset": "sekirei-wasm-0.5.6.tgz",
     "url": "https://github.com/kent-tokyo/sekirei/releases/download/v0.5.6/sekirei-wasm-0.5.6.tgz",
     "status": "verified",
-    "npm_registry_status": "not_published",
+    "npm_registry_status": "published",
     "sha256": "c29abfeb660f62beed4bc2e198e18c22a34b102cbbb4f074257cdbe952acd343",
-    "size": 570121
+    "size": 570121,
+    "npm_publish_attempt": {
+      "workflow_run": "48060912787",
+      "result": "verified",
+      "verification_workflow_run": "48062176568",
+      "note": "The publish run uploaded 0.5.6 but its install smoke ran before registry propagation; the verify_only run then passed."
+    },
+    "npm_registry_version": "0.5.6",
+    "npm_registry_integrity": "sha512-YS2n8q01s6N8tDqhD9jAPtARAsthj+I7j+/yi8Iz8qlj4rUiQuHaWVWWm2cTQmy/jRuU5SbkTeo4N2OIjAqXYA=="
   },
   "internal_measurement": {
     "spec_top_n": 0,
