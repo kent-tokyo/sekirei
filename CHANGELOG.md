@@ -4,6 +4,17 @@ This file summarizes recent releases. The
 [archived detailed history](CHANGELOG_ARCHIVE.md)
 preserves older per-change notes.
 
+## [Unreleased]
+
+### Fixed
+
+- `sekirei-csa` and `sekirei` no longer panic when standard error cannot be
+  written (for example a full disk); dropped lines are counted and reported
+  once writing works again.
+- New `sekirei-csa --record-failure continue` keeps playing when the game
+  record or analysis log cannot be written, reporting the failure once. The
+  default `abort` keeps the previous behavior for data collection.
+
 ## [0.5.6] – 2026-12-08
 
 Version 0.5.6 publishes `nn_r7`, a HalfKP 256x2-32-32 weight trained on 60.4M

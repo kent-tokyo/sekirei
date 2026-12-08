@@ -150,52 +150,52 @@ fn dump_replay_failure(
     shadow_after: Option<&Board>,
     live_board: Option<&Board>,
 ) -> ! {
-    eprintln!("=== POSITION DESYNC DETECTED ===");
-    eprintln!("reason: {reason}");
-    eprintln!("game_counter: {}", ctx.game_counter);
-    eprintln!("position command: position {body}");
-    eprintln!(
+    sekirei_core::elog!("=== POSITION DESYNC DETECTED ===");
+    sekirei_core::elog!("reason: {reason}");
+    sekirei_core::elog!("game_counter: {}", ctx.game_counter);
+    sekirei_core::elog!("position command: position {body}");
+    sekirei_core::elog!(
         "move index: {}",
         move_index.map_or("n/a (final)".to_string(), |i| i.to_string())
     );
-    eprintln!("move token: {}", move_token.unwrap_or("n/a"));
-    eprintln!(
+    sekirei_core::elog!("move token: {}", move_token.unwrap_or("n/a"));
+    sekirei_core::elog!(
         "moves applied before this point: {}",
         applied_so_far.join(" ")
     );
     if let Some(b) = shadow_before {
-        eprintln!("shadow SFEN (before this move): {}", board_to_sfen(b));
-        eprintln!("shadow hash (before this move): {:016x}", b.hash());
+        sekirei_core::elog!("shadow SFEN (before this move): {}", board_to_sfen(b));
+        sekirei_core::elog!("shadow hash (before this move): {:016x}", b.hash());
     }
     if let Some(b) = shadow_after {
-        eprintln!("shadow SFEN (after this move): {}", board_to_sfen(b));
-        eprintln!("shadow hash (after this move): {:016x}", b.hash());
-        eprintln!(
+        sekirei_core::elog!("shadow SFEN (after this move): {}", board_to_sfen(b));
+        sekirei_core::elog!("shadow hash (after this move): {:016x}", b.hash());
+        sekirei_core::elog!(
             "shadow accumulator hash (after this move): {:016x}",
             hash_accumulator(&b.acc)
         );
-        eprintln!("shadow side to move: {:?}", b.side_to_move);
-        eprintln!("shadow ply: {}", b.ply);
+        sekirei_core::elog!("shadow side to move: {:?}", b.side_to_move);
+        sekirei_core::elog!("shadow ply: {}", b.ply);
         let mut lm = b.clone();
-        eprintln!(
+        sekirei_core::elog!(
             "shadow legal move count: {}",
             generate_legal_moves(&mut lm).len()
         );
     }
     if let Some(lb) = live_board {
-        eprintln!("live SFEN: {}", board_to_sfen(lb));
-        eprintln!("live hash: {:016x}", lb.hash());
-        eprintln!("live side to move: {:?}", lb.side_to_move);
-        eprintln!("live ply: {}", lb.ply);
+        sekirei_core::elog!("live SFEN: {}", board_to_sfen(lb));
+        sekirei_core::elog!("live hash: {:016x}", lb.hash());
+        sekirei_core::elog!("live side to move: {:?}", lb.side_to_move);
+        sekirei_core::elog!("live ply: {}", lb.ply);
     }
-    eprintln!("weight path: {}", ctx.weight_path);
-    eprintln!(
+    sekirei_core::elog!("weight path: {}", ctx.weight_path);
+    sekirei_core::elog!(
         "weight hash: {}",
         ctx.weight_hash
             .map(|h| format!("{h:016x}"))
             .unwrap_or_else(|| "unknown".to_string())
     );
-    eprintln!(
+    sekirei_core::elog!(
         "binary hash: {}",
         ctx.binary_hash
             .map(|h| format!("{h:016x}"))
@@ -232,12 +232,12 @@ fn dump_replay_failure(
 /// fail-closed diagnostic path here.
 pub fn verify_position_replay(body: &str, live_board: &Board, ctx: &ReplayDiagCtx) {
     if let Err((requested, actual)) = verify_base_position(body) {
-        eprintln!("=== POSITION DESYNC DETECTED ===");
-        eprintln!("reason: base SFEN does not round-trip");
-        eprintln!("game_counter: {}", ctx.game_counter);
-        eprintln!("position command: position {body}");
-        eprintln!("requested (base) SFEN: {requested}");
-        eprintln!("internal (reparsed) SFEN: {actual}");
+        sekirei_core::elog!("=== POSITION DESYNC DETECTED ===");
+        sekirei_core::elog!("reason: base SFEN does not round-trip");
+        sekirei_core::elog!("game_counter: {}", ctx.game_counter);
+        sekirei_core::elog!("position command: position {body}");
+        sekirei_core::elog!("requested (base) SFEN: {requested}");
+        sekirei_core::elog!("internal (reparsed) SFEN: {actual}");
         panic!("base position does not match the requested SFEN -- see diagnostics above");
     }
 
@@ -266,7 +266,7 @@ pub fn verify_position_replay(body: &str, live_board: &Board, ctx: &ReplayDiagCt
         let mv = match move_from_usi(tok, &shadow) {
             Ok(m) => m,
             Err(e) => {
-                eprintln!("move parse error: {e}");
+                sekirei_core::elog!("move parse error: {e}");
                 dump_replay_failure(
                     "move parser could not interpret this historical move token",
                     ctx,
@@ -328,20 +328,20 @@ pub fn assert_legal_bestmove(board: &Board, mv: Move, ctx: &DiagCtx) {
     }
     let mut b = board.clone();
     let legal = generate_legal_moves(&mut b);
-    eprintln!("=== ILLEGAL BESTMOVE DETECTED ===");
-    eprintln!("game_counter: {}", ctx.game_counter);
-    eprintln!("last position command: position {}", ctx.last_position_cmd);
-    eprintln!("internal SFEN: {}", board_to_sfen(board));
-    eprintln!("board hash: {:016x}", board.hash());
-    eprintln!(
+    sekirei_core::elog!("=== ILLEGAL BESTMOVE DETECTED ===");
+    sekirei_core::elog!("game_counter: {}", ctx.game_counter);
+    sekirei_core::elog!("last position command: position {}", ctx.last_position_cmd);
+    sekirei_core::elog!("internal SFEN: {}", board_to_sfen(board));
+    sekirei_core::elog!("board hash: {:016x}", board.hash());
+    sekirei_core::elog!(
         "board hash at search start: {:016x}",
         ctx.board_hash_at_search_start
     );
-    eprintln!("bestmove (illegal): {}", move_to_usi(mv));
-    eprintln!("side to move: {:?}", board.side_to_move);
-    eprintln!("ply: {}", board.ply);
-    eprintln!("legal move count: {}", legal.len());
-    eprintln!(
+    sekirei_core::elog!("bestmove (illegal): {}", move_to_usi(mv));
+    sekirei_core::elog!("side to move: {:?}", board.side_to_move);
+    sekirei_core::elog!("ply: {}", board.ply);
+    sekirei_core::elog!("legal move count: {}", legal.len());
+    sekirei_core::elog!(
         "legal moves: {}",
         legal
             .iter()
@@ -349,22 +349,22 @@ pub fn assert_legal_bestmove(board: &Board, mv: Move, ctx: &DiagCtx) {
             .collect::<Vec<_>>()
             .join(" ")
     );
-    eprintln!(
+    sekirei_core::elog!(
         "accumulator hash (at bestmove time): {:016x}",
         hash_accumulator(&board.acc)
     );
-    eprintln!(
+    sekirei_core::elog!(
         "accumulator hash (at search start): {:016x}",
         ctx.accumulator_hash_at_search_start
     );
-    eprintln!("weight path: {}", ctx.weight_path);
-    eprintln!(
+    sekirei_core::elog!("weight path: {}", ctx.weight_path);
+    sekirei_core::elog!(
         "weight hash: {}",
         ctx.weight_hash
             .map(|h| format!("{h:016x}"))
             .unwrap_or_else(|| "unknown".to_string())
     );
-    eprintln!("threads: {}", ctx.threads);
+    sekirei_core::elog!("threads: {}", ctx.threads);
     panic!(
         "bestmove {} is not a legal move in the current position -- see diagnostics above",
         move_to_usi(mv)
@@ -563,11 +563,11 @@ mod tests {
     #[test]
     fn replay_diagnostics_never_touch_stdout() {
         // assert_legal_bestmove and verify_position_replay must only ever
-        // use eprintln! (stderr) -- grep the source rather than capture
+        // use sekirei_core::elog! (stderr) -- grep the source rather than capture
         // process output, since panic=abort in the release profile makes
         // capturing a real panic's stdout from within a test process
         // unreliable. Every dump_*_failure/panic path in this file must
-        // route through eprintln!, never println!.
+        // route through sekirei_core::elog!, never println!.
         let src = include_str!("invariant.rs");
         for line in src.lines() {
             let trimmed = line.trim_start();
