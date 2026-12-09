@@ -546,6 +546,9 @@ pub struct CsaClient {
     /// the boundary before the next `Game_Summary`, then return to the normal
     /// fail-closed protocol handling.
     awaiting_aborted_game_result: bool,
+    /// Floodgate closes the socket after `REJECT`; a reconnect is then safe
+    /// even though no game was completed on this connection.
+    saw_game_reject: bool,
 }
 
 impl CsaClient {
@@ -580,6 +583,7 @@ impl CsaClient {
                 ..RuntimeStatusDetails::default()
             },
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
         client.login()?;
         client.set_status("authenticated", None);
@@ -652,6 +656,11 @@ impl CsaClient {
     /// recorded in the runtime status.
     pub fn has_terminal_client_error(&self) -> bool {
         self.status_state == "client_error"
+    }
+
+    /// Whether the server rejected a game on this connection.
+    pub fn saw_game_reject(&self) -> bool {
+        self.saw_game_reject
     }
 
     /// Publish a terminal authenticated-session failure without discarding
@@ -1075,6 +1084,7 @@ impl CsaClient {
                     return Ok(GameResult::Aborted);
                 }
                 self.status_details.active_game_id = None;
+                self.saw_game_reject = true;
                 self.set_status("waiting_for_game", Some("game_rejected"));
                 return Ok(GameResult::Aborted);
             }
@@ -2845,6 +2855,7 @@ mod tests {
                     status_event: None,
                     status_details: RuntimeStatusDetails::default(),
                     awaiting_aborted_game_result: false,
+                    saw_game_reject: false,
                 };
                 assert_eq!(
                     client.play_game().unwrap(),
@@ -3184,6 +3195,7 @@ mod tests {
             status_event: None,
             status_details: super::RuntimeStatusDetails::default(),
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
 
         let mut start = Board::startpos();
@@ -3241,6 +3253,7 @@ mod tests {
             status_event: None,
             status_details: RuntimeStatusDetails::default(),
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
         let mut board = Board::startpos();
         let mut history = PositionHistory::initial(board.hash());
@@ -3294,6 +3307,7 @@ mod tests {
             status_event: None,
             status_details: RuntimeStatusDetails::default(),
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
         let mut completed = 0;
         client.run(&mut completed).unwrap();
@@ -3407,6 +3421,7 @@ mod tests {
                     ..RuntimeStatusDetails::default()
                 },
                 awaiting_aborted_game_result: false,
+                saw_game_reject: false,
             };
             let error = client.process_received(Err(read_error)).unwrap_err();
             assert_eq!(format!("{:?}", error.kind()), expected_kind);
@@ -3476,6 +3491,7 @@ mod tests {
                 ..RuntimeStatusDetails::default()
             },
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
         let window = BetweenGameReceiveWindow::new(Duration::from_millis(100));
         let error = client
@@ -3536,6 +3552,7 @@ mod tests {
                 ..RuntimeStatusDetails::default()
             },
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
         client.request_game().unwrap();
         let mut request = String::new();
@@ -3627,6 +3644,7 @@ mod tests {
                 status_event: None,
                 status_details: RuntimeStatusDetails::default(),
                 awaiting_aborted_game_result: false,
+                saw_game_reject: false,
             };
             assert_eq!(client.play_game().unwrap(), GameResult::Aborted);
             assert_eq!(
@@ -3664,6 +3682,7 @@ mod tests {
                 status_event: None,
                 status_details: RuntimeStatusDetails::default(),
                 awaiting_aborted_game_result: false,
+                saw_game_reject: false,
             };
             assert_eq!(client.play_game().unwrap(), GameResult::Aborted);
             assert_eq!(client.status_event.as_deref(), Some(expected));
@@ -3719,6 +3738,7 @@ mod tests {
                 status_event: None,
                 status_details: RuntimeStatusDetails::default(),
                 awaiting_aborted_game_result: false,
+                saw_game_reject: false,
             };
             assert_eq!(client.play_game().unwrap(), expected);
             assert_ne!(client.status_event.as_deref(), Some("protocol_error"));
@@ -3764,6 +3784,7 @@ mod tests {
             status_event: None,
             status_details: RuntimeStatusDetails::default(),
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
         assert_eq!(client.play_game().unwrap(), GameResult::Aborted);
         assert_eq!(
@@ -3802,6 +3823,7 @@ mod tests {
             status_event: None,
             status_details: RuntimeStatusDetails::default(),
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
 
         let server_thread = thread::spawn(move || {
@@ -3856,6 +3878,7 @@ mod tests {
             status_event: None,
             status_details: RuntimeStatusDetails::default(),
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
         let server_thread = thread::spawn(move || {
             let mut reader = BufReader::new(server.try_clone().unwrap());
@@ -3916,6 +3939,7 @@ mod tests {
             status_event: None,
             status_details: RuntimeStatusDetails::default(),
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
         let server_thread = thread::spawn(move || {
             let mut reader = BufReader::new(server.try_clone().unwrap());
@@ -3998,6 +4022,7 @@ mod tests {
                 status_event: None,
                 status_details: RuntimeStatusDetails::default(),
                 awaiting_aborted_game_result: false,
+                saw_game_reject: false,
             };
             assert_eq!(client.play_game().unwrap(), GameResult::Aborted);
             if let Some(reason) = expected_reason {
@@ -4082,6 +4107,7 @@ mod tests {
             status_event: None,
             status_details: super::RuntimeStatusDetails::default(),
             awaiting_aborted_game_result: false,
+            saw_game_reject: false,
         };
 
         for (game_id, main_ms, period_ms) in [
@@ -4993,6 +5019,59 @@ mod tests {
         assert_eq!(manifest["binary_sha256"], "test-binary-sha256");
         assert_eq!(manifest["config_sha256"], "test-config-sha256");
         assert_eq!(manifest["source_revision"], "test-source-revision");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejected_game_then_server_close_is_a_reconnectable_boundary() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(FAKE_SERVER_READ_TIMEOUT))
+                .unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            writer.write_all(b"LOGIN: test OK\n").unwrap();
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            writer
+                .write_all(b"BEGIN Game_Summary\nGame_ID:rejected\nYour_Turn:+\nEND Game_Summary\n")
+                .unwrap();
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line.trim(), "AGREE:rejected");
+            // Floodgate closes the connection right after REJECT.
+            writer
+                .write_all(b"REJECT:rejected by the Server (timed out)\n")
+                .unwrap();
+        });
+
+        let root = unique_test_directory("protocol-rejected-then-close");
+        let record_dir = root.join("records");
+        fs::create_dir_all(&record_dir).unwrap();
+        let config = Config {
+            server: "127.0.0.1".into(),
+            port,
+            user: "test".into(),
+            password: "secret".into(),
+            game_id: "rejected-close".into(),
+            keep_alive: true,
+            max_games: Some(2),
+            max_depth: 1,
+            record_dir,
+            ..Config::default()
+        };
+        let mut client = CsaClient::connect_with_progress(config, 0).unwrap();
+        let mut completed_attempts = 0;
+        let error = client.run(&mut completed_attempts).unwrap_err();
+        server.join().unwrap();
+        assert_eq!(completed_attempts, 0);
+        assert!(client.saw_game_reject());
+        assert!(client.can_reconnect_after_run_error(&error));
         fs::remove_dir_all(root).unwrap();
     }
 
