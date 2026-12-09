@@ -118,7 +118,10 @@ fn run() -> i32 {
                         sekirei_core::elog!("[csa] terminal client error: {e}");
                         return 3;
                     }
-                    let made_progress = completed_attempts > completed_before_connection;
+                    // A REJECT is a clean game boundary: floodgate closes the
+                    // socket after it, so reconnect as after a finished game.
+                    let made_progress = completed_attempts > completed_before_connection
+                        || client.saw_game_reject();
                     let retryable_boundary = client.can_reconnect_after_run_error(&e)
                         && (made_progress || recovering_post_game_disconnect)
                         && config

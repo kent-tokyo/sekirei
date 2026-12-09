@@ -24,6 +24,9 @@ preserves older per-change notes.
 
 ### Fixed
 
+- `sekirei-csa --loop --max-games` now reconnects after a server `REJECT`.
+  Floodgate closes the connection after rejecting a game, and the client used
+  to exit with a run error before playing any game.
 - `sekirei-csa` and `sekirei` no longer panic when standard error cannot be
   written (for example a full disk); dropped lines are counted and reported
   once writing works again.
