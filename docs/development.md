@@ -25,6 +25,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 最初のコマンドはNNUE増分更新の例です。変更箇所に合わせて対象を選びます。
+USIエンジンは`EvalFile`がないとr7を既定の場所から読み込むので、エンジンを起動するテストや対局ツールは
+`SEKIREI_EVAL_FILE=none`を設定して駒得評価に固定します（`sekirei-match`は自動で設定します）。
 並行して重いビルドを起動せず、このMacの空き容量・メモリ・他の実行中処理を確認します。
 
 CIのRust行カバレッジは98%以上です。ローカルで同じ確認を行う場合：

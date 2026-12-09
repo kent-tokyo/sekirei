@@ -11,7 +11,7 @@
 
 SekireiはPure Rustで実装した実験的な将棋エンジンです。`0.5.6`はUSIエンジン、
 CSAクライアント、対局ランナー、ブラウザAPIを提供します。
-既定は駒得評価で、NNUEを使うには重みファイルの指定が必要です。
+対局には別配布の推奨NNUE重み`nn_r7`を使います。重みがない場合は駒得評価で動きます。
 
 ## エンジンを動かす
 
@@ -30,10 +30,10 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 `Threads=1`、`SpecTopN=0`を指定します。`MultiPV=1`のとき、
 `SearchMode=Auto`は1ワーカーで逐次探索、複数ワーカーでLazy SMPを使います。
 
-対局には推奨重み`nn_r7`（v0.5.6のリリースに添付）を使います。
-`scripts/install_default_weights.sh`で一度入れておけば、`EvalFile`を設定しなくても
-`isready`で自動的に読み込みます（`FV_SCALE`の既定値は24）。見つからない場合は駒得評価で動き、
-その旨を`info string`で出します。`EvalFile`に任意のパスを指定することもできます。
+対局には推奨重み`nn_r7`（v0.5.6のリリースに添付）を使います。公開済みのv0.5.6では
+`EvalFile`に絶対パス、`FV_SCALE=24`を指定します。現在の`main`（次のリリース）は、
+`scripts/install_default_weights.sh`で一度入れておけば`EvalFile`なしでも`isready`で読み込み
+（`FV_SCALE`の既定値は24）、見つからない場合は駒得評価で動いてその旨を`info string`で出します。
 取得先、ハッシュ、対応形式、確認済みの範囲は[NNUE重み](docs/nnue_weights.md)を参照してください。
 
 ## 利用できる機能
@@ -68,8 +68,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ## 現在の状態と文書
 
-現在の優先事項（2026-11-27）は、棋力測定を安く日常的にすること（並列対局と固定YaneuraOuゲージ）、
-その後により大きなNNUEを学習することです。棋力に影響しうる変更は
+目標は電竜戦での上位入賞です。安く回せる標準の棋力テスト（並列のpaired SPRTと固定YaneuraOuゲージ）は
+整い、それを使った最初の自己対局ネット`nn_r7`をv0.5.6で公開しました。現在（2026-12）は
+r7の自己対局で次のネットを学習し、大会運用を準備しています（[WCSC参加準備](docs/wcsc_readiness.md)）。
+棋力に影響しうる変更は
 [標準の棋力テスト](docs/strength_testing.md)で採否を決めます。作業ルールは[AGENTS.md](AGENTS.md)、
 それ以前の計画の到達点は[計画の棚卸し](docs/plans/README.md)にあります。
 

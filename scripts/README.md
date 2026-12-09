@@ -121,7 +121,8 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain
 its manifest, status journal, CSA files, and terminal receipt. Pass the weight's
-declared `--fv-scale` (`nn_r6`: 24; client default: 16). Supply credentials only
+declared `--fv-scale` (`nn_r7` and `nn_r6`: 24, the client default since
+the change after v0.5.6; v0.5.6 and earlier clients default to 16). Supply credentials only
 at runtime; never put `FLOODGATE_TRIP` in Git, commands, manifests, or logs.
 
 Observers record what happened and do not retry terminal failures. Verify the

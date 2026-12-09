@@ -11,7 +11,8 @@
 
 Sekirei is an experimental Pure Rust shogi engine. Version `0.5.6`
 provides a native USI engine, CSA client, match runner, and browser API.
-It uses material evaluation by default; NNUE requires an explicit weight file.
+Play with the recommended NNUE weight `nn_r7` (a separate release asset);
+without a weight file the engine falls back to material evaluation.
 
 ## Run the engine
 
@@ -30,10 +31,12 @@ Send `usi` to list options. For one-worker diagnostics, set `Threads=1`
 and `SpecTopN=0`. With `MultiPV=1`, `SearchMode=Auto` uses sequential
 search for one worker and Lazy SMP for multiple workers.
 
-For playing strength, install the recommended `nn_r7` weight (attached to the
-v0.5.6 release) once with `scripts/install_default_weights.sh`. The engine then
-loads it at `isready` without any `EvalFile` setting; without it, the engine
-uses material evaluation and says so. You can still set `EvalFile` to any path.
+For playing strength, use the recommended `nn_r7` weight (attached to the
+v0.5.6 release). With the published v0.5.6 engine, set `EvalFile` to its
+absolute path and `FV_SCALE=24`. The current `main` branch (next release) also
+finds it without `EvalFile` once installed with
+`scripts/install_default_weights.sh`, defaults `FV_SCALE` to 24, and reports
+material evaluation when no weight is found.
 See [weight setup and evidence](docs/nnue_weights.md) for downloads,
 checksums, supported formats, and the scope of its qualification.
 
@@ -71,8 +74,11 @@ matches, training, and operational tools.
 
 ## Project status and documentation
 
-Current priority (2026-11-27): make strength measurement cheap and routine
-(parallel match games and a fixed YaneuraOu gauge), then train a larger NNUE.
+Goal: a top finish in the Denryu-sen computer shogi tournament. The cheap
+standard strength test (parallel paired SPRT and a fixed YaneuraOu gauge) is in
+place, and the first self-play network from it, `nn_r7`, shipped in v0.5.6.
+Current work (2026-12) trains the next network on r7 self-play and prepares
+tournament operation ([WCSC readiness](docs/wcsc_readiness.md)).
 Every change that may affect strength is judged by the
 [standard strength test](docs/strength_testing.md). The working rules are in
 [AGENTS.md](AGENTS.md); earlier plans are summarized in the
