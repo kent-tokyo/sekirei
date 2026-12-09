@@ -22,6 +22,10 @@ use sekirei_core::{
     entering_king::{EnteringKingRule, check_declaration},
     search::{SearchConfig, Searcher},
     sfen::{PositionHistory, board_to_sfen},
+    time_budget::{
+        clock_limits, csa_fischer_bank_reserve_budget_ms,
+        csa_legacy_budget_ms as csa_think_budget_ms,
+    },
     tt::Tt,
 };
 
@@ -165,7 +169,11 @@ pub struct Config {
     pub password: String,
     pub game_id: String,
     pub hash_mb: usize,
-    /// Clock policy for Fischer games; the default preserves existing play.
+    /// Per-move time policy (hard + soft limit, or the historical budget).
+    pub time_policy: TimePolicy,
+    /// Transport allowance subtracted from the standard policy's limits.
+    pub move_overhead_ms: u64,
+    /// Clock policy for Fischer games under `TimePolicy::Legacy`.
     pub fischer_time_policy: FischerTimePolicy,
     /// Entering-king declaration rule for this connection (off by default).
     pub entering_king_rule: EnteringKingRule,
@@ -211,6 +219,30 @@ pub enum EvaluationMode {
     Nnue,
 }
 
+/// Default transport allowance for the standard time policy. It matches the
+/// legacy policy's 200 ms Fischer reserve.
+pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 200;
+
+/// Per-move time policy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TimePolicy {
+    /// The USI engine's policy: a hard limit and a soft limit after which
+    /// the search stops once the best move is stable.
+    #[default]
+    Standard,
+    /// The historical CSA budget, spent in full on every move.
+    Legacy,
+}
+
+impl TimePolicy {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Legacy => "legacy",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FischerTimePolicy {
     #[default]
@@ -245,6 +277,8 @@ impl Default for Config {
             password: "anonymous".into(),
             game_id: "floodgate-300-10F".into(),
             hash_mb: 256,
+            time_policy: TimePolicy::Standard,
+            move_overhead_ms: DEFAULT_MOVE_OVERHEAD_MS,
             fischer_time_policy: FischerTimePolicy::Legacy,
             entering_king_rule: EnteringKingRule::NoEnteringKing,
             resign_score: -2000,
@@ -1041,6 +1075,8 @@ impl CsaClient {
         let mut parsed_time_control = ParsedTimeControl::default();
         let mut opponent_time_control = ParsedTimeControl::default();
         let mut summary_validated = false;
+        // `Max_Moves:N` (CSA protocol 1.2.1): the game is a draw after ply N.
+        let mut max_moves: Option<usize> = None;
         let mut in_position = false;
         let mut position_lines = Vec::new();
         let mut header_started = false;
@@ -1117,6 +1153,17 @@ impl CsaClient {
                     sekirei_core::elog!("[csa] duplicate Your_Turn field");
                     self.stop_for_protocol_error("invalid_game_summary");
                     return Ok(GameResult::Aborted);
+                }
+            } else if let Some(value) = line.strip_prefix("Max_Moves:") {
+                match parse_max_moves(value) {
+                    Some(parsed) if max_moves.is_none() && !summary_validated => {
+                        max_moves = parsed;
+                    }
+                    _ => {
+                        sekirei_core::elog!("[csa] invalid Max_Moves field: {line}");
+                        self.stop_for_protocol_error("invalid_game_summary");
+                        return Ok(GameResult::Aborted);
+                    }
                 }
             } else if let Some(rest) = line.strip_prefix("Name+:") {
                 black_player = Some(rest.to_string());
@@ -1324,6 +1371,9 @@ impl CsaClient {
             return Ok(GameResult::Aborted);
         }
 
+        if let Some(limit) = max_moves {
+            sekirei_core::elog!("[csa] max moves: {limit} (draw after this ply)");
+        }
         sekirei_core::elog!(
             "[csa] time budget: {}s main + {}s {}",
             time_left_ms / 1000,
@@ -1349,6 +1399,7 @@ impl CsaClient {
                     time_left_ms,
                     increment_or_byoyomi_ms,
                     is_fischer,
+                    our_moves_left(max_moves, ply_count),
                 )?;
                 if let (Some(record), Some(analysis_board)) = (record.as_mut(), analysis_board) {
                     record.append_analysis(&analysis_board, our_color, &result);
@@ -1722,6 +1773,7 @@ impl CsaClient {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn think_and_send(
         &mut self,
         board: &mut Board,
@@ -1730,6 +1782,7 @@ impl CsaClient {
         time_left_ms: u64,
         byoyomi_ms: u64,
         is_fischer: bool,
+        moves_to_go: Option<u64>,
     ) -> io::Result<ThinkResult> {
         let search_side = board.side_to_move;
         if should_declare(
@@ -1762,14 +1815,16 @@ impl CsaClient {
                 root_candidates: None,
             });
         }
-        let time_limit = Some(Duration::from_millis(
-            match (is_fischer, self.config.fischer_time_policy) {
-                (true, FischerTimePolicy::BankReserve) => {
-                    csa_fischer_bank_reserve_budget_ms(time_left_ms, byoyomi_ms)
-                }
-                _ => csa_think_budget_ms(time_left_ms, byoyomi_ms, is_fischer),
-            },
-        ));
+        let (time_limit, soft_limit) = csa_search_limits(
+            self.config.time_policy,
+            self.config.fischer_time_policy,
+            self.config.move_overhead_ms,
+            time_left_ms,
+            byoyomi_ms,
+            is_fischer,
+            moves_to_go,
+        );
+        let time_limit = Some(time_limit);
         let budget_ms = time_limit.map_or(0, |limit| limit.as_millis());
 
         let info = self.searcher.search_with_history(
@@ -1778,7 +1833,7 @@ impl CsaClient {
                 max_depth: self.config.max_depth,
                 time_limit,
                 node_limit: None,
-                soft_limit: None,
+                soft_limit,
                 multi_pv: 1,
             },
             position_history,
@@ -2454,46 +2509,63 @@ fn clock_after_echo(
     Some((available_ms.saturating_sub(used_ms), used_ms))
 }
 
-fn csa_think_budget_ms(main_ms: u64, period_ms: u64, is_fischer: bool) -> u64 {
-    // Keep the established 30-move allocation, but never hand search more
-    // than this turn's Fischer balance after reserving transport time.
-    let floor_ms = if period_ms > 0 {
-        period_ms.saturating_mul(4) / 5
-    } else {
-        500
-    };
-    let allot_ms = if main_ms > 1_000 {
-        let share = main_ms / 30;
-        let cap = period_ms.saturating_mul(3).max(floor_ms);
-        share.min(cap)
-    } else {
-        0
-    };
-    let requested_ms = floor_ms.saturating_add(allot_ms).max(100);
-    if is_fischer {
-        let available_ms = main_ms.saturating_add(period_ms);
-        let reserve_ms = (available_ms / 5).min(200);
-        requested_ms.min(available_ms.saturating_sub(reserve_ms))
-    } else {
-        requested_ms
+/// Parse a `Max_Moves` value. `0` means no limit.
+fn parse_max_moves(value: &str) -> Option<Option<usize>> {
+    let value = value.trim();
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    match value.parse::<usize>() {
+        Ok(0) => Some(None),
+        Ok(limit) => Some(Some(limit)),
+        Err(_) => None,
     }
 }
 
-/// Opt-in Fischer development policy. Spread only the bank above one minute
-/// over twenty future moves. Search spends at most the increment less a
-/// transport reserve, plus that bank surplus. A full-budget game approaches
-/// the bank reserve even when transport consumes its allowance every turn.
-fn csa_fischer_bank_reserve_budget_ms(main_ms: u64, increment_ms: u64) -> u64 {
-    if increment_ms == 0 {
-        return csa_think_budget_ms(main_ms, increment_ms, true);
+/// Our moves left before `Max_Moves` ends the game, counting this one, once
+/// that is fewer than the 30 the time policy assumes by default.
+fn our_moves_left(max_moves: Option<usize>, ply_count: usize) -> Option<u64> {
+    let left = max_moves?.saturating_sub(ply_count).div_ceil(2).max(1) as u64;
+    (left < 30).then_some(left)
+}
+
+/// Hard and soft limits for our move. `period_ms` is the increment in a
+/// Fischer game and the byoyomi otherwise; `main_ms` excludes it.
+fn csa_search_limits(
+    policy: TimePolicy,
+    fischer_policy: FischerTimePolicy,
+    overhead_ms: u64,
+    main_ms: u64,
+    period_ms: u64,
+    is_fischer: bool,
+    moves_to_go: Option<u64>,
+) -> (Duration, Option<Duration>) {
+    match policy {
+        TimePolicy::Standard => {
+            let (increment_ms, byoyomi_ms) = if is_fischer {
+                (period_ms, 0)
+            } else {
+                (0, period_ms)
+            };
+            clock_limits(
+                main_ms,
+                increment_ms,
+                byoyomi_ms,
+                moves_to_go,
+                overhead_ms,
+                75,
+            )
+        }
+        TimePolicy::Legacy => {
+            let budget_ms = match (is_fischer, fischer_policy) {
+                (true, FischerTimePolicy::BankReserve) => {
+                    csa_fischer_bank_reserve_budget_ms(main_ms, period_ms)
+                }
+                _ => csa_think_budget_ms(main_ms, period_ms, is_fischer),
+            };
+            (Duration::from_millis(budget_ms), None)
+        }
     }
-    let surplus_ms = main_ms.saturating_sub(60_000);
-    let available_ms = main_ms.saturating_add(increment_ms);
-    let transport_reserve_ms = (increment_ms / 5).max(200).min(available_ms);
-    let requested_ms = increment_ms
-        .saturating_sub(transport_reserve_ms)
-        .saturating_add(surplus_ms / 20);
-    requested_ms.min(available_ms.saturating_sub(transport_reserve_ms))
 }
 
 enum ServerLine<'a> {
@@ -2623,15 +2695,17 @@ mod tests {
     };
     use super::{
         AnalysisLog, BetweenGameReceiveWindow, Color, Config, CsaClient, EnteringKingRule,
-        EvaluationMode, GameRecord, GameResult, HistoryClock, KachiAttribution, RecordMetadata,
-        RootCandidateRecord, RuntimeStatusDetails, ServerLine, TOURNAMENT_MAX_PLIES, ThinkResult,
-        advance_tournament_ply, attribute_server_kachi, bare_server_move, classify_server_line,
-        clock_after_echo, clocks_after_position_history, csa_fischer_bank_reserve_budget_ms,
+        EvaluationMode, FischerTimePolicy, GameRecord, GameResult, HistoryClock, KachiAttribution,
+        RecordMetadata, RootCandidateRecord, RuntimeStatusDetails, ServerLine,
+        TOURNAMENT_MAX_PLIES, ThinkResult, TimePolicy, advance_tournament_ply,
+        attribute_server_kachi, bare_server_move, classify_server_line, clock_after_echo,
+        clocks_after_position_history, csa_fischer_bank_reserve_budget_ms, csa_search_limits,
         csa_think_budget_ms, current_timestamp_ms, game_result_name, json_string,
-        opponent_receive_deadline, parse_game_end, parse_our_color, parse_time_from_echo,
-        pv_to_csa, root_candidates_json, score_kind, should_declare, update_run_manifest_game,
-        update_run_manifest_progress, write_reconnect_exhausted_progress,
-        write_runtime_status_progress, write_runtime_status_snapshot,
+        opponent_receive_deadline, our_moves_left, parse_game_end, parse_max_moves,
+        parse_our_color, parse_time_from_echo, pv_to_csa, root_candidates_json, score_kind,
+        should_declare, update_run_manifest_game, update_run_manifest_progress,
+        write_reconnect_exhausted_progress, write_runtime_status_progress,
+        write_runtime_status_snapshot,
     };
     use sekirei_core::board::Board;
     use sekirei_core::color::Color as CoreColor;
@@ -3039,6 +3113,55 @@ mod tests {
     }
 
     #[test]
+    fn max_moves_parsing_and_remaining_move_estimate() {
+        assert_eq!(parse_max_moves("320"), Some(Some(320)));
+        assert_eq!(parse_max_moves("0"), Some(None));
+        for bad in ["", "-1", "1e3", "abc", "99999999999999999999999"] {
+            assert_eq!(parse_max_moves(bad), None, "{bad}");
+        }
+        assert_eq!(our_moves_left(None, 300), None);
+        assert_eq!(our_moves_left(Some(320), 0), None);
+        assert_eq!(our_moves_left(Some(320), 270), Some(25));
+        assert_eq!(our_moves_left(Some(320), 319), Some(1));
+        assert_eq!(our_moves_left(Some(320), 400), Some(1));
+    }
+
+    #[test]
+    fn standard_policy_spends_more_when_max_moves_is_near() {
+        let far = csa_search_limits(
+            TimePolicy::Standard,
+            FischerTimePolicy::Legacy,
+            200,
+            300_000,
+            5_000,
+            true,
+            None,
+        );
+        let near = csa_search_limits(
+            TimePolicy::Standard,
+            FischerTimePolicy::Legacy,
+            200,
+            300_000,
+            5_000,
+            true,
+            Some(5),
+        );
+        assert!(far.1.is_some() && near.1.is_some());
+        assert!(near.0 > far.0, "near={:?} far={:?}", near.0, far.0);
+        assert!(near.0 < Duration::from_millis(305_000));
+        let legacy = csa_search_limits(
+            TimePolicy::Legacy,
+            FischerTimePolicy::Legacy,
+            200,
+            900_000,
+            5_000,
+            true,
+            Some(5),
+        );
+        assert_eq!(legacy, (Duration::from_millis(19_000), None));
+    }
+
+    #[test]
     fn optional_fischer_budget_preserves_bank_and_transport_reserve() {
         assert_eq!(csa_think_budget_ms(300_000, 10_000, true), 18_000);
         for (bank, expected) in [
@@ -3196,6 +3319,7 @@ mod tests {
                 60_000,
                 0,
                 false,
+                None,
             )
             .unwrap();
         assert_eq!(ordinary.decision, "ordinary_cp_resign");
@@ -3205,7 +3329,15 @@ mod tests {
         let mut mated = Board::from_sfen("k8/1R7/1K7/9/9/9/9/9/9 w - 1").unwrap();
         let mut mated_history = PositionHistory::initial(mated.hash());
         let terminal = client
-            .think_and_send(&mut mated, &mut mated_history, Color::White, 0, 0, false)
+            .think_and_send(
+                &mut mated,
+                &mut mated_history,
+                Color::White,
+                0,
+                0,
+                false,
+                None,
+            )
             .unwrap();
         assert_eq!(terminal.decision, "no_legal_move_resign");
         assert_eq!(terminal.abort_reason, "no_legal_move");
@@ -3245,7 +3377,15 @@ mod tests {
         let mut board = Board::startpos();
         let mut history = PositionHistory::initial(board.hash());
         let result = client
-            .think_and_send(&mut board, &mut history, Color::Black, 60_000, 0, false)
+            .think_and_send(
+                &mut board,
+                &mut history,
+                Color::Black,
+                60_000,
+                0,
+                false,
+                None,
+            )
             .unwrap();
         assert!(result.move_made.is_some());
         assert_eq!(history.entries().len(), 2);
@@ -3611,6 +3751,8 @@ mod tests {
             "Game_ID:a\nYour_Turn:+\nEND Game_Summary\nEND Game_Summary\n",
             "Game_ID:a\nYour_Turn:+\nEND Game_Summary\nTotal_Time:1\n",
             "Game_ID:a\nYour_Turn:+\nTime_Unit:1sec\nTime_Unit:1msec\nEND Game_Summary\n",
+            "Game_ID:a\nYour_Turn:+\nMax_Moves:x\nEND Game_Summary\n",
+            "Game_ID:a\nYour_Turn:+\nMax_Moves:256\nMax_Moves:320\nEND Game_Summary\n",
             "Game_ID:a\nYour_Turn:+\nEND Game_Summary\nSTART:b\n",
         ];
         for payload in cases {
@@ -3897,7 +4039,7 @@ mod tests {
         let (mut server, _) = listener.accept().unwrap();
         server
             .write_all(
-                b"Game_ID:best-effort\nYour_Turn:+\nTotal_Time:180\nIncrement:2\nEND Game_Summary\nBEGIN Position\nPI\nEND Position\nSTART:best-effort\n",
+                b"Game_ID:best-effort\nYour_Turn:+\nTotal_Time:180\nIncrement:2\nMax_Moves:256\nEND Game_Summary\nBEGIN Position\nPI\nEND Position\nSTART:best-effort\n",
             )
             .unwrap();
         let mut client = CsaClient {

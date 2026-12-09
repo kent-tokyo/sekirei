@@ -10,7 +10,9 @@
 //!   --port <port>      (default: 4081)
 //!   --game <id>        (default: floodgate-300-10F)
 //!   --hash <MB>        hash table size (default: 256)
-//!   --fischer-time-policy <legacy|bank-reserve>  opt-in Fischer clock policy
+//!   --time-policy <standard|legacy>  per-move time policy (default: standard)
+//!   --move-overhead <ms> transport allowance for the standard policy (default: 200)
+//!   --fischer-time-policy <legacy|bank-reserve>  Fischer budget under the legacy policy
 //!   --entering-king-rule <off|csa27>  opt-in 27-point declaration
 //!   --weights <file>   NNUE weight file
 //!   --fv-scale <n>     HalfKP output divisor (1..=128, default: 24)
@@ -36,8 +38,8 @@ mod protocol;
 use std::time::Duration;
 
 use protocol::{
-    Config, CsaClient, EvaluationMode, FischerTimePolicy, write_reconnect_exhausted_progress,
-    write_runtime_status_progress,
+    Config, CsaClient, EvaluationMode, FischerTimePolicy, TimePolicy,
+    write_reconnect_exhausted_progress, write_runtime_status_progress,
 };
 use sekirei_core::entering_king::EnteringKingRule;
 
@@ -276,6 +278,22 @@ fn parse_args_with_args(argv: Vec<String>) -> Result<Config, String> {
                 i += 1;
                 cfg.hash_mb = arg(&argv, i)?.parse().map_err(|e| format!("--hash: {e}"))?;
             }
+            "--time-policy" => {
+                i += 1;
+                cfg.time_policy = match arg(&argv, i)?.as_str() {
+                    "standard" => TimePolicy::Standard,
+                    "legacy" => TimePolicy::Legacy,
+                    value => return Err(format!("--time-policy: unsupported mode {value}")),
+                };
+            }
+            "--move-overhead" => {
+                i += 1;
+                cfg.move_overhead_ms = arg(&argv, i)?
+                    .parse()
+                    .ok()
+                    .filter(|ms| *ms <= 10_000)
+                    .ok_or_else(|| "--move-overhead must be in 0..=10000 ms".to_string())?;
+            }
             "--fischer-time-policy" => {
                 i += 1;
                 cfg.fischer_time_policy = match arg(&argv, i)?.as_str() {
@@ -510,6 +528,8 @@ impl RunManifest<'_> {
             },
             "search_backend": "alpha_beta",
             "hash_mb": config.hash_mb,
+            "time_policy": config.time_policy.as_str(),
+            "move_overhead_ms": config.move_overhead_ms,
             "fischer_time_policy": config.fischer_time_policy.as_str(),
             "entering_king_rule": match config.entering_king_rule {
                 EnteringKingRule::NoEnteringKing => "off",
@@ -583,7 +603,13 @@ fn print_usage() {
     sekirei_core::elog!("  --game <id>        game ID (default: floodgate-300-10F)");
     sekirei_core::elog!("  --hash <MB>        hash table MB (default: 256)");
     sekirei_core::elog!(
-        "  --fischer-time-policy <legacy|bank-reserve>  Fischer budget (default: legacy)"
+        "  --time-policy <standard|legacy>  per-move time policy (default: standard)"
+    );
+    sekirei_core::elog!(
+        "  --move-overhead <ms> transport allowance for --time-policy standard (default: 200)"
+    );
+    sekirei_core::elog!(
+        "  --fischer-time-policy <legacy|bank-reserve>  Fischer budget under --time-policy legacy"
     );
     sekirei_core::elog!("  --entering-king-rule <off|csa27>  declaration rule (default: off)");
     sekirei_core::elog!("  --weights <file>   NNUE weight file");
