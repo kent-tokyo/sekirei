@@ -1075,6 +1075,8 @@ impl CsaClient {
         let mut parsed_time_control = ParsedTimeControl::default();
         let mut opponent_time_control = ParsedTimeControl::default();
         let mut summary_validated = false;
+        // `Max_Moves:N` (CSA protocol 1.2.1): the game is a draw after ply N.
+        let mut max_moves: Option<usize> = None;
         let mut in_position = false;
         let mut position_lines = Vec::new();
         let mut header_started = false;
@@ -1151,6 +1153,17 @@ impl CsaClient {
                     sekirei_core::elog!("[csa] duplicate Your_Turn field");
                     self.stop_for_protocol_error("invalid_game_summary");
                     return Ok(GameResult::Aborted);
+                }
+            } else if let Some(value) = line.strip_prefix("Max_Moves:") {
+                match parse_max_moves(value) {
+                    Some(parsed) if max_moves.is_none() && !summary_validated => {
+                        max_moves = parsed;
+                    }
+                    _ => {
+                        sekirei_core::elog!("[csa] invalid Max_Moves field: {line}");
+                        self.stop_for_protocol_error("invalid_game_summary");
+                        return Ok(GameResult::Aborted);
+                    }
                 }
             } else if let Some(rest) = line.strip_prefix("Name+:") {
                 black_player = Some(rest.to_string());
@@ -1358,6 +1371,9 @@ impl CsaClient {
             return Ok(GameResult::Aborted);
         }
 
+        if let Some(limit) = max_moves {
+            sekirei_core::elog!("[csa] max moves: {limit} (draw after this ply)");
+        }
         sekirei_core::elog!(
             "[csa] time budget: {}s main + {}s {}",
             time_left_ms / 1000,
@@ -1383,6 +1399,7 @@ impl CsaClient {
                     time_left_ms,
                     increment_or_byoyomi_ms,
                     is_fischer,
+                    our_moves_left(max_moves, ply_count),
                 )?;
                 if let (Some(record), Some(analysis_board)) = (record.as_mut(), analysis_board) {
                     record.append_analysis(&analysis_board, our_color, &result);
@@ -1756,6 +1773,7 @@ impl CsaClient {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn think_and_send(
         &mut self,
         board: &mut Board,
@@ -1764,6 +1782,7 @@ impl CsaClient {
         time_left_ms: u64,
         byoyomi_ms: u64,
         is_fischer: bool,
+        moves_to_go: Option<u64>,
     ) -> io::Result<ThinkResult> {
         let search_side = board.side_to_move;
         if should_declare(
@@ -1803,6 +1822,7 @@ impl CsaClient {
             time_left_ms,
             byoyomi_ms,
             is_fischer,
+            moves_to_go,
         );
         let time_limit = Some(time_limit);
         let budget_ms = time_limit.map_or(0, |limit| limit.as_millis());
@@ -2489,6 +2509,26 @@ fn clock_after_echo(
     Some((available_ms.saturating_sub(used_ms), used_ms))
 }
 
+/// Parse a `Max_Moves` value. `0` means no limit.
+fn parse_max_moves(value: &str) -> Option<Option<usize>> {
+    let value = value.trim();
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    match value.parse::<usize>() {
+        Ok(0) => Some(None),
+        Ok(limit) => Some(Some(limit)),
+        Err(_) => None,
+    }
+}
+
+/// Our moves left before `Max_Moves` ends the game, counting this one, once
+/// that is fewer than the 30 the time policy assumes by default.
+fn our_moves_left(max_moves: Option<usize>, ply_count: usize) -> Option<u64> {
+    let left = max_moves?.saturating_sub(ply_count).div_ceil(2).max(1) as u64;
+    (left < 30).then_some(left)
+}
+
 /// Hard and soft limits for our move. `period_ms` is the increment in a
 /// Fischer game and the byoyomi otherwise; `main_ms` excludes it.
 fn csa_search_limits(
@@ -2498,6 +2538,7 @@ fn csa_search_limits(
     main_ms: u64,
     period_ms: u64,
     is_fischer: bool,
+    moves_to_go: Option<u64>,
 ) -> (Duration, Option<Duration>) {
     match policy {
         TimePolicy::Standard => {
@@ -2506,7 +2547,14 @@ fn csa_search_limits(
             } else {
                 (0, period_ms)
             };
-            clock_limits(main_ms, increment_ms, byoyomi_ms, None, overhead_ms, 75)
+            clock_limits(
+                main_ms,
+                increment_ms,
+                byoyomi_ms,
+                moves_to_go,
+                overhead_ms,
+                75,
+            )
         }
         TimePolicy::Legacy => {
             let budget_ms = match (is_fischer, fischer_policy) {
@@ -2647,15 +2695,17 @@ mod tests {
     };
     use super::{
         AnalysisLog, BetweenGameReceiveWindow, Color, Config, CsaClient, EnteringKingRule,
-        EvaluationMode, GameRecord, GameResult, HistoryClock, KachiAttribution, RecordMetadata,
-        RootCandidateRecord, RuntimeStatusDetails, ServerLine, TOURNAMENT_MAX_PLIES, ThinkResult,
-        advance_tournament_ply, attribute_server_kachi, bare_server_move, classify_server_line,
-        clock_after_echo, clocks_after_position_history, csa_fischer_bank_reserve_budget_ms,
+        EvaluationMode, FischerTimePolicy, GameRecord, GameResult, HistoryClock, KachiAttribution,
+        RecordMetadata, RootCandidateRecord, RuntimeStatusDetails, ServerLine,
+        TOURNAMENT_MAX_PLIES, ThinkResult, TimePolicy, advance_tournament_ply,
+        attribute_server_kachi, bare_server_move, classify_server_line, clock_after_echo,
+        clocks_after_position_history, csa_fischer_bank_reserve_budget_ms, csa_search_limits,
         csa_think_budget_ms, current_timestamp_ms, game_result_name, json_string,
-        opponent_receive_deadline, parse_game_end, parse_our_color, parse_time_from_echo,
-        pv_to_csa, root_candidates_json, score_kind, should_declare, update_run_manifest_game,
-        update_run_manifest_progress, write_reconnect_exhausted_progress,
-        write_runtime_status_progress, write_runtime_status_snapshot,
+        opponent_receive_deadline, our_moves_left, parse_game_end, parse_max_moves,
+        parse_our_color, parse_time_from_echo, pv_to_csa, root_candidates_json, score_kind,
+        should_declare, update_run_manifest_game, update_run_manifest_progress,
+        write_reconnect_exhausted_progress, write_runtime_status_progress,
+        write_runtime_status_snapshot,
     };
     use sekirei_core::board::Board;
     use sekirei_core::color::Color as CoreColor;
@@ -3063,6 +3113,55 @@ mod tests {
     }
 
     #[test]
+    fn max_moves_parsing_and_remaining_move_estimate() {
+        assert_eq!(parse_max_moves("320"), Some(Some(320)));
+        assert_eq!(parse_max_moves("0"), Some(None));
+        for bad in ["", "-1", "1e3", "abc", "99999999999999999999999"] {
+            assert_eq!(parse_max_moves(bad), None, "{bad}");
+        }
+        assert_eq!(our_moves_left(None, 300), None);
+        assert_eq!(our_moves_left(Some(320), 0), None);
+        assert_eq!(our_moves_left(Some(320), 270), Some(25));
+        assert_eq!(our_moves_left(Some(320), 319), Some(1));
+        assert_eq!(our_moves_left(Some(320), 400), Some(1));
+    }
+
+    #[test]
+    fn standard_policy_spends_more_when_max_moves_is_near() {
+        let far = csa_search_limits(
+            TimePolicy::Standard,
+            FischerTimePolicy::Legacy,
+            200,
+            300_000,
+            5_000,
+            true,
+            None,
+        );
+        let near = csa_search_limits(
+            TimePolicy::Standard,
+            FischerTimePolicy::Legacy,
+            200,
+            300_000,
+            5_000,
+            true,
+            Some(5),
+        );
+        assert!(far.1.is_some() && near.1.is_some());
+        assert!(near.0 > far.0, "near={:?} far={:?}", near.0, far.0);
+        assert!(near.0 < Duration::from_millis(305_000));
+        let legacy = csa_search_limits(
+            TimePolicy::Legacy,
+            FischerTimePolicy::Legacy,
+            200,
+            900_000,
+            5_000,
+            true,
+            Some(5),
+        );
+        assert_eq!(legacy, (Duration::from_millis(19_000), None));
+    }
+
+    #[test]
     fn optional_fischer_budget_preserves_bank_and_transport_reserve() {
         assert_eq!(csa_think_budget_ms(300_000, 10_000, true), 18_000);
         for (bank, expected) in [
@@ -3220,6 +3319,7 @@ mod tests {
                 60_000,
                 0,
                 false,
+                None,
             )
             .unwrap();
         assert_eq!(ordinary.decision, "ordinary_cp_resign");
@@ -3229,7 +3329,15 @@ mod tests {
         let mut mated = Board::from_sfen("k8/1R7/1K7/9/9/9/9/9/9 w - 1").unwrap();
         let mut mated_history = PositionHistory::initial(mated.hash());
         let terminal = client
-            .think_and_send(&mut mated, &mut mated_history, Color::White, 0, 0, false)
+            .think_and_send(
+                &mut mated,
+                &mut mated_history,
+                Color::White,
+                0,
+                0,
+                false,
+                None,
+            )
             .unwrap();
         assert_eq!(terminal.decision, "no_legal_move_resign");
         assert_eq!(terminal.abort_reason, "no_legal_move");
@@ -3269,7 +3377,15 @@ mod tests {
         let mut board = Board::startpos();
         let mut history = PositionHistory::initial(board.hash());
         let result = client
-            .think_and_send(&mut board, &mut history, Color::Black, 60_000, 0, false)
+            .think_and_send(
+                &mut board,
+                &mut history,
+                Color::Black,
+                60_000,
+                0,
+                false,
+                None,
+            )
             .unwrap();
         assert!(result.move_made.is_some());
         assert_eq!(history.entries().len(), 2);
@@ -3635,6 +3751,8 @@ mod tests {
             "Game_ID:a\nYour_Turn:+\nEND Game_Summary\nEND Game_Summary\n",
             "Game_ID:a\nYour_Turn:+\nEND Game_Summary\nTotal_Time:1\n",
             "Game_ID:a\nYour_Turn:+\nTime_Unit:1sec\nTime_Unit:1msec\nEND Game_Summary\n",
+            "Game_ID:a\nYour_Turn:+\nMax_Moves:x\nEND Game_Summary\n",
+            "Game_ID:a\nYour_Turn:+\nMax_Moves:256\nMax_Moves:320\nEND Game_Summary\n",
             "Game_ID:a\nYour_Turn:+\nEND Game_Summary\nSTART:b\n",
         ];
         for payload in cases {
@@ -3921,7 +4039,7 @@ mod tests {
         let (mut server, _) = listener.accept().unwrap();
         server
             .write_all(
-                b"Game_ID:best-effort\nYour_Turn:+\nTotal_Time:180\nIncrement:2\nEND Game_Summary\nBEGIN Position\nPI\nEND Position\nSTART:best-effort\n",
+                b"Game_ID:best-effort\nYour_Turn:+\nTotal_Time:180\nIncrement:2\nMax_Moves:256\nEND Game_Summary\nBEGIN Position\nPI\nEND Position\nSTART:best-effort\n",
             )
             .unwrap();
         let mut client = CsaClient {

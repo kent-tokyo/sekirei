@@ -23,6 +23,9 @@ preserves older per-change notes.
   restores it; `--move-overhead <ms>` (default 200) sets the transport
   allowance. The USI option `TimePolicy CsaLegacy` plays the old budget so a
   match can compare the two.
+- `sekirei-csa` reads `Max_Moves` from the Game_Summary. Under the standard
+  time policy, once fewer than 30 of our moves remain before that limit, the
+  clock is spread over the moves actually left instead of 30.
 
 ### Added
 
