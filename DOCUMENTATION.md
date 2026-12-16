@@ -13,6 +13,7 @@
 | 変更の棋力を判定する | [標準の棋力テスト](docs/strength_testing.md) |
 | 速度や棋力の測定方法・結果を調べる | [ベンチマーク](docs/benchmarks.md) |
 | 対局・学習・運用ツールを探す | [スクリプト索引](scripts/README.md) |
+| AIアシスタント（MCP）から使う | [MCPサーバー](docs/mcp.md) |
 | ブラウザへ組み込む | [WASM API](crates/sekirei-wasm/README.md)、[配布記録](docs/releases/npm_wasm.md) |
 | モバイルへ組み込む | [対応範囲と制限](docs/mobile_integration.md) |
 | 保存済みの解析を閲覧する | [Explorer](explorer/README.md)、[解析レコード仕様](docs/amateur_analysis_benchmark.md) |

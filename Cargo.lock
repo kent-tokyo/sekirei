@@ -911,6 +911,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sekirei-mcp"
+version = "0.5.6"
+dependencies = [
+ "sekirei-core",
+ "serde_json",
+]
+
+[[package]]
 name = "sekirei-train"
 version = "0.5.6"
 dependencies = [

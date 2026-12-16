@@ -21,7 +21,12 @@ PUBLISHED_MANIFESTS = {
     "sekirei": ROOT / "crates/sekirei-usi/Cargo.toml",
 }
 WASM_MANIFEST = ROOT / "crates/sekirei-wasm/Cargo.toml"
-WORKSPACE_MANIFESTS = {**PUBLISHED_MANIFESTS, "sekirei-wasm": WASM_MANIFEST}
+MCP_MANIFEST = ROOT / "crates/sekirei-mcp/Cargo.toml"
+WORKSPACE_MANIFESTS = {
+    **PUBLISHED_MANIFESTS,
+    "sekirei-wasm": WASM_MANIFEST,
+    "sekirei-mcp": MCP_MANIFEST,
+}
 
 
 def has_matching_tag(expected: str, tags: list[str]) -> bool:

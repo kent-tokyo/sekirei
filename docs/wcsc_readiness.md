@@ -137,6 +137,8 @@ pnを合算しないこと、王手だけの生成、評価関数の差分更新
 | `sekirei`（USI） | `sekirei-core`、rayon（rayon-core、crossbeam-deque/epoch/utils、either）、web-time | MIT OR Apache-2.0 |
 | `sekirei-csa` | 上記に加えて dotenvy、serde_json（itoa、memchr、serde_core、zmij） | dotenvy・zmijはMIT、memchrはUnlicense OR MIT、他はMIT OR Apache-2.0 |
 
+解析用のMCPサーバー`sekirei-mcp`（[MCP](mcp.md)）は大会では使いません。依存は`sekirei-core`とserde_jsonだけで、上の表に新しいクレートは増えません。
+
 ソースはMIT OR Apache-2.0、Sekireiが作った評価関数はCC BY 4.0です（[NNUE-LICENSE.md](../NNUE-LICENSE.md)）。
 外部のエンジン・評価関数・定跡は使いません。Suisho5などの他者の成果物は測定以外に使いません。
 
