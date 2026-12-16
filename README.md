@@ -48,6 +48,7 @@ checksums, supported formats, and the scope of its qualification.
 | `sekirei-csa` | CSA/Floodgate client |
 | `sekirei-match` | Local matches between USI engines |
 | `sekirei-train` package | NNUE training; run with `cargo run --release -p sekirei-train -- --help` |
+| [sekirei-mcp](docs/mcp.md) | MCP server: lets AI assistants analyze positions, solve mates and list legal moves through the USI engine |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN, legal moves, bounded single-worker analysis, MultiPV, mate analysis |
 
 Install the browser package with `npm install sekirei-wasm@0.5.6`.

@@ -44,6 +44,7 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 | `sekirei-csa` | CSA/Floodgateクライアント |
 | `sekirei-match` | USIエンジン同士のローカル対局 |
 | `sekirei-train`パッケージ | NNUE学習。`cargo run --release -p sekirei-train -- --help`で引数を確認 |
+| [sekirei-mcp](docs/mcp.md) | MCPサーバー。AIアシスタントからUSIエンジン経由で局面解析・詰み探索・合法手の列挙を行う |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN、合法手、上限付き1ワーカー解析、MultiPV、詰み解析 |
 
 ブラウザ用パッケージは`npm install sekirei-wasm@0.5.6`で導入します。
