@@ -44,6 +44,8 @@ use sekirei_core::{
     piece::PieceKind,
     sfen::{PositionHistory, board_to_sfen, move_from_usi, move_to_usi},
 };
+use sekirei_stats::Sprt;
+use sekirei_stats::gate::{Game, Model, Verdict, elo_gate, parse_games, sprt_gate, tally};
 
 // ---- Args ----
 
@@ -1392,7 +1394,7 @@ fn build_game_list(
 }
 
 /// Groups consecutive games within a `--games-per-position` block into
-/// same-position/opposite-color pairs, for veridict's `id` field
+/// same-position/opposite-color pairs, for the `id` field
 /// (`--paired-by-id`). `game_num` is 1-indexed. Pairs never straddle a
 /// position boundary: within a `games_per_position`-sized block, offsets
 /// `0,1 -> pair 0`, `2,3 -> pair 1`, ...; an odd `games_per_position` leaves
@@ -1401,7 +1403,7 @@ fn build_game_list(
 ///
 /// Reintroduced 2026-07-12 (an earlier version existed here, removed
 /// 2026-07-09 when `paired_by_id` looked like a net loss -- see
-/// `sprt_decide`'s doc comment for why that conclusion didn't generalize:
+/// the sequential gate's history for why that conclusion didn't generalize:
 /// it was specific to the CI/Wilson metric path, not SPRT/Trinomial).
 fn pair_id(game_num: usize, games_per_position: usize) -> String {
     let idx = game_num - 1;
@@ -1480,10 +1482,7 @@ fn gate_evidence_message(json: &str) -> Option<String> {
 /// Reject a completed aggregate whose per-game source of truth no longer
 /// reproduces its sample size or outcomes. This catches stale/truncated JSONL
 /// files even when both files are individually valid JSON.
-fn gate_record_counts_message(
-    json: &str,
-    records: &[(usize, veridict::input::Record)],
-) -> Option<String> {
+fn gate_record_counts_message(json: &str, records: &[Game]) -> Option<String> {
     let summary: serde_json::Value = match serde_json::from_str(json) {
         Ok(value) => value,
         Err(error) => return Some(format!("INCONCLUSIVE: malformed result JSON ({error})")),
@@ -1522,114 +1521,28 @@ fn gate_record_counts_message(
     })
 }
 
-/// Runs veridict's CI-based Elo gate over persisted per-game records. Pass
-/// only if the *pessimistic* (lower) CI bound already clears `pass_elo`;
-/// fail only if the *optimistic* (upper) bound is already at/below
-/// `fail_elo`. Anything else (including zero decisive games) is
-/// Inconclusive — stricter than the old point-estimate + LOS check, which
-/// could pass on a lucky point estimate with a CI that still straddled zero.
+/// Elo interval gate over persisted per-game records. Pass only if the
+/// *pessimistic* (lower) bound already clears `pass_elo`; fail only if the
+/// *optimistic* (upper) bound is already at or below `fail_elo`. Anything else
+/// is inconclusive.
 ///
-/// `paired_by_id: false` is deliberate, not a placeholder. Tried `true` with
-/// same-position/opposite-color game pairs (2026-07-09); it widened v012's
-/// CI instead of narrowing it. Not because pairing discards real signal (a
-/// genuine 1-1 split across colors carries none, and bucketing it with a
-/// real draw is statistically correct, same as fishtest's pentanomial
-/// model) -- this gate's measured within-pair correlation is ≈0, so there
-/// was no opening-bias correlation for pairing to cancel out in the first
-/// place. The actual widening comes from `metrics::elo`'s `OutcomeCollector`
-/// reducing each pair to only 3 categories (Win/Draw/Loss) before handing
-/// off to a Wilson CI whose own doc comment admits it overstates variance
-/// for draws -- manufacturing a ~48% "draw" rate from split pairs amplifies
-/// that pre-existing conservatism well past what a pentanomial-consistent
-/// estimator would give (hand-verified: ~34 vs. the observed ~48). See
-/// `tasks/lessons.md`, 2026-07-09, for the full derivation.
-fn veridict_decide(
-    records: &[(usize, veridict::input::Record)],
-    pass_elo: f64,
-    fail_elo: f64,
-) -> Result<veridict::Report, veridict::VeridictError> {
-    let thresholds = veridict::verdict::Thresholds::new(pass_elo, fail_elo)?;
-    veridict::compare_one(
-        records.iter().cloned(),
-        veridict::MetricConfig::Elo {
-            failure_policy: veridict::FailurePolicy::ReportOnly,
-        },
-        0.95,
-        &thresholds,
-        2000,
-        veridict::stats::bootstrap::DEFAULT_SEED,
-        false,
-        false,
-    )
-}
-
-/// Runs veridict's SPRT (H0: elo <= elo0 vs H1: elo >= elo1) over persisted
-/// per-game records. Unlike `veridict_decide`'s CI gate (which requires
-/// proving the CI lower bound clears `pass_elo`, a stricter bar than
-/// standard SPRT), this reaches a decisive PASS/FAIL as soon as the
-/// log-likelihood ratio crosses one of Wald's boundaries -- often well
-/// before a fixed game count, since a true effect near either hypothesis
-/// resolves fast (see `scripts/sprint_gate.sh`'s `SPRT=1` early-stop path).
-/// `alpha`/`beta` are the test's own guaranteed error rates, not a
-/// threshold to tune after the fact, so callers should report them
-/// alongside the verdict rather than let "PASS" imply "elo >= elo1 is
-/// proven" -- it only means H1 was accepted at the stated false-accept
-/// rate.
+/// Games are deliberately not paired here: collapsing a colour-reversed pair to
+/// one win/draw/loss widens this interval (measured 2026-07-09, see
+/// `tasks/lessons.md`).
+/// Sequential test (H0: elo <= elo0 vs H1: elo >= elo1) over persisted
+/// per-game records. It stops at the first bound crossed; `decision_llr` goes
+/// with the verdict, while `llr` covers the whole input.
 ///
-/// `paired_by_id`, corrected 2026-07-12: within-pair correlation is a
-/// property of the specific (opening book, engine pair) being measured, not
-/// a universal constant of this gate suite (see `tasks/lessons.md`,
-/// 2026-07-12, gate-A sprint audit -- gateA/λ0.7-vs-λ1.0 measured ICC≈0.15,
-/// not ≈0 the way v012 did). `veridict_decide`'s `paired_by_id: false` above
-/// stays correct for *that* CI/Wilson path (2026-07-09's finding was
-/// specific to `metrics::elo`'s 3-bucket-plus-Wilson collapse, verified
-/// unrelated). For SPRT, `SprtVariant::Trinomial` + `paired_by_id: true` was
-/// verified (`crates/sekirei-match-runner/examples/verify_pairing.rs`,
-/// 2026-07-12) to hold its false-accept rate at nominal alpha under
-/// realistic positive correlation where `Wald`+unpaired exceeds it -- so
-/// callers should pass `true` here whenever `variant` is `Trinomial` over
-/// `--games-per-position` data (paired ids are only emitted in that mode,
-/// see `pair_id`); `Wald` remains unpaired (unvalidated combination).
-///
-/// Execution policy is passed through `SprtRunOptions` so an upstream API
-/// extension cannot silently reorder this gate's fail-closed pairing contract.
-///
-/// Since veridict 0.19.1, Wald and trinomial reports retain their first
-/// sequential boundary crossing. Callers must use `decision_llr` with the
-/// verdict; the legacy `llr` field remains the full-input aggregate and can
-/// drift back inside the bounds after a valid early decision.
-fn sprt_decide(
-    records: &[(usize, veridict::input::Record)],
-    elo0: f64,
-    elo1: f64,
-    alpha: f64,
-    beta: f64,
-    variant: veridict::sprt::SprtVariant,
-    paired_by_id: bool,
-) -> Result<veridict::sprt::SprtReport, veridict::VeridictError> {
-    let config = veridict::sprt::SprtConfig::new(elo0, elo1, alpha, beta)?;
-    veridict::sprt::run_with_options(
-        records.iter().cloned().map(Ok),
-        &config,
-        veridict::sprt::SprtRunOptions {
-            variant,
-            paired_by_id,
-            failure_policy: veridict::FailurePolicy::ReportOnly,
-            require_complete_pairs: false,
-            min_paired_ids: None,
-            max_paired_ids: None,
-        },
-    )
-}
-
+/// `paired_by_id` with [`Model::Trinomial`] holds its false-accept rate when the
+/// two games of a pair are correlated (measured 2026-07-12, see
+/// `tasks/lessons.md`). `Wald` is used unpaired.
 /// Refuse a paired strength decision unless every record belongs to one
-/// completed two-game pair.  `veridict`'s trinomial reduction correctly
-/// handles a *complete* color-reversed pair, but it cannot infer that a
-/// singleton came from an interrupted match.  Letting one through makes an
-/// early-stop verdict depend on an unfinished condition.
-fn incomplete_pair_message(records: &[(usize, veridict::input::Record)]) -> Option<String> {
+/// completed two-game pair. A singleton would make an early-stop verdict depend
+/// on an unfinished condition.
+fn incomplete_pair_message(records: &[Game]) -> Option<String> {
     let mut lines_by_id: HashMap<String, Vec<usize>> = HashMap::new();
-    for (line, record) in records {
+    for record in records {
+        let line = &record.line;
         let Some(id) = record.id.as_deref().filter(|id| !id.is_empty()) else {
             return Some(format!(
                 "gate: --require-complete-pairs rejected record without an id at line {line}"
@@ -1664,7 +1577,7 @@ struct GateOptions {
     elo1: f64,
     alpha: f64,
     beta: f64,
-    sprt_variant: veridict::sprt::SprtVariant,
+    sprt_model: Model,
     paired_by_id: bool,
     require_complete_pairs: bool,
 }
@@ -1708,7 +1621,7 @@ fn parse_gate_options(argv: &[String]) -> Result<GateOptions, String> {
         elo1: 20.0,
         alpha: 0.05,
         beta: 0.05,
-        sprt_variant: veridict::sprt::SprtVariant::Wald,
+        sprt_model: Model::Wald,
         paired_by_id: false,
         require_complete_pairs: false,
     };
@@ -1736,9 +1649,9 @@ fn parse_gate_options(argv: &[String]) -> Result<GateOptions, String> {
                 options.beta = unit_interval(gate_number(argv, &mut i, "--beta")?, "--beta")?;
             }
             "--sprt-variant" => {
-                options.sprt_variant = match gate_value(argv, &mut i, "--sprt-variant")? {
-                    "wald" => veridict::sprt::SprtVariant::Wald,
-                    "trinomial" => veridict::sprt::SprtVariant::Trinomial,
+                options.sprt_model = match gate_value(argv, &mut i, "--sprt-variant")? {
+                    "wald" => Model::Wald,
+                    "trinomial" => Model::Trinomial,
                     value => {
                         return Err(format!(
                             "gate: invalid --sprt-variant {value:?}; expected wald or trinomial"
@@ -1836,12 +1749,10 @@ fn run_gate(argv: &[String]) {
         );
         std::process::exit(2);
     });
-    let records = veridict::input::parse_jsonl(std::io::Cursor::new(records_content.as_bytes()))
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap_or_else(|error| {
-            eprintln!("gate: cannot parse {}: {error}", records_path.display());
-            std::process::exit(2);
-        });
+    let records = parse_games(&records_content).unwrap_or_else(|error| {
+        eprintln!("gate: cannot parse {}: {error}", records_path.display());
+        std::process::exit(2);
+    });
     if let Some(message) = gate_record_counts_message(&content, &records) {
         println!("{message}");
         std::process::exit(2);
@@ -1854,39 +1765,37 @@ fn run_gate(argv: &[String]) {
             eprintln!("{msg}");
             std::process::exit(2);
         }
-        let report = match sprt_decide(
-            &records,
-            options.elo0,
-            options.elo1,
-            options.alpha,
-            options.beta,
-            options.sprt_variant,
-            options.paired_by_id,
-        ) {
+        let test = Sprt {
+            elo0: options.elo0,
+            elo1: options.elo1,
+            alpha: options.alpha,
+            beta: options.beta,
+        };
+        let report = match sprt_gate(&records, &test, options.sprt_model, options.paired_by_id) {
             Ok(r) => r,
             Err(e) => {
-                eprintln!("gate: veridict sprt error: {e}");
+                eprintln!("gate: sprt error: {e}");
                 std::process::exit(2);
             }
         };
         println!(
-            "veridict: sprt  H0(elo<={:+.1}) vs H1(elo>={:+.1})  alpha={}  beta={}  llr={:.3} (bounds [{:.3}, {:.3}])  {}  full_input_llr={:.3}  observations={}/{}",
+            "stats: sprt  H0(elo<={:+.1}) vs H1(elo>={:+.1})  alpha={}  beta={}  llr={:.3} (bounds [{:.3}, {:.3}])  {}  full_input_llr={:.3}  observations={}/{}",
             options.elo0,
             options.elo1,
             options.alpha,
             options.beta,
             report.decision_llr,
-            report.lower_bound,
-            report.upper_bound,
+            report.lower,
+            report.upper,
             report.reason,
             report.llr,
-            report.analyzed_observation_count,
-            report.available_observation_count,
+            report.analyzed,
+            report.available,
         );
         let label = match report.verdict {
-            veridict::Verdict::Pass => "PASS",
-            veridict::Verdict::Fail => "FAIL",
-            veridict::Verdict::Inconclusive => "INCONCLUSIVE",
+            Verdict::Pass => "PASS",
+            Verdict::Fail => "FAIL",
+            Verdict::Inconclusive => "INCONCLUSIVE",
         };
         println!(
             "{label}  (sprt: alpha={} is the guaranteed false-accept rate under H0, beta={} the false-reject rate under H1 -- this is not a claim that the true effect is >= elo1, only that H1 was accepted at that error rate)",
@@ -1912,10 +1821,10 @@ fn run_gate(argv: &[String]) {
 "#,
                 report.decision_llr,
                 report.llr,
-                report.lower_bound,
-                report.upper_bound,
-                report.analyzed_observation_count,
-                report.available_observation_count,
+                report.lower,
+                report.upper,
+                report.analyzed,
+                report.available,
                 options.elo0,
                 options.elo1,
                 options.alpha,
@@ -1926,25 +1835,25 @@ fn run_gate(argv: &[String]) {
             std::process::exit(2);
         }
         std::process::exit(match report.verdict {
-            veridict::Verdict::Pass => 0,
-            veridict::Verdict::Fail => 1,
-            veridict::Verdict::Inconclusive => 2,
+            Verdict::Pass => 0,
+            Verdict::Fail => 1,
+            Verdict::Inconclusive => 2,
         });
     }
 
-    let report = match veridict_decide(&records, options.pass_elo, options.fail_elo) {
+    let report = match elo_gate(&records, options.pass_elo, options.fail_elo) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("gate: veridict error: {e}");
+            eprintln!("gate: stats error: {e}");
             std::process::exit(2);
         }
     };
     println!(
-        "veridict: metric=elo  effect={:+.1} elo  95% CI=[{:+.1}, {:+.1}]  {}",
+        "stats: metric=elo  effect={:+.1} elo  95% CI=[{:+.1}, {:+.1}]  {}",
         report.effect, report.ci_low, report.ci_high, report.reason
     );
     for warning in &report.warnings {
-        println!("veridict: warning: {warning}");
+        println!("stats: warning: {warning}");
     }
     let (verdict, effect, extra) = (report.verdict, report.effect, String::new());
 
@@ -1956,9 +1865,9 @@ fn run_gate(argv: &[String]) {
         None => String::new(),
     };
     let label = match verdict {
-        veridict::Verdict::Pass => "PASS",
-        veridict::Verdict::Fail => "FAIL",
-        veridict::Verdict::Inconclusive => "INCONCLUSIVE",
+        Verdict::Pass => "PASS",
+        Verdict::Fail => "FAIL",
+        Verdict::Inconclusive => "INCONCLUSIVE",
     };
     println!("{label}{rating_suffix}{extra}");
     if let Err(error) = write_verdict_sidecar(
@@ -1979,9 +1888,9 @@ fn run_gate(argv: &[String]) {
         std::process::exit(2);
     }
     std::process::exit(match verdict {
-        veridict::Verdict::Pass => 0,
-        veridict::Verdict::Fail => 1,
-        veridict::Verdict::Inconclusive => 2,
+        Verdict::Pass => 0,
+        Verdict::Fail => 1,
+        Verdict::Inconclusive => 2,
     });
 }
 
@@ -1998,19 +1907,13 @@ fn write_verdict_sidecar(path: &str, json: &str) -> std::io::Result<()> {
 }
 
 /// Counts (engine1_wins, draws, engine2_wins) from parsed records.
-fn tally_records(records: &[(usize, veridict::input::Record)]) -> (u32, u32, u32) {
-    let mut e1_wins = 0u32;
-    let mut e2_wins = 0u32;
-    let mut draws = 0u32;
-    for (_, rec) in records {
-        match rec.result.as_deref() {
-            Some("candidate_win") => e1_wins += 1,
-            Some("baseline_win") => e2_wins += 1,
-            Some("draw") => draws += 1,
-            _ => {}
-        }
-    }
-    (e1_wins, draws, e2_wins)
+fn tally_records(records: &[Game]) -> (u32, u32, u32) {
+    let counts = tally(records);
+    (
+        counts.wins as u32,
+        counts.draws as u32,
+        counts.losses as u32,
+    )
 }
 
 /// Turns any `.jsonl` of per-game records (the same shape a normal run
@@ -2018,7 +1921,7 @@ fn tally_records(records: &[(usize, veridict::input::Record)]) -> (u32, u32, u32
 /// can read -- the piece that makes chunked/resumable gating possible:
 /// run several short match sessions, concatenate their `.jsonl` files
 /// (see `scripts/sprint_gate.sh`), and this recomputes a valid summary
-/// from the combined total without `gate` or veridict needing to change.
+/// from the combined total without `gate` needing to change.
 fn run_summarize(argv: &[String]) {
     let mut jsonl_path: Option<String> = None;
     let mut out_path: Option<String> = None;
@@ -2071,16 +1974,13 @@ fn run_summarize(argv: &[String]) {
             std::process::exit(2);
         }
     };
-    let records: Vec<(usize, veridict::input::Record)> =
-        match veridict::input::parse_jsonl(std::io::Cursor::new(content.as_bytes()))
-            .collect::<Result<Vec<_>, _>>()
-        {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("summarize: cannot parse {jsonl_path}: {e}");
-                std::process::exit(2);
-            }
-        };
+    let records = match parse_games(&content) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("summarize: cannot parse {jsonl_path}: {e}");
+            std::process::exit(2);
+        }
+    };
     if records.is_empty() {
         eprintln!("summarize: no records found in {jsonl_path}");
         std::process::exit(2);
@@ -2272,12 +2172,12 @@ fn main() {
     let mut invalid_games: Vec<String> = Vec::new();
     let mut csa_written: Vec<String> = Vec::new();
     let mut csa_skipped: Vec<String> = Vec::new();
-    // Per-game outcomes in veridict's JSONL record shape, persisted alongside
+    // Per-game outcomes in the JSONL shape `gate` reads, persisted alongside
     // --json so `gate` can be re-run against the raw trials (statistically
     // rigorous CI-based verdict) without replaying any games. Engine1 is
     // conventionally the candidate, engine2 the baseline (matches
     // scripts/strength_regression.sh's --engine1 <new> --engine2 <base>).
-    let mut veridict_records = String::new();
+    let mut game_records = String::new();
     let mut transcript = Transcript::open(args.transcript_file.as_ref());
 
     // Build the game list: cover-all mode or random-sample mode
@@ -2401,12 +2301,12 @@ fn main() {
             }
         };
 
-        let veridict_result = match outcome {
+        let record_result = match outcome {
             Outcome::E1Win => "candidate_win",
             Outcome::E2Win => "baseline_win",
             Outcome::Draw => "draw",
         };
-        let veridict_id = match args.games_per_position {
+        let record_id = match args.games_per_position {
             Some(gpp) => pair_id(game_num, gpp),
             None => format!("game{game_num:04}"),
         };
@@ -2414,8 +2314,8 @@ fn main() {
         // observation. Keep it in invalid_games but out of the WDL stream.
         if reason != EndReason::InvalidDeclaration {
             let _ = writeln!(
-                veridict_records,
-                r#"{{"id":"{veridict_id}","result":"{veridict_result}"}}"#
+                game_records,
+                r#"{{"id":"{record_id}","result":"{record_result}"}}"#
             );
         }
 
@@ -2485,7 +2385,7 @@ fn main() {
         if let Some(json_path) = &args.json_file
             && let Err(error) = persist_result_snapshot(
                 json_path,
-                &veridict_records,
+                &game_records,
                 &args,
                 &e1_label,
                 &e2_label,
@@ -2621,7 +2521,7 @@ fn main() {
     if let Some(json_path) = &args.json_file {
         match persist_result_snapshot(
             json_path,
-            &veridict_records,
+            &game_records,
             &args,
             &e1_label,
             &e2_label,
@@ -3141,18 +3041,11 @@ done"#
         assert_eq!(csa_piece_name(PieceKind::Ryu), "RY");
     }
 
-    fn rec(id: &str, result: &str) -> (usize, veridict::input::Record) {
-        (
-            0,
-            veridict::input::Record {
-                id: Some(id.to_string()),
-                baseline: None,
-                candidate: None,
-                result: Some(result.to_string()),
-                baseline_status: None,
-                candidate_status: None,
-            },
-        )
+    fn rec(id: &str, result: &str) -> Game {
+        let line = format!(r#"{{"id":"{id}","result":"{result}"}}"#);
+        let mut game = parse_games(&line).unwrap().remove(0);
+        game.line = 0;
+        game
     }
 
     #[test]
@@ -3328,7 +3221,7 @@ done"#
     #[test]
     fn low_diversity_message_fires_below_threshold() {
         // A PASS-looking Elo must never matter here -- this check runs
-        // before veridict is even consulted, so it only ever sees the ratio.
+        // before the statistics are even consulted, so it only ever sees the ratio.
         assert!(low_diversity_message(Some(0.1), 0.3).is_some());
     }
 
@@ -3448,14 +3341,23 @@ done"#
         assert!(gate_record_counts_message(&missing, &records).is_some());
     }
 
+    fn hypotheses(elo0: f64, elo1: f64, alpha: f64, beta: f64) -> Sprt {
+        Sprt {
+            elo0,
+            elo1,
+            alpha,
+            beta,
+        }
+    }
+
     #[test]
     fn passes_when_ci_lower_bound_clears_pass_elo() {
         let mut records: Vec<_> = (0..46)
             .map(|i| rec(&format!("c{i}"), "candidate_win"))
             .collect();
         records.extend((0..14).map(|i| rec(&format!("b{i}"), "baseline_win")));
-        let report = veridict_decide(&records, 20.0, -10.0).unwrap();
-        assert_eq!(report.verdict, veridict::Verdict::Pass);
+        let report = elo_gate(&records, 20.0, -10.0).unwrap();
+        assert_eq!(report.verdict, Verdict::Pass);
         assert!(report.effect > 0.0);
     }
 
@@ -3466,8 +3368,8 @@ done"#
             rec("b", "baseline_win"),
             rec("c", "draw"),
         ];
-        let report = veridict_decide(&records, 20.0, -10.0).unwrap();
-        assert_eq!(report.verdict, veridict::Verdict::Inconclusive);
+        let report = elo_gate(&records, 20.0, -10.0).unwrap();
+        assert_eq!(report.verdict, Verdict::Inconclusive);
     }
 
     #[test]
@@ -3475,15 +3377,15 @@ done"#
         let records: Vec<_> = (0..20)
             .map(|i| rec(&format!("b{i}"), "baseline_win"))
             .collect();
-        let report = veridict_decide(&records, 20.0, -10.0).unwrap();
-        assert_eq!(report.verdict, veridict::Verdict::Fail);
+        let report = elo_gate(&records, 20.0, -10.0).unwrap();
+        assert_eq!(report.verdict, Verdict::Fail);
     }
 
     #[test]
     fn zero_decisive_games_is_inconclusive_not_error() {
         let records = vec![rec("a", "draw"), rec("b", "draw")];
-        let report = veridict_decide(&records, 20.0, -10.0).unwrap();
-        assert_eq!(report.verdict, veridict::Verdict::Inconclusive);
+        let report = elo_gate(&records, 20.0, -10.0).unwrap();
+        assert_eq!(report.verdict, Verdict::Inconclusive);
     }
 
     #[test]
@@ -3527,7 +3429,7 @@ done"#
     }
 
     #[test]
-    fn sprt_decide_passes_on_strong_candidate_run() {
+    fn sprt_passes_on_strong_candidate_run() {
         // elo0=0/elo1=20 is a narrow gap (p0=0.5 vs p1≈0.529), so a pure
         // winning streak needs ~53 games to cross the upper LLR bound at
         // alpha=beta=0.05 (verified by hand against stats::sprt's formula);
@@ -3535,89 +3437,74 @@ done"#
         let records: Vec<_> = (0..60)
             .map(|i| rec(&format!("c{i}"), "candidate_win"))
             .collect();
-        let report = sprt_decide(
+        let report = sprt_gate(
             &records,
-            0.0,
-            20.0,
-            0.05,
-            0.05,
-            veridict::sprt::SprtVariant::Wald,
+            &hypotheses(0.0, 20.0, 0.05, 0.05),
+            Model::Wald,
             false,
         )
         .unwrap();
-        assert_eq!(report.verdict, veridict::Verdict::Pass);
+        assert_eq!(report.verdict, Verdict::Pass);
     }
 
     #[test]
-    fn sprt_decide_retains_first_boundary_crossing_after_reversion() {
+    fn sprt_retains_first_boundary_crossing_after_reversion() {
         let mut records: Vec<_> = (0..60)
             .map(|i| rec(&format!("candidate-{i}"), "candidate_win"))
             .collect();
         records.extend((0..60).map(|i| rec(&format!("baseline-{i}"), "baseline_win")));
 
-        let report = sprt_decide(
+        let report = sprt_gate(
             &records,
-            0.0,
-            20.0,
-            0.05,
-            0.05,
-            veridict::sprt::SprtVariant::Wald,
+            &hypotheses(0.0, 20.0, 0.05, 0.05),
+            Model::Wald,
             false,
         )
         .unwrap();
 
-        assert_eq!(report.verdict, veridict::Verdict::Pass);
-        assert!(report.decision_llr >= report.upper_bound);
-        assert!(report.llr < report.upper_bound);
-        assert!(report.analyzed_observation_count < report.available_observation_count);
+        assert_eq!(report.verdict, Verdict::Pass);
+        assert!(report.decision_llr >= report.upper);
+        assert!(report.llr < report.upper);
+        assert!(report.analyzed < report.available);
     }
 
     #[test]
-    fn sprt_decide_fails_on_strong_baseline_run() {
+    fn sprt_fails_on_strong_baseline_run() {
         let records: Vec<_> = (0..60)
             .map(|i| rec(&format!("b{i}"), "baseline_win"))
             .collect();
-        let report = sprt_decide(
+        let report = sprt_gate(
             &records,
-            0.0,
-            20.0,
-            0.05,
-            0.05,
-            veridict::sprt::SprtVariant::Wald,
+            &hypotheses(0.0, 20.0, 0.05, 0.05),
+            Model::Wald,
             false,
         )
         .unwrap();
-        assert_eq!(report.verdict, veridict::Verdict::Fail);
+        assert_eq!(report.verdict, Verdict::Fail);
     }
 
     #[test]
-    fn sprt_decide_inconclusive_on_small_mixed_sample() {
+    fn sprt_inconclusive_on_small_mixed_sample() {
         let records = vec![rec("a", "candidate_win"), rec("b", "baseline_win")];
-        let report = sprt_decide(
+        let report = sprt_gate(
             &records,
-            0.0,
-            20.0,
-            0.05,
-            0.05,
-            veridict::sprt::SprtVariant::Wald,
+            &hypotheses(0.0, 20.0, 0.05, 0.05),
+            Model::Wald,
             false,
         )
         .unwrap();
-        assert_eq!(report.verdict, veridict::Verdict::Inconclusive);
+        assert_eq!(report.verdict, Verdict::Inconclusive);
     }
 
     #[test]
-    fn sprt_decide_rejects_invalid_hypothesis_bounds() {
+    fn sprt_rejects_invalid_hypothesis_bounds() {
         let records = vec![rec("a", "candidate_win")];
         // elo0 >= elo1 is nonsensical (H0 must be strictly below H1).
         assert!(
-            sprt_decide(
+            sprt_gate(
                 &records,
-                20.0,
-                0.0,
-                0.05,
-                0.05,
-                veridict::sprt::SprtVariant::Wald,
+                &hypotheses(20.0, 0.0, 0.05, 0.05),
+                Model::Wald,
                 false
             )
             .is_err()
@@ -3625,16 +3512,13 @@ done"#
     }
 
     #[test]
-    fn sprt_decide_rejects_error_rates_with_collapsed_bounds() {
+    fn sprt_rejects_error_rates_with_collapsed_bounds() {
         let records = vec![rec("a", "candidate_win")];
         assert!(
-            sprt_decide(
+            sprt_gate(
                 &records,
-                0.0,
-                20.0,
-                0.5,
-                0.5,
-                veridict::sprt::SprtVariant::Wald,
+                &hypotheses(0.0, 20.0, 0.5, 0.5),
+                Model::Wald,
                 false
             )
             .is_err()
@@ -3662,25 +3546,26 @@ done"#
     }
 
     #[test]
-    fn sprt_decide_trinomial_paired_absorbs_a_split_pair_as_a_draw() {
+    fn sprt_trinomial_paired_absorbs_a_split_pair_as_a_draw() {
         // Same position, opposite colors, 1-1 split: paired mode nets this to a single
         // Draw observation instead of counting it as a decisive win and a decisive loss.
         let records = vec![
             rec("pos0_pair0", "candidate_win"),
             rec("pos0_pair0", "baseline_win"),
         ];
-        let report = sprt_decide(
+        let report = sprt_gate(
             &records,
-            0.0,
-            20.0,
-            0.05,
-            0.05,
-            veridict::sprt::SprtVariant::Trinomial,
+            &hypotheses(0.0, 20.0, 0.05, 0.05),
+            Model::Trinomial,
             true,
         )
         .unwrap();
         assert_eq!(
-            (report.candidate_wins, report.draws, report.baseline_wins),
+            (
+                report.counts.wins,
+                report.counts.draws,
+                report.counts.losses
+            ),
             (0, 1, 0)
         );
     }

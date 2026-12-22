@@ -7,6 +7,7 @@
 
 pub mod cli;
 pub mod elo;
+pub mod gate;
 pub mod records;
 pub mod sprt;
 pub mod verify;

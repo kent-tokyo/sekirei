@@ -1897,8 +1897,8 @@ function smoothPath(points) {
   return d.join(" ");
 }
 
-// Mirrors veridict's CI-decision logic (crates/sekirei-match-runner/src/main.rs
-// veridict_decide / the upstream verdict.rs::decide): pass only if the CI's
+// Mirrors the CI-decision logic of `sekirei-match gate`
+// (crates/sekirei-stats/src/gate.rs, elo_gate): pass only if the CI's
 // pessimistic bound already clears the threshold, fail only if the optimistic
 // bound doesn't reach it. Used client-side to preview "what if the threshold
 // were different" while dragging -- not a re-run of the real gate.
