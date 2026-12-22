@@ -5,7 +5,7 @@ set -euo pipefail
 # USI runtime. Benchmark/diagnostic binaries and orchestration-heavy CLI entry
 # points are still exercised by normal CI, but are not allowed to dilute or
 # inflate this engine/library coverage contract.
-readonly COVERAGE_IGNORE_REGEX='(^|/)(target|crates/sekirei-bench|crates/sekirei-core/src/bin|crates/sekirei-csa/src/bin|crates/sekirei-train/src/bin)(/|$)|crates/((sekirei-csa|sekirei-match-runner|sekirei-train)/src/main\.rs|sekirei-match-runner/src/cli/.*)$'
+readonly COVERAGE_IGNORE_REGEX='(^|/)(target|crates/sekirei-bench|crates/sekirei-core/src/bin|crates/sekirei-csa/src/bin|crates/sekirei-train/src/bin)(/|$)|crates/((sekirei-csa|sekirei-match-runner|sekirei-train)/src/main\.rs|(sekirei-match-runner|sekirei-train)/src/cli/.*)$'
 readonly COVERAGE_MIN_LINES="${COVERAGE_MIN_LINES:-98}"
 readonly COVERAGE_DIR="${COVERAGE_DIR:-target/coverage}"
 
