@@ -5,6 +5,9 @@ its data recipe and its parent. Every new network or teacher dataset must add
 an entry here before it is used in a tournament or published. Raw data and
 weights stay outside Git; this page records identities and sources.
 
+`gensfen` and `halfkp_pack` were `sekirei-core` examples when the networks below
+were made. They now live in the `sekirei-selfplay` crate with identical output.
+
 ## Summary
 
 Every Sekirei HalfKP network descends from self-play that started with the

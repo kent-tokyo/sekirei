@@ -701,6 +701,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sekirei-selfplay"
+version = "0.5.6"
+dependencies = [
+ "sekirei-core",
+]
+
+[[package]]
 name = "sekirei-stats"
 version = "0.5.6"
 dependencies = [

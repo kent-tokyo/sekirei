@@ -79,8 +79,12 @@ fn features(board: &Board, perspective: Color) -> (u8, [u16; SLOTS]) {
     (king_index, out)
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+/// Runs the `pack` or `check` command in `args`.
+///
+/// # Panics
+///
+/// Panics on a bad command or when a file cannot be read or written.
+pub fn run(args: &[String]) {
     match args.first().map(String::as_str) {
         Some("pack") => pack(&args[1], &args[2..]),
         Some("check") => check(&args[1], args[2].parse().unwrap(), &args[3], args.get(4)),

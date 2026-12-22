@@ -22,6 +22,9 @@ preserves older per-change notes.
 - `sekirei-mcp`, a stdio Model Context Protocol server. It drives the
   `sekirei` USI engine and offers `analyze_position` (MultiPV), `solve_mate`,
   `legal_moves` and `engine_info` to MCP clients. See `docs/mcp.md`.
+- `sekirei-selfplay`: `gensfen` and `halfkp_pack` moved here from
+  `sekirei-core` examples (`cargo run --release -p sekirei-selfplay --bin
+  gensfen`). Their output is unchanged.
 - `sekirei-book`, the opening book builder and reader that replaces
   `lineprior`, which is no longer a dependency. Books written by `lineprior`
   still load. The gate observation export for `lineprior`

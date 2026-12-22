@@ -68,7 +68,7 @@ struct Args {
     stop_file: Option<String>,
 }
 
-fn parse_args() -> Args {
+fn parse_args(argv: &[String]) -> Args {
     let mut a = Args {
         out: String::new(),
         games: 1,
@@ -82,7 +82,6 @@ fn parse_args() -> Args {
         hash_mb: 16,
         stop_file: None,
     };
-    let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < argv.len() {
         let v = argv.get(i + 1).cloned().unwrap_or_default();
@@ -169,8 +168,13 @@ fn play_game(args: &Args, rng: &mut Rng, lines: &mut Vec<(String, i32, bool, u32
     }
 }
 
-fn main() {
-    let args = parse_args();
+/// Plays the games described by `argv` (the options above).
+///
+/// # Panics
+///
+/// Panics on a bad option or when a file cannot be read or written.
+pub fn run(argv: &[String]) {
+    let args = parse_args(argv);
     if let Some(path) = &args.eval {
         sekirei_core::halfkp::set_fv_scale(args.fv_scale).expect("fv scale");
         let format =
