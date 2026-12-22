@@ -548,31 +548,31 @@ search_params! {
     /// SEARCH_V2 move-count pruning base.
     V2_LMP_BASE = 4, 0, 12;
     /// SEARCH_V2 reverse-futility margin per depth.
-    V2_RFP_MULT = 98, 30, 200;
+    V2_RFP_MULT = 93, 30, 200;
     /// SEARCH_V2 null-move eval divisor.
-    V2_NMP_DIV = 217, 50, 600;
+    V2_NMP_DIV = 209, 50, 600;
     /// SEARCH_V2 exchange pruning of tactical moves per depth.
-    V2_SEE_T = 285, 40, 800;
+    V2_SEE_T = 276, 40, 800;
     /// SEARCH_V2 exchange pruning of quiet moves per squared depth.
-    V2_SEE_Q = 56, 5, 300;
+    V2_SEE_Q = 58, 5, 300;
     /// SEARCH_V2 continuation-history pruning per depth.
-    V2_HIST_PRUNE = 2118, 500, 8000;
+    V2_HIST_PRUNE = 2057, 500, 8000;
     /// SEARCH_V2 history divisor of the reduced depth.
-    V2_HIST_DIV = 3394, 500, 8000;
+    V2_HIST_DIV = 4301, 500, 8000;
     /// SEARCH_V2 quiet futility base.
-    V2_FUT_BASE = 53, 0, 200;
+    V2_FUT_BASE = 62, 0, 200;
     /// SEARCH_V2 quiet futility extra without a good move.
     V2_FUT_NOBEST = 81, 0, 300;
     /// SEARCH_V2 quiet futility per depth.
-    V2_FUT_PER = 106, 40, 300;
+    V2_FUT_PER = 93, 40, 300;
     /// SEARCH_V2 singular margin per 60 depth.
-    V2_SE_MARGIN = 56, 10, 200;
+    V2_SE_MARGIN = 51, 10, 200;
     /// SEARCH_V2 reduction relief on PV-like nodes (1/1024 ply).
     V2_TTPV_R = 2819, 0, 5000;
     /// SEARCH_V2 extra reduction at cut nodes (1/1024 ply).
     V2_CUT_R = 3028, 0, 5000;
     /// SEARCH_V2 history weight of reductions (per 8192).
-    V2_STAT_R = 1251, 200, 3000;
+    V2_STAT_R = 1151, 200, 3000;
     /// Skip the pre-move history score when this move cannot consume it in LMR.
     /// CPU experiment only; the native feature fixes this ON without tuning.
     V2_LMR_STAT_LAZY = 0, 0, 1;
@@ -656,20 +656,20 @@ search_params! {
     /// exchange pruning (1).
     V2_PVQ = 0, 0, 1;
     /// SEARCH_V2 reduction scale: `scale ln(depth) ln(move number)`.
-    V2_RED_SCALE = 470, 200, 900;
+    V2_RED_SCALE = 438, 200, 900;
     /// SEARCH_V2 reduction offset (1/1024 ply).
-    V2_RED_BASE = 1090, 0, 3000;
+    V2_RED_BASE = 1057, 0, 3000;
     /// SEARCH_V2 extra reduction at non-improving nodes (scale / 512).
     V2_RED_NONIMP = 216, 0, 600;
     /// SEARCH_V2 razoring margin: constant part.
-    V2_RAZOR_BASE = 450, 100, 1500;
+    V2_RAZOR_BASE = 429, 100, 1500;
     /// SEARCH_V2 razoring margin per squared depth.
     V2_RAZOR_QUAD = 280, 50, 800;
     /// SEARCH_V2 null move needs the static evaluation at least beta minus
     /// this per depth plus V2_NMP_EV_BASE.
     V2_NMP_EV_PER = 20, 0, 60;
     /// SEARCH_V2 null move static-evaluation condition: constant part.
-    V2_NMP_EV_BASE = 380, 0, 1000;
+    V2_NMP_EV_BASE = 320, 0, 1000;
     /// Skip ProbCut exact SEE only for a capture-up proof and a non-positive
     /// comparison threshold. Default off; the comparison result is unchanged.
     V2_PC_SEE_BOUND = 0, 0, 1;
