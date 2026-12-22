@@ -44,6 +44,8 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 | `sekirei-csa` | CSA/Floodgateクライアント |
 | `sekirei-match` | USIエンジン同士のローカル対局 |
 | `sekirei-train`パッケージ | NNUE学習。`cargo run --release -p sekirei-train -- --help`で引数を確認 |
+| `sekirei-selfplay` | 自己対局の教師データ。`gensfen`が局面を生成し、`halfkp_pack`がHalfKPレコードへ変換する |
+| `sekirei-stats` | paired SPRTとEloの計算。対局記録から判定を照合する |
 | [sekirei-mcp](docs/mcp.md) | MCPサーバー。AIアシスタントからUSIエンジン経由で局面解析・詰み探索・合法手の列挙を行う |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN、合法手、上限付き1ワーカー解析、MultiPV、詰み解析 |
 
@@ -71,7 +73,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 目標は電竜戦での上位入賞です。安く回せる標準の棋力テスト（並列のpaired SPRTと固定YaneuraOuゲージ）は
 整い、それを使った最初の自己対局ネット`nn_r7`をv0.5.6で公開しました。現在（2026-12）は
-r7の自己対局で次のネットを学習し、大会運用を準備しています（[WCSC参加準備](docs/wcsc_readiness.md)）。
+r6での探索パラメータ調整、共通機能のクレート化、大会運用の準備を進めています（[WCSC参加準備](docs/wcsc_readiness.md)）。
 棋力に影響しうる変更は
 [標準の棋力テスト](docs/strength_testing.md)で採否を決めます。作業ルールは[AGENTS.md](AGENTS.md)、
 それ以前の計画の到達点は[計画の棚卸し](docs/plans/README.md)にあります。
