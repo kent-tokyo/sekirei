@@ -1587,7 +1587,7 @@ const TRANSLATIONS = {
     },
     // pipeline page
     pipelineTitle: "学習パイプライン",
-    pipelineHelp: "scripts/train_with_loss_mining.sh / train_with_shogiesa_quietset.sh が実際に実行する4段階(局面抽出→ラベリング/フィルタ→学習→強さ検証)の進行状況。強さ検証はこのパイプラインの一部として自動実行されないため、学習完了後に別途 sprint_gate.sh 等を実行してください。",
+    pipelineHelp: "削除済みの旧学習パイプラインが残した実行ディレクトリの4段階(局面抽出→ラベリング/フィルタ→学習→強さ検証)の進行状況。強さ検証はこのパイプラインの一部として自動実行されないため、学習完了後に別途 sprint_gate.sh 等を実行してください。",
     pipelineNoRuns: "data/runs/ にパイプライン実行がまだありません。",
     pipelineSelectLabel: "実行を選択",
     stageExtract: "1. 局面抽出", stageLabel: "2. ラベリング/フィルタ", stageScore: "3. 安定性スコアリング", stageTrain: "4. 学習",
@@ -1760,7 +1760,7 @@ const TRANSLATIONS = {
     },
     // pipeline page
     pipelineTitle: "Training pipeline",
-    pipelineHelp: "Progress of the 4 stages scripts/train_with_loss_mining.sh / train_with_shogiesa_quietset.sh actually run (extract -> label/filter -> train -> validate). Validation isn't run automatically as part of this pipeline -- run sprint_gate.sh or similar separately once training finishes.",
+    pipelineHelp: "Progress of the 4 stages (extract -> label/filter -> train -> validate) in run directories left by the removed legacy pipelines. Validation isn't run automatically as part of this pipeline -- run sprint_gate.sh or similar separately once training finishes.",
     pipelineNoRuns: "No pipeline runs found under data/runs/ yet.",
     pipelineSelectLabel: "Select run",
     stageExtract: "1. Extract/Mine", stageLabel: "2. Label/Filter", stageScore: "3. Stability scoring", stageTrain: "4. Train",

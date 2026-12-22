@@ -82,3 +82,11 @@ packed, before candidate C is used for anything beyond the SPRT.
   ([#284](https://github.com/kent-tokyo/sekirei/issues/284)). The "no external
   teacher" statement rests on the owner records above, not on a re-check of raw
   data.
+
+## Removed pipeline scripts
+
+The `shogiesa`-based training scripts (`train_with_shogiesa_quietset.sh`,
+`train_with_loss_mining.sh`, `redo_quietset_bc.sh` and their helpers) were
+removed on 2026-12-22. The gen0 to r7 chain above does not depend on them. Their
+last version is in Git at
+[`fc59448`](https://github.com/kent-tokyo/sekirei/tree/fc59448/scripts).
