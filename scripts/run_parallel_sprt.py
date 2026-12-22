@@ -28,13 +28,23 @@ concurrency is the number of performance cores minus one (macOS
 Outputs in ``--out-dir``: ``pairs.jsonl`` (one line per finished pair, in
 completion order), ``summary.json`` (rewritten after every pair), and each
 pair's runner JSON and kifu under ``pairs/<index>/``.
+
+``--resume`` continues a run that was cut off (for example by a machine
+restart) from ``summary.json`` and ``pairs.jsonl`` in ``--out-dir``. It is
+refused unless the binaries, match runner, positions, option values (files
+named by an option are compared by SHA-256), time control, SPRT settings,
+pair limit, move limit, concurrency and host CPU are all unchanged, and the
+run has no verdict yet. Finished and failed pairs are kept and not replayed;
+pairs that were in flight are played again from the start.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import platform
 import signal
 import subprocess
 import sys
@@ -52,6 +62,7 @@ from sekirei_tools.artifacts import atomic_write_json, file_sha256  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = "sekirei.parallel-sprt.v1"
 DEFAULT_OPTIONS = ("Threads=1", "Hash=64")
+RESUMABLE_VERDICTS = ("running", "interrupted")
 
 
 def performance_cores() -> int | None:
@@ -86,6 +97,48 @@ def merge_options(specific: list[str], both: list[str]) -> list[str]:
         # YaneuraOu-style engines name the option USI_Hash and reject Hash.
         merged.pop("Hash", None)
     return [f"{name}={value}" for name, value in merged.items()]
+
+
+def cpu_model() -> str:
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+        out = subprocess.run(
+            ["sysctl", "-n", "machdep.cpu.brand_string"],
+            capture_output=True, text=True, timeout=5, check=True,
+        )
+        return out.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return platform.processor()
+
+
+def host_identity() -> dict:
+    return {"system": platform.system(), "machine": platform.machine(),
+            "cpu": cpu_model(), "logical_cpus": os.cpu_count()}
+
+
+def option_identity(option: str) -> str:
+    """``Name=Value``, with a value naming a file or directory replaced by its hash."""
+    name, _, value = option.partition("=")
+    path = Path(value)
+    if value and path.is_file():
+        return f"{name}=sha256:{file_sha256(path)}"
+    if value and path.is_dir():
+        digest = hashlib.sha256()
+        for item in sorted(p for p in path.rglob("*") if p.is_file()):
+            digest.update(f"{item.relative_to(path)}\0{file_sha256(item)}\n".encode())
+        return f"{name}=tree-sha256:{digest.hexdigest()}"
+    return option
+
+
+def load_records(path: Path) -> list[dict]:
+    """Records from ``pairs.jsonl``; a line cut off by a crash is dropped."""
+    if not path.is_file():
+        return []
+    lines = path.read_text(encoding="utf-8").split("\n")
+    complete = lines[:-1]  # text after the last newline was never finished
+    return [json.loads(line) for line in complete if line.strip()]
 
 
 def load_positions(path: Path) -> list[str]:
@@ -138,6 +191,57 @@ class Match:
         self.lower, self.upper = (
             sprt_bounds(args.alpha, args.beta) if args.sprt else (None, None)
         )
+        self.conditions = self.run_conditions()
+        self.done: set[int] = set()
+        self.resumed_at: list[str] = []
+        if args.resume:
+            self.restore()
+
+    def run_conditions(self) -> dict:
+        """Everything that must be unchanged for a resumed run."""
+        args = self.args
+        return {
+            "engine1_sha256": self.identities["engine1"],
+            "engine2_sha256": self.identities["engine2"],
+            "match_binary_sha256": self.identities["match_binary"],
+            "positions_sha256": self.identities["positions"],
+            "options1": [option_identity(o) for o in self.options1],
+            "options2": [option_identity(o) for o in self.options2],
+            "byoyomi": None if args.time is not None else args.byoyomi,
+            "time": args.time,
+            "inc": None if args.time is None else args.inc,
+            "sprt": list(args.sprt) if args.sprt else None,
+            "alpha": args.alpha,
+            "beta": args.beta,
+            "pairs_limit": args.pairs,
+            "max_moves": args.max_moves,
+            "max_errors": args.max_errors,
+            "concurrency": args.concurrency,
+            "host": host_identity(),
+        }
+
+    def restore(self) -> None:
+        saved = json.loads((self.out_dir / "summary.json").read_text(encoding="utf-8"))
+        before = saved.get("conditions")
+        if before is None:
+            raise ValueError("this run predates --resume; start a fresh run")
+        changed = sorted(k for k in self.conditions if before.get(k) != self.conditions[k])
+        if changed:
+            raise ValueError(f"cannot resume, changed: {', '.join(changed)}")
+        if saved["verdict"] not in RESUMABLE_VERDICTS:
+            raise ValueError(f"cannot resume a finished run: {saved['verdict']}")
+        records = load_records(self.out_dir / "pairs.jsonl")
+        kept = [r for r in records if not r.get("error", "").startswith("cancelled")]
+        for record in kept:
+            if record["pair"] in self.done:
+                raise ValueError(f"pair {record['pair']} recorded twice")
+            self.done.add(record["pair"])
+            self.tally(record)
+        # Rewrite without the cancelled or cut-off lines, which are replayed.
+        (self.out_dir / "pairs.jsonl").write_text(
+            "".join(json.dumps(r, sort_keys=True) + "\n" for r in kept), encoding="utf-8")
+        self.started = saved["started_at"]
+        self.resumed_at = [*saved.get("resumed_at", []), datetime.now(timezone.utc).isoformat()]
 
     def command(self, index: int, pair_dir: Path, positions_file: Path) -> list[str]:
         cmd = [
@@ -164,6 +268,7 @@ class Match:
         position = self.positions[index % len(self.positions)]
         pair_dir = self.out_dir / "pairs" / f"{index:06d}"
         pair_dir.mkdir(parents=True, exist_ok=True)
+        (pair_dir / "result.json").unlink(missing_ok=True)
         positions_file = pair_dir / "position.sfen"
         positions_file.write_text(position + "\n", encoding="utf-8")
         record: dict = {"pair": index, "position_index": index % len(self.positions)}
@@ -208,6 +313,9 @@ class Match:
     def record(self, record: dict) -> None:
         with (self.out_dir / "pairs.jsonl").open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, sort_keys=True) + "\n")
+        self.tally(record)
+
+    def tally(self, record: dict) -> None:
         if "error" in record:
             if not record["error"].startswith("cancelled"):
                 self.errors.append(record)
@@ -231,6 +339,8 @@ class Match:
         return {
             "schema": SCHEMA,
             "started_at": self.started,
+            "resumed_at": self.resumed_at,
+            "conditions": self.conditions,
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "verdict": self.verdict,
             "engine1": {"path": str(self.args.engine1), "sha256": self.identities["engine1"],
@@ -292,15 +402,20 @@ class Match:
     def run(self) -> str:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         atomic_write_json(self.out_dir / "summary.json", self.summary())
-        next_index = 0
+        pending = (i for i in range(self.args.pairs) if i not in self.done)
+        decision = self.decide() if self.done else None
+        if decision:
+            self.verdict = decision
+            self.stop.set()
         running: dict[Future, int] = {}
         with ThreadPoolExecutor(max_workers=self.args.concurrency) as pool:
             try:
                 while True:
-                    while (not self.stop.is_set() and next_index < self.args.pairs
-                           and len(running) < self.args.concurrency):
-                        running[pool.submit(self.play_pair, next_index)] = next_index
-                        next_index += 1
+                    while not self.stop.is_set() and len(running) < self.args.concurrency:
+                        index = next(pending, None)
+                        if index is None:
+                            break
+                        running[pool.submit(self.play_pair, index)] = index
                     if not running:
                         break
                     done, _ = wait(running, return_when=FIRST_COMPLETED)
@@ -372,7 +487,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-errors", type=int, default=3,
                         help="abort after more than this many failed pairs (default 3)")
     parser.add_argument("--match-binary", type=Path, default=ROOT / "target/release/sekirei-match")
-    parser.add_argument("--out-dir", type=Path, required=True, help="new or empty output directory")
+    parser.add_argument("--out-dir", type=Path, required=True,
+                        help="new or empty output directory (the old one with --resume)")
+    parser.add_argument("--resume", action="store_true",
+                        help="continue a cut-off run; refused if any condition changed")
     args = parser.parse_args(argv)
     if args.concurrency is None:
         args.concurrency = default_concurrency()
@@ -385,7 +503,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         merge_options(args.option2, args.option_both)
     except ValueError as error:
         parser.error(str(error))
-    if args.out_dir.exists() and any(args.out_dir.iterdir()):
+    if args.resume:
+        if not (args.out_dir / "summary.json").is_file():
+            parser.error(f"--resume: no summary.json in {args.out_dir}")
+    elif args.out_dir.exists() and any(args.out_dir.iterdir()):
         parser.error(f"--out-dir is not empty: {args.out_dir}")
     for name in ("engine1", "engine2", "match_binary", "positions"):
         if not getattr(args, name).is_file():
@@ -396,7 +517,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     positions = load_positions(args.positions)
-    verdict = Match(args, positions).run()
+    try:
+        match = Match(args, positions)
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    verdict = match.run()
     return 1 if verdict in ("aborted_errors", "interrupted") else 0
 
 

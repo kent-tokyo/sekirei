@@ -111,7 +111,7 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 | Paired local A/B or SPRT ([standard test](../docs/strength_testing.md)) | `run_ab_match.py` |
 | Parallel colour-reversed pairs, SPRT or fixed-count Elo | `run_parallel_sprt.py` |
 | Offline self-play and replay audit | `run_local_selfplay.py`, `build_selfplay_ledger.py`, `profile_nnue_transcript.py` |
-| Search-parameter tuning (SPSA; material-only for now, r6 support not yet added) | `spsa.py` |
+| Search-parameter tuning (SPSA; `--baseline nnue --eval-file <r6>`, resumable through `--state`) | `spsa.py` |
 | One-shot process observation | `run_observed_process.py` |
 | Host/capacity admission | `nnue_gate_host.py`, `gate_resource_preflight.py`, `guard_halfkp_capacity.py` |
 | Bounded Floodgate operation | `launch_floodgate_once.py`, `floodgate_supervisor.py` |

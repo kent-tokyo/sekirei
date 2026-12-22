@@ -3,10 +3,12 @@
 
 usage:
   spsa.py --engine target/release/sekirei --match target/release/sekirei-match \
-          --baseline material --params spsa_params.txt --openings openings.sfen \
-          --games 30000 --workers 4 --byoyomi 100 --state spsa_state.json
+          --baseline nnue --eval-file /abs/sekirei-halfkp-r6-v0.5.0.bin \
+          --params spsa_params.txt --openings openings.sfen \
+          --games 30000 --workers 3 --byoyomi 100 --state spsa_state.json
 
-The engine must be a build with the `tune` feature: it exposes each tunable
+The engine must be a build with the `tune` and `opening-book` features
+(``--features tune,opening-book``; the latter for ``UseBook=false``): it exposes each tunable
 constant as a USI spin option `T_<NAME>` with its range. The params file
 lists what to tune, one per line (`#` starts a comment):
 
@@ -28,10 +30,11 @@ The state file is rewritten after every pair, so a stopped run resumes
 where it left off. Stop with Ctrl-C or by creating the file named by
 --stop-file (default res/STOP).
 
-This tool intentionally supports only Sekirei's built-in material evaluator.
-Both arms start the engine without positional arguments and never send
-EvalFile, NnueOutput, or FV_SCALE. ``--baseline material`` is mandatory so a
-tuning run cannot silently inherit an external evaluator from an old default.
+``--baseline`` is mandatory so a tuning run cannot silently inherit an
+evaluator from an old default. ``nnue`` sends the same ``--eval-file`` and
+``--fv-scale`` to both arms (the project rule is to tune with r6);
+``material`` sends neither. The state file records the evaluator, including
+the weight's SHA-256, and refuses to resume under a different one.
 """
 import argparse
 import json
@@ -44,9 +47,30 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from sekirei_tools.artifacts import file_sha256  # noqa: E402
 
 GAMMA, ALPHA = 0.101, 0.602
 FIXED_OPTIONS = ("Threads=1", "SpecTopN=0", "UseBook=false", "Hash=64")
+
+
+def evaluator_contract(args):
+    """What decides the meaning of a game result, stored with the state."""
+    contract = {"evaluator": args.baseline, "fixed_options": list(FIXED_OPTIONS)}
+    if args.baseline == "nnue":
+        contract["eval_sha256"] = file_sha256(Path(args.eval_file))
+        contract["fv_scale"] = args.fv_scale
+    return contract
+
+
+def base_options(args):
+    options = list(FIXED_OPTIONS)
+    if args.baseline == "nnue":
+        options += [f"EvalFile={args.eval_file}", f"FV_SCALE={args.fv_scale}"]
+    return options
 
 
 def engine_ranges(engine):
@@ -82,7 +106,7 @@ class Spsa:
         self.n_iter = args.games // 2
         self.big_a = 0.1 * self.n_iter
         self.lock = threading.Lock()
-        contract = {"evaluator": args.baseline, "fixed_options": list(FIXED_OPTIONS)}
+        contract = evaluator_contract(args)
         self.state = {"iter": 0, "done": 0, "theta": {p["name"]: p["start"] for p in params},
                       "wins": 0, "losses": 0, "draws": 0, "history": [],
                       "contract": contract}
@@ -133,7 +157,7 @@ class Spsa:
 
     def play(self, job):
         a = self.args
-        base = list(FIXED_OPTIONS)
+        base = base_options(a)
         cmd = [a.match, "--engine1", a.engine, "--engine2", a.engine,
                "--games-per-position", "2", "--byoyomi", str(a.byoyomi)]
         for side, values in ((1, job["plus"]), (2, job["minus"])):
@@ -201,14 +225,26 @@ def parse_args(argv=None):
     ap.add_argument(
         "--baseline",
         required=True,
-        choices=("material",),
-        help="explicit evaluator contract; only Sekirei built-in material is allowed",
+        choices=("material", "nnue"),
+        help="explicit evaluator for both arms",
     )
+    ap.add_argument("--eval-file", help="NNUE weight for --baseline nnue")
+    ap.add_argument("--fv-scale", type=int, help="FV_SCALE for --baseline nnue (default 24)")
     ap.add_argument("--match", default="target/release/sekirei-match")
     ap.add_argument("--state", default="spsa_state.json")
     ap.add_argument("--stop-file", default="res/STOP")
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args(argv)
+    if args.baseline == "nnue":
+        if not args.eval_file:
+            ap.error("--baseline nnue needs --eval-file")
+        if not os.path.isfile(args.eval_file):
+            ap.error(f"--eval-file not found: {args.eval_file}")
+        args.eval_file = os.path.abspath(args.eval_file)
+        if args.fv_scale is None:
+            args.fv_scale = 24
+    elif args.eval_file or args.fv_scale is not None:
+        ap.error("--eval-file and --fv-scale only apply to --baseline nnue")
     if args.games <= 0 or args.games % 2:
         ap.error("--games must be a positive even number (one color-swapped pair per iteration)")
     if args.workers <= 0:

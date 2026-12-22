@@ -72,8 +72,10 @@ are history. Do not resume a "next step" from them unless the user asks.
   check that no other match or training is running and that disk space is enough.
 - Matches use 1 search thread per engine and at most (physical cores − 1)
   concurrent games.
-- If a run dies or the machine was overloaded, fix the cause and start a fresh
-  run. Keep the partial output; do not merge it into the new run.
+- If a run is cut off, continue it with `run_parallel_sprt.py --resume`, which
+  refuses unless binaries, weights, settings and host are unchanged. If the
+  machine was overloaded or a resume is refused, fix the cause and start a fresh
+  run; keep the partial output and do not merge it into the new run.
 
 ## Data, weights and Git
 
