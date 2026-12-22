@@ -85,8 +85,10 @@ are history. Do not resume a "next step" from them unless the user asks.
   `/Volumes/ESD-EPA/Projects/sekirei_data`, with hashes checked before deleting
   local copies.
 - Publishing a weight or a release needs the user's explicit approval each time.
-- Prefer features already in `lineprior`, `shogiesa-core` or `veridict` over
-  writing duplicates.
+- Phase out `lineprior`, `shogiesa` (including `shogiesa-core`) and `veridict`.
+  Avoid new dependencies on them. Move needed features into Sekirei crates
+  incrementally, checking compatibility at each step. The end state is zero
+  direct, transitive, optional, test or CLI dependencies on all three.
 - Do not edit past experiment records to fit new rules. Add new records instead.
 - Keep this file short. When a rule changes, update it here and note the change
   in [docs/agent-instructions/README.md](docs/agent-instructions/README.md).
