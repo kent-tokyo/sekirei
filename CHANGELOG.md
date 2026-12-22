@@ -22,6 +22,12 @@ preserves older per-change notes.
 - `sekirei-mcp`, a stdio Model Context Protocol server. It drives the
   `sekirei` USI engine and offers `analyze_position` (MultiPV), `solve_mate`,
   `legal_moves` and `engine_info` to MCP clients. See `docs/mcp.md`.
+- `sekirei-data`, the position record JSONL reader `sekirei-train` now uses in
+  place of `shogiesa-core`, which is no longer a dependency.
+- Removed the unused `shogiesa`-based training pipeline:
+  `train_with_shogiesa_quietset.sh`, `train_with_loss_mining.sh`,
+  `redo_quietset_bc.sh`, their helpers and `verify-shogiesa-label-run`.
+  `train --positions` still reads existing datasets.
 - `sekirei-match gate` and `summarize` now use `sekirei-stats` instead of
   `veridict`, which is no longer a dependency. Verdicts, reasons, stop positions
   and intervals match `veridict` 0.19.7; output lines start with `stats:`

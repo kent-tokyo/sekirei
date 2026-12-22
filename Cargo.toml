@@ -9,6 +9,7 @@ members = [
     "crates/sekirei-wasm",
     "crates/sekirei-mcp",
     "crates/sekirei-stats",
+    "crates/sekirei-data",
 ]
 resolver = "2"
 
