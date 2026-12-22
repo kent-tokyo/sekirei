@@ -102,7 +102,7 @@ POSITION_PRESETS = {
 }
 DEFAULT_POSITIONS_PRESET = "quick"
 DEFAULT_GAMES_PER_POSITION = 4
-# Mirrors --min-diversity-ratio's default in crates/sekirei-match-runner/src/main.rs
+# Mirrors --min-diversity-ratio's default in crates/sekirei-match-runner/src/cli/
 # (also mirrored client-side as MIN_DIVERSITY_RATIO in SHELL_HTML).
 MIN_DIVERSITY_RATIO = 0.3
 
@@ -1021,7 +1021,7 @@ def get_todo_items():
 
 def get_history_data():
     files = sorted(
-        # *.verdict.json sidecars (crates/sekirei-match-runner/src/main.rs's
+        # *.verdict.json sidecars (crates/sekirei-match-runner/src/cli/'s
         # write_verdict_sidecar) live right next to their result file and
         # match this same glob -- exclude them here, read per-result below.
         (p for p in glob.glob(os.path.join(RESULTS_DIR, "*.json")) if not p.endswith(".verdict.json")),
@@ -1078,7 +1078,7 @@ def get_history_data():
                 "engine2_wins": r.get("engine2_wins"),
                 "compared": compared_label(r),
                 # .get() tolerates result files predating diversity metrics
-                # (see crates/sekirei-match-runner/src/main.rs) -- None, not 0.
+                # (see crates/sekirei-match-runner/src/cli/) -- None, not 0.
                 "diversity_ratio": r.get("diversity_ratio"),
                 "unique_prefix10": r.get("unique_prefix10"),
                 "unique_prefix20": r.get("unique_prefix20"),
@@ -1853,7 +1853,7 @@ const VERDICT_COLOR = {
   IMPROVING: "success", MIXED: "warning", FLAT: "default", REGRESSING: "error", INSUFFICIENT_EVIDENCE: "default",
 };
 const VERDICT_TIP_KEY = { PASS: "tipPass", FAIL: "tipFail", INCONCLUSIVE: "tipInconclusive" };
-// Mirrors --min-diversity-ratio's default in crates/sekirei-match-runner/src/main.rs.
+// Mirrors --min-diversity-ratio's default in crates/sekirei-match-runner/src/cli/.
 const MIN_DIVERSITY_RATIO = 0.3;
 
 function DiversityValue({ ratio, t }) {
@@ -4283,7 +4283,7 @@ function applyShogiMove(board, hands, mv, color) {
 
 // A saved kifu can never actually contain an illegal shogi move -- real
 // play validates every move against sekirei-core's generate_legal_moves
-// before it's recorded (see crates/sekirei-match-runner/src/main.rs's
+// before it's recorded (see crates/sekirei-match-runner/src/cli/'s
 // run_game). This is deliberately NOT that: no movement-pattern, promotion,
 // nifu, uchifuzume, or check-evasion rules -- just "does this move make
 // sense given the board state", to catch a *viewer-side* desync (wrong

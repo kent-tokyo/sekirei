@@ -1,0 +1,13 @@
+//! Command-line pieces of the binary, split out of `main.rs`.
+
+mod args;
+mod gate;
+mod play;
+mod records;
+mod summary;
+
+pub(crate) use args::*;
+pub(crate) use gate::*;
+pub(crate) use play::*;
+pub(crate) use records::*;
+pub(crate) use summary::*;
