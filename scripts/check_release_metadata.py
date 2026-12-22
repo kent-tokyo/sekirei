@@ -22,10 +22,12 @@ PUBLISHED_MANIFESTS = {
 }
 WASM_MANIFEST = ROOT / "crates/sekirei-wasm/Cargo.toml"
 MCP_MANIFEST = ROOT / "crates/sekirei-mcp/Cargo.toml"
+STATS_MANIFEST = ROOT / "crates/sekirei-stats/Cargo.toml"
 WORKSPACE_MANIFESTS = {
     **PUBLISHED_MANIFESTS,
     "sekirei-wasm": WASM_MANIFEST,
     "sekirei-mcp": MCP_MANIFEST,
+    "sekirei-stats": STATS_MANIFEST,
 }
 
 

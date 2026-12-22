@@ -919,6 +919,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sekirei-stats"
+version = "0.5.6"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "sekirei-train"
 version = "0.5.6"
 dependencies = [
