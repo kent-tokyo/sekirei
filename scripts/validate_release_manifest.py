@@ -20,7 +20,9 @@ def validate(doc, *, allow_planned_publish=False):
     if not HEX40.fullmatch(doc.get("commit", "")): errors.append("commit")
     packages = doc.get("packages")
     if not isinstance(packages, dict) or set(packages) != PACKAGES or any(v != version for v in packages.values()): errors.append("packages")
-    if not isinstance(doc.get("dependencies"), dict) or not re.fullmatch(r"\d+\.\d+\.\d+", doc["dependencies"].get("lineprior", "")): errors.append("dependencies")
+    dependencies = doc.get("dependencies")
+    # Manifests up to v0.5.6 pin lineprior; later releases no longer use it.
+    if not isinstance(dependencies, dict) or not all(re.fullmatch(r"\d+\.\d+\.\d+", str(version)) for version in dependencies.values()): errors.append("dependencies")
     binary = doc.get("binary", {})
     if not isinstance(binary.get("path"), str) or not HEX64.fullmatch(binary.get("sha256", "")): errors.append("binary")
     publish = doc.get("publish", {})

@@ -87,7 +87,7 @@ Lower validation loss alone does not qualify a weight.
 | Training and bounded pilot | `train_halfkp.py`, `run_halfkp_pilot.py` |
 | Checkpoint lineage | `record_resume_run.py`, `attach_resume_manifest.py` |
 | Integer parameters and reference scores | `compare_halfkp_parameters.py`, `check_halfkp_oracle.py` |
-| Raw gate evidence | `export_nnue_gate_evidence.py`, `export_gate_observations.py` |
+| Raw gate evidence | `export_nnue_gate_evidence.py` |
 | Completed paired-match analysis | `analyze_paired_openings.py` |
 
 For JSONL ingestion without training:

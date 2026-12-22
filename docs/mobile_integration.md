@@ -22,7 +22,7 @@ does not bundle a weight or expose the native engine's multi-threaded search.
 ## Dependencies
 
 The native engine depends on `sekirei-core` and `rayon`; core also uses
-`web-time`. The optional `opening-book` feature adds `lineprior`, `serde`,
+`web-time`. The optional `opening-book` feature adds `sekirei-book`, `serde`,
 `serde_json`, and `sha2`. Inspect the resolved Cargo graph for the target app;
 this list is not a transitive-license audit.
 
