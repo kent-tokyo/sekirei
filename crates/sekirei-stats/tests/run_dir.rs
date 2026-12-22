@@ -144,6 +144,19 @@ fn commands() {
 }
 
 #[test]
+fn mismatches_are_printed() {
+    let dir = std::env::temp_dir().join(format!("sekirei-stats-cli-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("pairs.jsonl"), read("pairs.jsonl")).unwrap();
+    let summary = read("summary.json").replace("H0_accepted", "H1_accepted");
+    std::fs::write(dir.join("summary.json"), summary).unwrap();
+    let (result, out) = cli(&["verify", dir.to_str().unwrap()]);
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(result, Ok(false));
+    assert!(out.contains("MISMATCH"), "{out}");
+}
+
+#[test]
 fn binary_exit_codes() {
     let exe = env!("CARGO_BIN_EXE_sekirei-stats");
     let status = |args: &[&str]| {

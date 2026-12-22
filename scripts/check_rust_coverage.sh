@@ -609,7 +609,6 @@ cargo llvm-cov run -p sekirei-train \
 cargo llvm-cov report \
   --lcov \
   --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
-  --fail-under-lines "${COVERAGE_MIN_LINES}" \
   --output-path "${COVERAGE_DIR}/lcov.info"
 
 cargo llvm-cov report \
@@ -618,9 +617,8 @@ cargo llvm-cov report \
   --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
   --output-path "${COVERAGE_DIR}/summary.json"
 
-# cargo-llvm-cov compares an integer-rounded percentage for
-# --fail-under-lines. Enforce the published contract against the exact JSON
-# percentage as well, so 97.99% cannot pass a 98% gate.
+# Enforce the threshold on the exact JSON percentage and say what it was.
+# (cargo-llvm-cov's --fail-under-lines rounds, and fails without a message.)
 if ! jq --argjson minimum "${COVERAGE_MIN_LINES}" -e \
   '.data[0].totals.lines.percent >= $minimum' \
   "${COVERAGE_DIR}/summary.json" >/dev/null; then
