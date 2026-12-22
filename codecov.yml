@@ -32,6 +32,7 @@ ignore:
   - "crates/sekirei-train/src/bin/"
   - "crates/sekirei-csa/src/main.rs"
   - "crates/sekirei-match-runner/src/main.rs"
+  - "crates/sekirei-match-runner/src/cli/"
   - "crates/sekirei-train/src/main.rs"
 
 comment: false
