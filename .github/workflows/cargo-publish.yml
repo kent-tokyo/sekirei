@@ -10,10 +10,10 @@ on:
       crates:
         description: >-
           Comma-separated crate names to publish. Allowed: sekirei-core,
-          sekirei-bench, sekirei-csa, sekirei-match-runner, sekirei-train,
-          sekirei. Publish order (core first) is enforced regardless of
-          input order. All six workspace crates are publishable from the
-          registry after the dependency order is respected.
+          sekirei-stats, sekirei-bench, sekirei-csa, sekirei-match-runner,
+          sekirei-train, sekirei. Publish order (dependencies first) is
+          enforced regardless of input order. sekirei-match-runner needs
+          sekirei-core and sekirei-stats on the registry.
         required: true
         default: sekirei-core
       dry_run:
@@ -66,7 +66,7 @@ jobs:
           import os, sys
 
           allowed = {
-              "sekirei-core", "sekirei-bench", "sekirei-csa",
+              "sekirei-core", "sekirei-stats", "sekirei-bench", "sekirei-csa",
               "sekirei-match-runner", "sekirei-train", "sekirei",
           }
           raw = os.environ["CRATES_INPUT"]
@@ -119,6 +119,7 @@ jobs:
 
           manifest_for = {
               "sekirei-core": "crates/sekirei-core/Cargo.toml",
+              "sekirei-stats": "crates/sekirei-stats/Cargo.toml",
               "sekirei-bench": "crates/sekirei-bench/Cargo.toml",
               "sekirei-csa": "crates/sekirei-csa/Cargo.toml",
               "sekirei-match-runner": "crates/sekirei-match-runner/Cargo.toml",
@@ -180,7 +181,7 @@ jobs:
           echo "Dry run: $DRY_RUN"
 
       # sekirei-core must publish (or already be published at this version)
-      # before any of the other 5, which depend on it via a path+version dep.
+      # before the crates which depend on it via a path+version dep.
       - name: Dry-run publish sekirei-core
         if: ${{ contains(format(',{0},', inputs.crates), ',sekirei-core,') && inputs.dry_run }}
         run: cargo publish -p sekirei-core --dry-run
@@ -206,6 +207,34 @@ jobs:
             sleep 10
           done
           echo "::error::timed out after 3m waiting for sekirei-core $expected_version to appear in the crates.io sparse index -- refusing to publish dependent crates"
+          exit 1
+
+      # sekirei-match-runner depends on sekirei-stats.
+      - name: Dry-run publish sekirei-stats
+        if: ${{ contains(format(',{0},', inputs.crates), ',sekirei-stats,') && inputs.dry_run }}
+        run: cargo publish -p sekirei-stats --dry-run
+
+      - name: Publish sekirei-stats
+        if: ${{ contains(format(',{0},', inputs.crates), ',sekirei-stats,') && !inputs.dry_run }}
+        run: cargo publish -p sekirei-stats
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+      - name: Wait for sekirei-stats to index on crates.io
+        if: ${{ contains(format(',{0},', inputs.crates), ',sekirei-stats,') && !inputs.dry_run }}
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          expected_version="${RELEASE_TAG#v}"
+          echo "Polling sparse index for sekirei-stats $expected_version (every 10s, max 3m)..."
+          for _ in $(seq 1 18); do
+            if curl -fsS "https://index.crates.io/se/ki/sekirei-stats" 2>/dev/null | grep -q "\"vers\":\"$expected_version\""; then
+              echo "sekirei-stats $expected_version is indexed."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::timed out after 3m waiting for sekirei-stats $expected_version to appear in the crates.io sparse index -- refusing to publish dependent crates"
           exit 1
 
       - name: Dry-run publish sekirei-bench

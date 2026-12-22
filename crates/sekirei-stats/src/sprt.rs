@@ -58,20 +58,32 @@ pub struct SprtResult {
 }
 
 impl Sprt {
-    /// Judges aggregate pair counts. The order of the pairs is not used, so
-    /// this is the judgement of the whole sample, as in the runner's summary.
-    pub fn judge(&self, counts: Wdl) -> Result<SprtResult, Error> {
-        let rate = |p: f64| p > 0.0 && p < 1.0;
-        if !(self.elo0.is_finite() && self.elo1.is_finite() && self.elo0 < self.elo1) {
+    /// The lower and upper LLR bounds, after checking the parameters.
+    pub fn bounds(&self) -> Result<(f64, f64), Error> {
+        let inside = |p: f64| p > 0.0 && p < 1.0;
+        let score = |elo: f64| 1.0 / (1.0 + 10f64.powf(-elo / 400.0));
+        if !(self.elo0 < self.elo1 && inside(score(self.elo0)) && inside(score(self.elo1))) {
             return Err(Error::new("SPRT needs finite elo0 < elo1"));
         }
-        if !(rate(self.alpha) && rate(self.beta) && self.alpha + self.beta < 1.0) {
+        if !(inside(self.alpha) && inside(self.beta) && self.alpha + self.beta < 1.0) {
             return Err(Error::new(
                 "SPRT needs alpha, beta > 0 with alpha + beta < 1",
             ));
         }
         let lower = (self.beta / (1.0 - self.alpha)).ln();
         let upper = ((1.0 - self.beta) / self.alpha).ln();
+        if !(lower.is_finite() && upper.is_finite()) {
+            return Err(Error::new(
+                "SPRT bounds are not finite for this alpha and beta",
+            ));
+        }
+        Ok((lower, upper))
+    }
+
+    /// Judges aggregate pair counts. The order of the pairs is not used, so
+    /// this is the judgement of the whole sample, as in the runner's summary.
+    pub fn judge(&self, counts: Wdl) -> Result<SprtResult, Error> {
+        let (lower, upper) = self.bounds()?;
         let llr = log_likelihood_ratio(counts, self.elo0, self.elo1);
         let verdict = if llr >= upper {
             Verdict::AcceptH1
@@ -89,7 +101,7 @@ impl Sprt {
     }
 }
 
-fn log_likelihood_ratio(counts: Wdl, elo0: f64, elo1: f64) -> f64 {
+pub(crate) fn log_likelihood_ratio(counts: Wdl, elo0: f64, elo1: f64) -> f64 {
     let games = counts.total();
     if games == 0 {
         return 0.0;

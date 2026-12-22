@@ -14,6 +14,7 @@ from validate_release_manifest import validate as validate_release_manifest
 ROOT = Path(__file__).resolve().parent.parent
 PUBLISHED_MANIFESTS = {
     "sekirei-core": ROOT / "crates/sekirei-core/Cargo.toml",
+    "sekirei-stats": ROOT / "crates/sekirei-stats/Cargo.toml",
     "sekirei-bench": ROOT / "crates/sekirei-bench/Cargo.toml",
     "sekirei-csa": ROOT / "crates/sekirei-csa/Cargo.toml",
     "sekirei-match-runner": ROOT / "crates/sekirei-match-runner/Cargo.toml",
@@ -22,12 +23,10 @@ PUBLISHED_MANIFESTS = {
 }
 WASM_MANIFEST = ROOT / "crates/sekirei-wasm/Cargo.toml"
 MCP_MANIFEST = ROOT / "crates/sekirei-mcp/Cargo.toml"
-STATS_MANIFEST = ROOT / "crates/sekirei-stats/Cargo.toml"
 WORKSPACE_MANIFESTS = {
     **PUBLISHED_MANIFESTS,
     "sekirei-wasm": WASM_MANIFEST,
     "sekirei-mcp": MCP_MANIFEST,
-    "sekirei-stats": STATS_MANIFEST,
 }
 
 

@@ -92,7 +92,7 @@ fn summarize_and_gate_use_the_persisted_game_records() {
         String::from_utf8_lossy(&sprt_gate.stdout),
         String::from_utf8_lossy(&sprt_gate.stderr)
     );
-    assert!(String::from_utf8_lossy(&sprt_gate.stdout).contains("veridict: sprt"));
+    assert!(String::from_utf8_lossy(&sprt_gate.stdout).contains("stats: sprt"));
     let verdict: serde_json::Value = serde_json::from_slice(&fs::read(&sidecar).unwrap()).unwrap();
     assert_eq!(verdict["method"], "sprt");
     assert_eq!(verdict["available_observations"], 60);
