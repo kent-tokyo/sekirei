@@ -39,6 +39,17 @@ bash scripts/check_rust_coverage.sh
 CIでは`sekirei-core`の公開APIをv0.3.73と比較します。
 WASM固有の検証は[WASM README](../crates/sekirei-wasm/README.md)を参照してください。
 
+## 対局結果を照合する
+
+`sekirei-stats`は、`run_parallel_sprt.py`の出力ディレクトリを読み直して、
+組数・Elo・LLR・判定が`pairs.jsonl`と一致するかを確認します（不一致は終了コード1）。
+`positions`は成績の悪い開始局面を並べます。対局の停止判定は引き続きPythonが行います。
+
+```bash
+cargo run --release -p sekirei-stats -- verify target/sprt/<変更名>
+cargo run --release -p sekirei-stats -- positions target/sprt/<変更名> 20
+```
+
 ## 実験・公開の記録
 
 速度・指し手品質・棋力の確認は[ベンチマーク](benchmarks.md)で区別します。

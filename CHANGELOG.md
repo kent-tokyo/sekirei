@@ -22,6 +22,8 @@ preserves older per-change notes.
 - `sekirei-mcp`, a stdio Model Context Protocol server. It drives the
   `sekirei` USI engine and offers `analyze_position` (MultiPV), `solve_mate`,
   `legal_moves` and `engine_info` to MCP clients. See `docs/mcp.md`.
+- `sekirei-stats`, the first step in replacing `veridict`: a Pure Rust paired
+  SPRT and Elo, and a command that re-judges a match run from its pair records.
 - `scripts/install_default_weights.sh` downloads r7, checks both SHA-256
   values and installs it where the engine finds it.
 
