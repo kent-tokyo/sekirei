@@ -22,6 +22,10 @@ preserves older per-change notes.
 - `sekirei-mcp`, a stdio Model Context Protocol server. It drives the
   `sekirei` USI engine and offers `analyze_position` (MultiPV), `solve_mate`,
   `legal_moves` and `engine_info` to MCP clients. See `docs/mcp.md`.
+- `sekirei-book`, the opening book builder and reader that replaces
+  `lineprior`, which is no longer a dependency. Books written by `lineprior`
+  still load. The gate observation export for `lineprior`
+  (`export_gate_observations.py`, `validate_gate_observations`) was removed.
 - `sekirei-data`, the position record JSONL reader `sekirei-train` now uses in
   place of `shogiesa-core`, which is no longer a dependency.
 - Removed the unused `shogiesa`-based training pipeline:

@@ -1,9 +1,6 @@
-//! Statistical opening book built from real game records, via `lineprior`
-//! (<https://github.com/kent-tokyo/lineprior>) -- a domain-agnostic action-prior
-//! library. `lineprior` never sees a shogi concept: this module's only job
-//! is walking CSA games into `lineprior::Observation`s (state = SFEN, action
-//! = USI move) and handing them to `lineprior::build_prior_book`, which
-//! does the actual smoothing/confidence-scoring/ranking.
+//! Statistical opening book built from real game records, via `sekirei-book`.
+//! This module walks CSA games into one record per ply (position = SFEN, move
+//! = USI) and lets `sekirei-book` smooth and rank them.
 //!
 //! Unlike the NNUE eval (which never saw an opening-phase position until
 //! this session's fix — see the ply<20 gap documented in the training
@@ -16,17 +13,13 @@
 
 use std::io::{self, Write};
 
-use lineprior::{BuildConfig, Observation, Outcome};
+use sekirei_book::{BuildConfig, Outcome, Record};
 use sekirei_core::color::Color;
 use sekirei_core::sfen::{board_to_sfen, move_to_usi};
 
 use crate::csa::{CsaGame, GameResult};
 
-/// Replays every game up to `max_ply`, emitting one `Observation` per ply,
-/// then hands the whole set to `lineprior::build_prior_book` for smoothing/
-/// ranking. Games are assumed already rating-filtered by the caller (reuses
-/// `--min-rate`, same as `--export` mode, rather than adding a separate
-/// book-specific flag).
+/// What went into a generated book.
 #[derive(Debug, Clone)]
 pub struct BookBuildReport {
     pub observation_count: usize,
@@ -35,23 +28,19 @@ pub struct BookBuildReport {
     pub config_fingerprint: u64,
 }
 
+/// Replays every game up to `max_ply`, one record per ply. Games are assumed
+/// already rating-filtered by the caller (`--min-rate`).
 pub fn build_book(
     games: &[CsaGame],
     max_ply: usize,
     min_count: u64,
     out: &mut impl Write,
 ) -> io::Result<BookBuildReport> {
-    let mut observations = Vec::new();
+    let mut records = Vec::new();
 
-    for (game_idx, game) in games.iter().enumerate() {
+    for game in games {
         let mut board = game.initial_board.clone();
-        for (ply, &mv) in game.moves.iter().enumerate() {
-            if ply >= max_ply {
-                break;
-            }
-            let Ok(step) = u32::try_from(ply) else {
-                break;
-            };
+        for (ply, &mv) in game.moves.iter().take(max_ply).enumerate() {
             let mover = if ply % 2 == 0 {
                 Color::Black
             } else {
@@ -68,50 +57,37 @@ pub fn build_book(
                 (_, GameResult::Unknown) => (Outcome::Unknown, None),
             };
 
-            observations.push(Observation {
-                sequence_id: format!("game{game_idx:06}"),
-                step,
+            records.push(Record {
                 state: board_to_sfen(&board),
                 action: move_to_usi(mv),
                 outcome,
                 score,
-                weight: 1.0,
-                tags: vec!["opening".to_string()],
-                observed_at_unix_seconds: None,
-                source: None,
             });
 
             board.do_move(mv);
         }
     }
 
-    let seen = observations.len();
+    let seen = records.len();
     let config = BuildConfig {
         min_count,
-        max_actions_per_state: Some(6),
+        max_actions_per_state: 6,
         smoothing_alpha: 5.0,
-        ..Default::default()
     };
-    let book = match lineprior::build_prior_book(&observations, &config) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("book: lineprior build failed: {e}");
-            return Err(io::Error::other(e.to_string()));
-        }
-    };
-
-    let kept = book.entries.len();
-    if let Err(e) = lineprior::save_prior_book_with_config(&book, &config, &mut *out) {
-        eprintln!("book: failed to write prior book: {e}");
-        return Err(io::Error::other(e.to_string()));
+    let book = sekirei_book::build(&records, &config);
+    if book.is_empty() {
+        return Err(io::Error::other("book: no positions to keep"));
     }
+
+    let kept = book.len();
+    let config_fingerprint = sekirei_book::save(&book, &config, out)?;
     eprintln!(
         "book: {kept} positions kept (of {seen} observations, min_count={min_count}, max_ply={max_ply})"
     );
     Ok(BookBuildReport {
         observation_count: seen,
         retained_state_count: kept,
-        config_fingerprint: lineprior::build_config_fingerprint(&config),
+        config_fingerprint,
         config,
     })
 }
@@ -134,7 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_book_records_lineprior_schema_and_build_config() {
+    fn generated_book_records_schema_and_build_config() {
         let game = parse_csa("V2.2\nPI\n+7776FU\n%TORYO\n").expect("valid CSA");
         let mut output = Vec::new();
         let report = build_book(&[game], 1, 1, &mut output).expect("build book");
@@ -144,17 +120,15 @@ mod tests {
             serde_json::from_str(text.lines().next().expect("metadata header"))
                 .expect("valid metadata JSON");
         assert_eq!(header["prior_book_schema_version"], 1);
-        assert_eq!(header["producer_version"], "0.12.6");
+        assert_eq!(header["producer_version"], sekirei_book::VERSION);
         assert_eq!(header["build_config"]["min_count"], 1);
 
-        let loaded = lineprior::load_prior_book(text.as_bytes()).expect("reload generated book");
-        assert_eq!(loaded.entries.len(), 1);
+        let loaded = sekirei_book::load(text.as_bytes()).expect("reload generated book");
+        assert_eq!(loaded.len(), 1);
         assert_eq!(report.observation_count, 1);
         assert_eq!(report.retained_state_count, 1);
-        assert_eq!(
-            report.config_fingerprint,
-            lineprior::build_config_fingerprint(&report.config)
-        );
+        assert!(report.config_fingerprint != 0);
+        assert!(build_book(&[], 1, 1, &mut Vec::new()).is_err());
     }
 
     #[test]

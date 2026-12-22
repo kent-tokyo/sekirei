@@ -16,6 +16,7 @@ PUBLISHED_MANIFESTS = {
     "sekirei-core": ROOT / "crates/sekirei-core/Cargo.toml",
     "sekirei-stats": ROOT / "crates/sekirei-stats/Cargo.toml",
     "sekirei-data": ROOT / "crates/sekirei-data/Cargo.toml",
+    "sekirei-book": ROOT / "crates/sekirei-book/Cargo.toml",
     "sekirei-bench": ROOT / "crates/sekirei-bench/Cargo.toml",
     "sekirei-csa": ROOT / "crates/sekirei-csa/Cargo.toml",
     "sekirei-match-runner": ROOT / "crates/sekirei-match-runner/Cargo.toml",
