@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from validate_release_manifest import PACKAGES, validate
+from validate_release_manifest import PACKAGES, PACKAGES_SINCE_0_5_7, validate
 from record_mcts_manifest import record
 from record_mcts_transcript import parse_transcript
 from verify_mcts_diagnostic import verify
@@ -65,6 +65,16 @@ class ReleaseManifestTests(unittest.TestCase):
         }
         self.assertIn("publish", validate(document))
         self.assertEqual(validate(document, allow_planned_publish=True), [])
+
+    def test_v057_requires_the_new_published_crates(self):
+        document = json.loads(FIXTURE.read_text())
+        document["release"] = "v0.5.7"
+        for names, accepted in ((PACKAGES_SINCE_0_5_7, True), (PACKAGES, False)):
+            document["packages"] = {name: "0.5.7" for name in names}
+            document["publish"]["crates"] = sorted(names)
+            errors = validate(document)
+            self.assertEqual("packages" not in errors, accepted)
+            self.assertEqual("publish" not in errors, accepted)
 
     def test_v040_requires_versioned_wasm_release_evidence(self):
         document = json.loads(FIXTURE.read_text())

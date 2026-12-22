@@ -42,6 +42,9 @@ preserves older per-change notes.
   `verify_pairing` example was removed.
 - `sekirei-stats`, the first step in replacing `veridict`: a Pure Rust paired
   SPRT and Elo, and a command that re-judges a match run from its pair records.
+- `run_parallel_sprt.py --resume` continues a cut-off SPRT when binaries,
+  weights, settings and host are unchanged, and `spsa.py --baseline nnue` tunes
+  search parameters with an NNUE weight.
 - `scripts/install_default_weights.sh` downloads r7, checks both SHA-256
   values and installs it where the engine finds it.
 

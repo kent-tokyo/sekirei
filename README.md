@@ -49,6 +49,7 @@ checksums, supported formats, and the scope of its qualification.
 | `sekirei-match` | Local matches between USI engines |
 | `sekirei-train` package | NNUE training; run with `cargo run --release -p sekirei-train -- --help` |
 | `sekirei-selfplay` | Self-play training data: `gensfen` generates positions, `halfkp_pack` turns them into HalfKP records |
+| `sekirei-stats` | Paired SPRT and Elo; re-checks a match run against its pair records |
 | [sekirei-mcp](docs/mcp.md) | MCP server: lets AI assistants analyze positions, solve mates and list legal moves through the USI engine |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN, legal moves, bounded single-worker analysis, MultiPV, mate analysis |
 
@@ -79,8 +80,8 @@ matches, training, and operational tools.
 Goal: a top finish in the Denryu-sen computer shogi tournament. The cheap
 standard strength test (parallel paired SPRT and a fixed YaneuraOu gauge) is in
 place, and the first self-play network from it, `nn_r7`, shipped in v0.5.6.
-Current work (2026-12) trains the next network on r7 self-play and prepares
-tournament operation ([WCSC readiness](docs/wcsc_readiness.md)).
+Current work (2026-12) tunes search parameters with r6, moves shared functions
+into Sekirei crates and prepares tournament operation ([WCSC readiness](docs/wcsc_readiness.md)).
 Every change that may affect strength is judged by the
 [standard strength test](docs/strength_testing.md). The working rules are in
 [AGENTS.md](AGENTS.md); earlier plans are summarized in the
