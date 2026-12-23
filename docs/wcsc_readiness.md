@@ -24,7 +24,7 @@ WCSC37の規定は2026-12-03時点で未公表なので、[第36回の参加者�
 |---|---|---|
 | 任意の局面・手番から開始 | 済 | CSA: サーバの`BEGIN Position`（P1〜P9・PI・駒打ち・手番・指し手列）を読む。USI: `position sfen ... moves ...` |
 | 残り時間を指定して再開 | 済 | CSA: `BEGIN Position`の各手の`,T<秒>`を両者の持ち時間から差し引く（[#307](https://github.com/kent-tokyo/sekirei/pull/307)）。USI: `go btime wtime binc winc` |
-| 対局の中断 | 済 | CSA: `%CHUDAN`・`#CHUDAN`を受けて終了し、`--loop`で再接続。サーバが`REJECT`の後に接続を切っても再接続して次の対局を待つ（Floodgateの挙動、[#324](https://github.com/kent-tokyo/sekirei/pull/324)、v0.5.6より後）。USI: `stop`、`gameover` |
+| 対局の中断 | 済 | CSA: `%CHUDAN`・`#CHUDAN`を受けて終了し、`--loop`で再接続。サーバが`REJECT`の後に接続を切っても再接続して次の対局を待つ（Floodgateの挙動、[#324](https://github.com/kent-tokyo/sekirei/pull/324)、v0.5.7から）。USI: `stop`、`gameover` |
 | 局面と残り時間の表示 | 済 | `sekirei-csa`が開始時と毎手、局面図（CSA形式）と先後の残り時間を標準エラーへ出す（#307）。手入力時はGUIが表示 |
 | 指し手と消費時間の記録 | 済 | `--record-dir`のCSA棋譜に`+7776FU,T3`の形で各手の消費時間を残す（#307） |
 | ログ・棋譜の書き込み失敗 | 済 | 標準エラーへの書き込み失敗（ディスク満杯など）では止まらず、失った行数を復旧後に1行で報告する。大会では`--record-failure continue`を付け、棋譜の書き込み失敗でも対局を続ける（失敗は1回だけ報告し、以降その局の棋譜は書かない）。既定の`abort`は学習データ収集用 |

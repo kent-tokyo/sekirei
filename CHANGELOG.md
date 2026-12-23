@@ -18,8 +18,18 @@ preserves older per-change notes.
 - The local gate dashboard refuses requests made by other web pages.
 - Workflows pin actions to commits and limit where publish tokens are visible.
 
+## [0.5.7] – 2026-12-23
+
+Version 0.5.7 retunes the search (+12.7±7.6 Elo in the standard SPRT), loads
+the recommended r7 weight without `EvalFile` once it is installed, and replaces
+the `lineprior`, `shogiesa-core` and `veridict` dependencies with Sekirei's own
+crates. `sekirei-stats`, `sekirei-data` and `sekirei-book` are published on
+crates.io for the first time. The recommended weight is still the v0.5.6 asset.
+
 ### Changed
 
+- Fourteen pruning and reduction parameters of the main search were retuned
+  with SPSA using r6. Standard SPRT: H1 after 4,025 pairs, +12.7±7.6 Elo (#333).
 - Without `EvalFile`, the USI engine loads the recommended
   `sekirei-halfkp-r7-v0.5.6.bin` from `SEKIREI_EVAL_FILE`, the executable's
   directory or `~/.local/share/sekirei/` at the first `isready`, and reports
@@ -28,6 +38,18 @@ preserves older per-change notes.
   latter for the engines it starts.
 - `FV_SCALE` defaults to 24 (USI and `sekirei-csa`), the scale of every
   HalfKP weight Sekirei distributes. Networks trained for 16 must set it.
+- `sekirei-match gate` and `summarize` now use `sekirei-stats` instead of
+  `veridict`, which is no longer a dependency. Verdicts, reasons, stop positions
+  and intervals match `veridict` 0.19.7; output lines start with `stats:`
+  instead of `veridict:`. `sekirei-stats` is now a published crate, and the
+  `verify_pairing` example was removed.
+
+### Removed
+
+- The unused `shogiesa`-based training pipeline:
+  `train_with_shogiesa_quietset.sh`, `train_with_loss_mining.sh`,
+  `redo_quietset_bc.sh`, their helpers and `verify-shogiesa-label-run`.
+  `train --positions` still reads existing datasets.
 
 ### Added
 
@@ -43,15 +65,6 @@ preserves older per-change notes.
   (`export_gate_observations.py`, `validate_gate_observations`) was removed.
 - `sekirei-data`, the position record JSONL reader `sekirei-train` now uses in
   place of `shogiesa-core`, which is no longer a dependency.
-- Removed the unused `shogiesa`-based training pipeline:
-  `train_with_shogiesa_quietset.sh`, `train_with_loss_mining.sh`,
-  `redo_quietset_bc.sh`, their helpers and `verify-shogiesa-label-run`.
-  `train --positions` still reads existing datasets.
-- `sekirei-match gate` and `summarize` now use `sekirei-stats` instead of
-  `veridict`, which is no longer a dependency. Verdicts, reasons, stop positions
-  and intervals match `veridict` 0.19.7; output lines start with `stats:`
-  instead of `veridict:`. `sekirei-stats` is now a published crate, and the
-  `verify_pairing` example was removed.
 - `sekirei-stats`, the first step in replacing `veridict`: a Pure Rust paired
   SPRT and Elo, and a command that re-judges a match run from its pair records.
 - `run_parallel_sprt.py --resume` continues a cut-off SPRT when binaries,

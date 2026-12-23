@@ -46,7 +46,7 @@ Mac (2026-12-08..12-11): r7 self-play, 60.3M positions -> candidate C (256x2, lo
 | Candidate A = `nn_r7` | HalfKP 256x2-32-32, SHA-256 `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f`, final validation loss 0.010275 (epoch 4); standard SPRT vs r6 H1 on 2026-12-01 (1,315 pairs, 1439-19-1172, +35.4±13.3 Elo); YaneuraOu gauge +200.2±56.9 on 2026-12-06. Published as `sekirei-halfkp-r7-v0.5.6.bin` in v0.5.6 ([card](../weights/sekirei-halfkp-r7-v0.5.6.json)) |
 | Candidate B | HalfKP 512x2-32-32 (`--half 512`, engine feature `halfkp_l1_512`); SPRT vs candidate A reached the 5,000-pair cap on 2026-12-03 (LLR +2.42, +8.6±6.8 Elo), so it was rejected. Not published |
 
-From the change after v0.5.6, the USI engine loads `nn_r7` by default when the
+From v0.5.7, the USI engine loads `nn_r7` by default when the
 file is installed in one of its search paths ([weights/README.md](../weights/README.md)).
 That changes only how the file is found; its identity is still checked by the
 SHA-256 values above (`scripts/install_default_weights.sh` verifies both).
@@ -57,7 +57,11 @@ whole `~/sekirei_data` directory was found missing, cause unknown, with no
 backup. What remains is the published `nn_r7` file and the packed training bins
 with the candidate B files, moved earlier to the external SSD
 (`/Volumes/ESD-EPA/Projects/sekirei_data/selfplay-r6-d8-20261128/train-bins-candB.tar.zst`)
-after their hashes were checked. The bins are what a tournament archive of r7
+after their hashes were checked. On 2026-12-23 all 1,771 files in that archive
+matched their recorded hashes, and a second copy was uploaded to the private
+repository `kent-tokyo/sekirei-data-archive` (release `selfplay-r6-d8-20261128`)
+and verified by downloading it again. Archive SHA-256:
+`e16ff209eae57580f8470886e547edbddafc70b0627c8f75d3146147d61462db`. The bins are what a tournament archive of r7
 can retain ([WCSC readiness](wcsc_readiness.md)).
 
 ## Self-play data with r7 as teacher (lost)
