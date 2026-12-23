@@ -3912,6 +3912,96 @@ mod tests {
     }
 
     #[test]
+    fn legacy_time_policy_uses_the_fischer_bank_reserve_budget() {
+        use super::{FischerTimePolicy, TimePolicy};
+
+        assert_eq!(TimePolicy::Legacy.as_str(), "legacy");
+        let (hard, soft) = csa_search_limits(
+            TimePolicy::Legacy,
+            FischerTimePolicy::BankReserve,
+            0,
+            600_000,
+            10_000,
+            true,
+            None,
+        );
+        let budget_ms = csa_fischer_bank_reserve_budget_ms(600_000, 10_000);
+        assert_eq!(hard, std::time::Duration::from_millis(budget_ms));
+        assert_eq!(soft, None);
+        assert_eq!(FischerTimePolicy::BankReserve.as_str(), "bank-reserve");
+    }
+
+    #[test]
+    fn unusable_game_summaries_abort_the_game() {
+        use sekirei_core::search::Searcher;
+        use sekirei_core::tt::Tt;
+
+        for (body, expected) in [
+            // An unterminated Time section, for each side.
+            ("BEGIN Time+\nEND Game_Summary\n", "invalid_game_summary"),
+            ("BEGIN Time-\nEND Game_Summary\n", "invalid_game_summary"),
+            // A consumed time that is not a number.
+            (
+                "END Game_Summary\nBEGIN Position\nPI\n+\n+7776FU,Tx\nEND Position\nSTART:a\n",
+                "invalid_initial_position",
+            ),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            write!(server, "Game_ID:a\nYour_Turn:+\n{body}").unwrap();
+            let mut client = CsaClient {
+                reader: CsaLineReader::new(stream.try_clone().unwrap()),
+                writer: stream,
+                searcher: Searcher::new(Tt::new(1)),
+                lazy: None,
+                config: Config::default(),
+                status_state: "connected",
+                status_event: None,
+                status_details: RuntimeStatusDetails::default(),
+                awaiting_aborted_game_result: false,
+                saw_game_reject: false,
+            };
+            assert_eq!(client.play_game().unwrap(), GameResult::Aborted, "{body}");
+            let reason = client
+                .status_details
+                .terminal_stop_reason
+                .clone()
+                .or(client.status_event.clone());
+            assert_eq!(reason.as_deref(), Some(expected), "{body}");
+        }
+    }
+
+    #[test]
+    fn oversized_position_block_aborts_the_game() {
+        use sekirei_core::search::Searcher;
+        use sekirei_core::tt::Tt;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let lines = "'\n".repeat(super::MAX_POSITION_LINES + 1);
+        write!(server, "Game_ID:a\nYour_Turn:+\nBEGIN Position\n{lines}").unwrap();
+        let mut client = CsaClient {
+            reader: CsaLineReader::new(stream.try_clone().unwrap()),
+            writer: stream,
+            searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
+            config: Config::default(),
+            status_state: "connected",
+            status_event: None,
+            status_details: RuntimeStatusDetails::default(),
+            awaiting_aborted_game_result: false,
+            saw_game_reject: false,
+        };
+        assert_eq!(client.play_game().unwrap(), GameResult::Aborted);
+        assert_eq!(
+            client.status_details.terminal_stop_reason.as_deref(),
+            Some("invalid_game_summary")
+        );
+    }
+
+    #[test]
     fn accepted_summary_rejects_invalid_position_and_manifest_destination() {
         use sekirei_core::search::Searcher;
         use sekirei_core::tt::Tt;
