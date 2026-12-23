@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Action, rank};
+use crate::{Action, position_key, rank};
 
 /// Weighted count at which the confidence reaches one half.
 const CONFIDENCE_K: f64 = 20.0;
@@ -54,9 +54,9 @@ struct Totals {
 }
 
 impl Totals {
-    fn add(&mut self, record: &Record) {
+    fn add(&mut self, outcome: Outcome, score: Option<f64>) {
         self.count += 1;
-        let credit = match record.outcome {
+        let credit = match outcome {
             Outcome::Success => Some(1.0),
             Outcome::Draw => Some(0.5),
             Outcome::Failure => Some(0.0),
@@ -66,7 +66,7 @@ impl Totals {
             self.successes += credit;
             self.trials += 1.0;
         }
-        if let Some(score) = record.score {
+        if let Some(score) = score {
             self.score_sum += score;
             self.scores += 1.0;
         }
@@ -77,63 +77,100 @@ fn ratio(numerator: f64, denominator: f64) -> Option<f64> {
     (denominator > 0.0).then(|| numerator / denominator)
 }
 
-/// Aggregate records into positions and their ranked candidate moves.
-/// Positions with no move played often enough are left out.
-pub fn build(records: &[Record], config: &BuildConfig) -> BTreeMap<String, Vec<Action>> {
-    let mut states: BTreeMap<&str, BTreeMap<&str, Totals>> = BTreeMap::new();
-    let mut all = Totals::default();
-    for record in records {
-        all.add(record);
-        states
-            .entry(&record.state)
-            .or_default()
-            .entry(&record.action)
-            .or_default()
-            .add(record);
-    }
-    let global_success = ratio(all.successes, all.trials);
-    let global_score = ratio(all.score_sum, all.scores);
-    let alpha = config.smoothing_alpha;
-    let shrink = |sum: f64, weight: f64, mean: f64| (sum + alpha * mean) / (weight + alpha);
+/// Aggregates plays one at a time, so a corpus need not be held in memory.
+#[derive(Default)]
+pub struct Builder {
+    states: HashMap<String, HashMap<String, Totals>>,
+    all: Totals,
+    seen: usize,
+}
 
-    states
-        .into_iter()
-        .filter_map(|(state, moves)| {
-            let kept: Vec<(&str, Totals)> = moves
-                .into_iter()
-                .filter(|(_, totals)| totals.count >= config.min_count)
-                .collect();
-            let raw: Vec<f64> = kept
-                .iter()
-                .map(|(_, t)| {
-                    let mut score = (1.0 + t.count as f64).ln();
-                    if let Some(mean) = global_success {
-                        score += shrink(t.successes, t.trials, mean);
-                    }
-                    if let Some(mean) = global_score {
-                        score += shrink(t.score_sum, t.scores, mean);
-                    }
-                    score
-                })
-                .collect();
-            let mut actions: Vec<Action> = kept
-                .into_iter()
-                .zip(normalize(&raw))
-                .map(|((action, t), prior)| Action {
-                    action: action.to_string(),
-                    count: t.count,
-                    weighted_count: t.count as f64,
-                    success_rate: ratio(t.successes, t.trials),
-                    mean_score: ratio(t.score_sum, t.scores),
-                    prior,
-                    confidence: t.count as f64 / (t.count as f64 + CONFIDENCE_K),
-                })
-                .collect();
-            actions.sort_by(rank);
-            actions.truncate(config.max_actions_per_state);
-            (!actions.is_empty()).then(|| (state.to_string(), actions))
-        })
-        .collect()
+impl Builder {
+    /// Counts one play of `action` from `state`, an SFEN. The move number is
+    /// ignored; see [`position_key`].
+    pub fn add(&mut self, state: &str, action: &str, outcome: Outcome, score: Option<f64>) {
+        self.seen += 1;
+        self.all.add(outcome, score);
+        let key = position_key(state);
+        // Look up before inserting so a repeated play allocates nothing.
+        if !self.states.contains_key(key) {
+            self.states.insert(key.to_string(), HashMap::new());
+        }
+        let moves = self.states.get_mut(key).expect("inserted above");
+        if !moves.contains_key(action) {
+            moves.insert(action.to_string(), Totals::default());
+        }
+        moves
+            .get_mut(action)
+            .expect("inserted above")
+            .add(outcome, score);
+    }
+
+    /// Plays counted so far.
+    pub fn observations(&self) -> usize {
+        self.seen
+    }
+
+    /// The positions and their ranked candidate moves. Positions with no move
+    /// played often enough are left out.
+    pub fn finish(self, config: &BuildConfig) -> BTreeMap<String, Vec<Action>> {
+        let Self { states, all, .. } = self;
+        let global_success = ratio(all.successes, all.trials);
+        let global_score = ratio(all.score_sum, all.scores);
+        let alpha = config.smoothing_alpha;
+        let shrink = |sum: f64, weight: f64, mean: f64| (sum + alpha * mean) / (weight + alpha);
+
+        states
+            .into_iter()
+            .filter_map(|(state, moves)| {
+                let mut kept: Vec<(String, Totals)> = moves
+                    .into_iter()
+                    .filter(|(_, totals)| totals.count >= config.min_count)
+                    .collect();
+                // By move, so that the float sums below do not depend on hashing.
+                kept.sort_by(|a, b| a.0.cmp(&b.0));
+                let raw: Vec<f64> = kept
+                    .iter()
+                    .map(|(_, t)| {
+                        let mut score = (1.0 + t.count as f64).ln();
+                        if let Some(mean) = global_success {
+                            score += shrink(t.successes, t.trials, mean);
+                        }
+                        if let Some(mean) = global_score {
+                            score += shrink(t.score_sum, t.scores, mean);
+                        }
+                        score
+                    })
+                    .collect();
+                let mut actions: Vec<Action> = kept
+                    .into_iter()
+                    .zip(normalize(&raw))
+                    .map(|((action, t), prior)| Action {
+                        action,
+                        count: t.count,
+                        weighted_count: t.count as f64,
+                        success_rate: ratio(t.successes, t.trials),
+                        mean_score: ratio(t.score_sum, t.scores),
+                        prior,
+                        confidence: t.count as f64 / (t.count as f64 + CONFIDENCE_K),
+                    })
+                    .collect();
+                actions.sort_by(rank);
+                actions.truncate(config.max_actions_per_state);
+                (!actions.is_empty()).then_some((state, actions))
+            })
+            .collect()
+    }
+}
+
+/// Aggregate records into positions and their ranked candidate moves; the
+/// same as feeding them to a [`Builder`].
+pub fn build(records: &[Record], config: &BuildConfig) -> BTreeMap<String, Vec<Action>> {
+    let mut builder = Builder::default();
+    for r in records {
+        builder.add(&r.state, &r.action, r.outcome, r.score);
+    }
+    builder.finish(config)
 }
 
 /// Scale non-negative raw scores to sum to one (uniform if all are zero).
@@ -181,6 +218,18 @@ mod tests {
         assert_eq!(actions[0].action, "b");
         assert_eq!(actions[0].success_rate, Some(0.75));
         assert_eq!(actions[0].confidence, 2.0 / 22.0);
+    }
+
+    #[test]
+    fn transpositions_share_one_position() {
+        let mut builder = Builder::default();
+        builder.add("9/9 b - 7", "a", Outcome::Success, None);
+        builder.add("9/9 b - 9", "a", Outcome::Failure, None);
+        assert_eq!(builder.observations(), 2);
+        let book = builder.finish(&CONFIG);
+        assert_eq!(book["9/9 b -"][0].count, 2);
+        assert_eq!(position_key("9/9 b - x"), "9/9 b - x");
+        assert_eq!(position_key("s 1"), "s 1");
     }
 
     #[test]
