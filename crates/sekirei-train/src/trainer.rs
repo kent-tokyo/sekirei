@@ -2798,5 +2798,7 @@ impl Trainer {
 
 // ---- Active feature extraction ----
 
+// Not named `tests.rs`: cargo-llvm-cov drops such files from the coverage gate.
 #[cfg(test)]
+#[path = "trainer/unit.rs"]
 mod tests;

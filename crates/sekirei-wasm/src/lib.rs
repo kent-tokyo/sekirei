@@ -992,7 +992,9 @@ pub fn analyze_position_multi_pv(
         .map_err(ApiError::into_js)
 }
 
+// Not named `tests.rs`: cargo-llvm-cov drops such files from the coverage gate.
 #[cfg(test)]
+#[path = "unit.rs"]
 mod tests;
 
 #[cfg(all(test, target_arch = "wasm32"))]
