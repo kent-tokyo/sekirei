@@ -99,6 +99,9 @@ static AUTO_MULTI_PV: AtomicU32 = AtomicU32::new(1);
 // (USI option IncrementUsePercent, default 75). 0 restores the historical
 // rule, which spreads the increment over the remaining-moves estimate.
 static INC_USE_PCT: AtomicU32 = AtomicU32::new(75);
+// USI option TimePolicy: 0 = Standard (hard + soft limit), 1 = CsaLegacy
+// (the CSA client's historical hard-only budget, kept for comparison matches).
+static TIME_POLICY: AtomicU32 = AtomicU32::new(0);
 // SpecTopN used by `Auto` for MultiPV analysis (the former default).
 const AUTO_MULTI_PV_SPEC_TOP_N: usize = 3;
 
@@ -1435,6 +1438,9 @@ fn main() {
                 println!("option name AspirationDiagnostics type check default false");
                 print_spin_option("MoveOverhead", 50, MOVE_OVERHEAD_RANGE);
                 print_spin_option("IncrementUsePercent", 75, INCREMENT_USE_PERCENT_RANGE);
+                println!(
+                    "option name TimePolicy type combo default Standard var Standard var CsaLegacy"
+                );
                 println!("option name Ponder type check default false");
                 print_spin_option("MultiPV", 1, MULTI_PV_RANGE);
                 println!("option name EvalFile type string default ");
@@ -1719,6 +1725,15 @@ fn main() {
                     )
                 {
                     INC_USE_PCT.store(percent as u32, Ordering::Relaxed);
+                } else if option_name == Some("TimePolicy") {
+                    match parts.get(3).copied() {
+                        Some("Standard") => TIME_POLICY.store(0, Ordering::Relaxed),
+                        Some("CsaLegacy") => TIME_POLICY.store(1, Ordering::Relaxed),
+                        other => println!(
+                            "info string invalid TimePolicy value {}; expected Standard or CsaLegacy",
+                            other.unwrap_or("")
+                        ),
+                    }
                 } else if option_name == Some("MoveOverhead")
                     && let Some(overhead) =
                         parse_spin_option_or_report(&parts, "MoveOverhead", MOVE_OVERHEAD_RANGE)
@@ -2450,6 +2465,11 @@ fn parse_go(
         pondering,
         multi_pv,
         u64::from(INC_USE_PCT.load(Ordering::Relaxed)),
+        if TIME_POLICY.load(Ordering::Relaxed) == 1 {
+            go::TimePolicy::CsaLegacy
+        } else {
+            go::TimePolicy::Standard
+        },
     )
 }
 

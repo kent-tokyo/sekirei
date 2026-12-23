@@ -28,6 +28,7 @@ pub mod search;
 pub mod sfen;
 pub mod speculative;
 pub use sekirei_types::square;
+pub mod time_budget;
 pub mod tt;
 pub mod zobrist;
 
