@@ -114,6 +114,14 @@ fn halfkp_file_is_detected_and_incremental_updates_stay_exact() {
     assert_eq!(board_to_sfen(&board), original_sfen);
     assert_eq!(board.hkp, original_acc);
 
+    // A search undo with no saved accumulator (the move was made by
+    // `do_move`) rebuilds it.
+    let mv = move_from_usi("5g5f", &board).unwrap();
+    let token = board.do_move(mv);
+    board.undo_move_for_search(token);
+    assert_matches_refresh(&board);
+    assert_eq!(board.hkp, original_acc);
+
     // FV_SCALE changes the divisor only.
     let board =
         Board::from_sfen("lnsgkgsnl/1r5b1/ppppppppp/9/9/2P6/PP1PPPPPP/1B5R1/LNSGKGSNL w - 2")

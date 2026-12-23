@@ -102,6 +102,10 @@ pub struct Board {
     /// Mover's `HalfKP` perspective saved before each king move, restored by
     /// the matching undo instead of a full rebuild. `None` if it was stale.
     hkp_saved: Vec<Option<HalfKpPerspective>>,
+    /// Accumulator before each open [`Board::do_move_for_search`], keyed by
+    /// the position hash, so the matching undo copies it back instead of
+    /// subtracting the same columns again.
+    hkp_stack: Vec<(u64, HalfKpAcc)>,
 }
 
 /// One saved `HalfKP` perspective: accumulator values and own-king square.
@@ -131,6 +135,7 @@ impl Board {
             acc: NnueAcc::new(),
             hkp: HalfKpAcc::new(),
             hkp_saved: Vec::new(),
+            hkp_stack: Vec::new(),
         }
     }
 
@@ -855,7 +860,7 @@ impl Board {
         let token = if crate::nnue::weights_active() {
             self.do_move_impl::<true, true, true>(m)
         } else if halfkp::is_active() {
-            self.save_halfkp_before_king_move(m);
+            self.hkp_stack.push((self.hash, self.hkp.clone()));
             let token = self.do_move_impl::<true, true, true>(m);
             self.finish_halfkp_update();
             token
@@ -1259,11 +1264,25 @@ impl Board {
             #[cfg(feature = "king_relative_b_small")]
             self.refresh_acc();
         } else if halfkp::is_active() {
-            self.undo_move_impl::<true, true, true>(token);
-            self.restore_halfkp_after_king_undo(&token);
-            self.finish_halfkp_update();
+            let parent = token.prev_hash;
+            self.undo_move_impl::<false, true, true>(token);
+            self.restore_halfkp_after_search_undo(parent);
         } else {
             self.undo_move_impl::<false, true, true>(token)
+        }
+    }
+
+    /// Restore the accumulator saved by the matching
+    /// [`Board::do_move_for_search`]. If there is none (the move was made some
+    /// other way), rebuild it from the restored board.
+    #[inline(always)]
+    fn restore_halfkp_after_search_undo(&mut self, parent: u64) {
+        match self.hkp_stack.pop() {
+            Some((hash, acc)) if hash == parent => self.hkp = acc,
+            _ => {
+                self.hkp_stack.clear();
+                self.refresh_acc();
+            }
         }
     }
 
