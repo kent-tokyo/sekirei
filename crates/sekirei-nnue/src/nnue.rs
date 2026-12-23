@@ -293,7 +293,7 @@ impl Drop for LoadedEvaluatorSuspension {
     }
 }
 
-/// Make [`crate::eval::evaluate`] use material counting until the returned
+/// Make `sekirei_core::eval::evaluate` use material counting until the returned
 /// guard is dropped, while keeping any installed network for later searches.
 ///
 /// The switch is process-wide. It is meant for single-threaded hosts such as
