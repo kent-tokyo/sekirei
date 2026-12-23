@@ -570,7 +570,7 @@ def main():
     dev = torch.device(args.device)
     net = Net(args.fv_scale, args.fact)
     if args.init:
-        load_init(net, torch.load(args.init, map_location="cpu"))
+        load_init(net, torch.load(args.init, map_location="cpu", weights_only=True))
     if args.init_bin:
         metadata = load_init_bin(net, args.init_bin, args.fv_scale)
         print(f"initialization {metadata['initialization']} from {args.init_bin}", flush=True)
@@ -604,7 +604,7 @@ def main():
 
     start_epoch, start_step = 1, 0
     if args.ckpt and os.path.exists(args.ckpt):
-        state = torch.load(args.ckpt, map_location="cpu", weights_only=False)
+        state = torch.load(args.ckpt, map_location="cpu", weights_only=True)
         validate_checkpoint_order(state, order_contract)
         net.load_state_dict(state["model"])
         opt.load_state_dict(state["opt"])
