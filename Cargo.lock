@@ -662,6 +662,7 @@ name = "sekirei-core"
 version = "0.5.7"
 dependencies = [
  "rayon",
+ "sekirei-nnue",
  "sekirei-types",
  "web-time",
 ]
@@ -699,6 +700,14 @@ version = "0.5.7"
 dependencies = [
  "sekirei-core",
  "serde_json",
+]
+
+[[package]]
+name = "sekirei-nnue"
+version = "0.5.7"
+dependencies = [
+ "sekirei-core",
+ "sekirei-types",
 ]
 
 [[package]]

@@ -10,6 +10,8 @@ preserves older per-change notes.
 
 - Colors, pieces, squares and `Move` now live in the new `sekirei-types`
   crate. `sekirei-core` re-exports them, so its paths are unchanged.
+- The `nnue` and `halfkp` modules now live in the new `sekirei-nnue` crate,
+  re-exported by `sekirei-core` under the same paths.
 
 ### Security
 

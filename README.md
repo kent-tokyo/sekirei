@@ -48,6 +48,7 @@ checksums, supported formats, and the scope of its qualification.
 | `sekirei-match` | Local matches between USI engines |
 | `sekirei-train` package | NNUE training; run with `cargo run --release -p sekirei-train -- --help` |
 | `sekirei-types` | Colors, pieces, squares and moves, shared by the other crates |
+| `sekirei-nnue` | NNUE accumulators, weight loading and quantized inference |
 | `sekirei-selfplay` | Self-play training data: `gensfen` generates positions, `halfkp_pack` turns them into HalfKP records |
 | `sekirei-stats` | Paired SPRT and Elo; re-checks a match run against its pair records |
 | [sekirei-mcp](docs/mcp.md) | MCP server: lets AI assistants analyze positions, solve mates and list legal moves through the USI engine |

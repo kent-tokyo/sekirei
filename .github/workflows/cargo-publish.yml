@@ -10,11 +10,11 @@ on:
       crates:
         description: >-
           Comma-separated crate names to publish. Allowed: sekirei-types,
-          sekirei-core, sekirei-stats, sekirei-data, sekirei-book, sekirei-bench, sekirei-csa, sekirei-match-runner,
+          sekirei-nnue, sekirei-core, sekirei-stats, sekirei-data, sekirei-book, sekirei-bench, sekirei-csa, sekirei-match-runner,
           sekirei-train, sekirei. Publish order (dependencies first) is
           enforced regardless of input order. sekirei-match-runner needs
           sekirei-core and sekirei-stats on the registry (sekirei-core itself needs
-          sekirei-types); sekirei-train needs
+          sekirei-types and sekirei-nnue); sekirei-train needs
           sekirei-core, sekirei-data and sekirei-book; sekirei needs
           sekirei-core and sekirei-book.
         required: true
@@ -69,7 +69,7 @@ jobs:
           import os, sys
 
           allowed = {
-              "sekirei-types", "sekirei-core", "sekirei-stats", "sekirei-data",
+              "sekirei-types", "sekirei-nnue", "sekirei-core", "sekirei-stats", "sekirei-data",
               "sekirei-book",
               "sekirei-bench", "sekirei-csa",
               "sekirei-match-runner", "sekirei-train", "sekirei",
@@ -123,6 +123,7 @@ jobs:
 
           manifest_for = {
               "sekirei-types": "crates/sekirei-types/Cargo.toml",
+              "sekirei-nnue": "crates/sekirei-nnue/Cargo.toml",
               "sekirei-core": "crates/sekirei-core/Cargo.toml",
               "sekirei-stats": "crates/sekirei-stats/Cargo.toml",
               "sekirei-data": "crates/sekirei-data/Cargo.toml",
@@ -213,6 +214,34 @@ jobs:
             sleep 10
           done
           echo "::error::timed out after 3m waiting for sekirei-types $expected_version to appear in the crates.io sparse index -- refusing to publish dependent crates"
+          exit 1
+
+      # sekirei-core depends on sekirei-nnue, which depends on sekirei-types.
+      - name: Dry-run publish sekirei-nnue
+        if: ${{ contains(format(',{0},', inputs.crates), ',sekirei-nnue,') && inputs.dry_run }}
+        run: cargo publish -p sekirei-nnue --dry-run
+
+      - name: Publish sekirei-nnue
+        if: ${{ contains(format(',{0},', inputs.crates), ',sekirei-nnue,') && !inputs.dry_run }}
+        run: cargo publish -p sekirei-nnue
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+      - name: Wait for sekirei-nnue to index on crates.io
+        if: ${{ contains(format(',{0},', inputs.crates), ',sekirei-nnue,') && !inputs.dry_run }}
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          expected_version="${RELEASE_TAG#v}"
+          echo "Polling sparse index for sekirei-nnue $expected_version (every 10s, max 3m)..."
+          for _ in $(seq 1 18); do
+            if curl -fsS "https://index.crates.io/se/ki/sekirei-nnue" 2>/dev/null | grep -q "\"vers\":\"$expected_version\""; then
+              echo "sekirei-nnue $expected_version is indexed."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::timed out after 3m waiting for sekirei-nnue $expected_version to appear in the crates.io sparse index -- refusing to publish dependent crates"
           exit 1
 
       # sekirei-core must publish (or already be published at this version)

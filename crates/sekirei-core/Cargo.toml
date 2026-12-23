@@ -8,6 +8,7 @@ repository = "https://github.com/kent-tokyo/sekirei"
 
 [dependencies]
 rayon = "1"
+sekirei-nnue = { version = "0.5.7", path = "../sekirei-nnue" }
 sekirei-types = { version = "0.5.7", path = "../sekirei-types" }
 web-time = "1.1"
 
@@ -24,13 +25,13 @@ module_missing = "allow"
 [features]
 # Search constants become run-time settable (USI options T_<NAME>) for
 # self-play tuning. Never enabled in release builds.
-tune = []
+tune = ["sekirei-nnue/tune"]
 # Lets a single-threaded host (the WASM build) run one search with the
 # material evaluator while a loaded network stays installed. Adds no work to
 # evaluation; see `nnue::suspend_loaded_evaluator`.
-evaluator_suspend = []
+evaluator_suspend = ["sekirei-nnue/evaluator_suspend"]
 # Opt-in Finny CPU experiment without enabling runtime tuning atomics.
-nnue_finny_inplace = []
+nnue_finny_inplace = ["sekirei-nnue/nnue_finny_inplace"]
 # Opt-in exact SEE CPU experiment: value-group least-attacker selection.
 see_lva_groups = []
 # Opt-in CPU experiment: avoid history reads unused by late move reduction.
@@ -44,13 +45,13 @@ repetition_filter2 = []
 correction_key_unroll = []
 # Opt-in CPU experiment: reuse the existing correction pawn key in V2.
 pawn_key_reuse = []
-king_relative_b_small = []
-nnue_l1_384 = []
-nnue_l1_128 = []
-nnue_l2_64 = []
-nnue_l2_16 = []
+king_relative_b_small = ["sekirei-nnue/king_relative_b_small"]
+nnue_l1_384 = ["sekirei-nnue/nnue_l1_384"]
+nnue_l1_128 = ["sekirei-nnue/nnue_l1_128"]
+nnue_l2_64 = ["sekirei-nnue/nnue_l2_64"]
+nnue_l2_16 = ["sekirei-nnue/nnue_l2_16"]
 # Experimental: read HalfKP 512x2-32-32 files instead of 256x2-32-32.
-halfkp_l1_512 = []
+halfkp_l1_512 = ["sekirei-nnue/halfkp_l1_512"]
 
 [lib]
 name = "sekirei_core"

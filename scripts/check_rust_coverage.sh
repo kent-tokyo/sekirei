@@ -360,7 +360,7 @@ cargo llvm-cov -p sekirei-core \
   --test-threads=1
 
 # Verify the disabled refresh control through both full and Finny paths.
-cargo llvm-cov -p sekirei-core \
+cargo llvm-cov -p sekirei-nnue \
   --features tune \
   --lib \
   --no-clean \
@@ -379,7 +379,7 @@ for refresh_tile_arm in legacy tiled; do
   SEKIREI_REFRESH_TILE_BENCH_ARM="${refresh_tile_arm}" \
   SEKIREI_REFRESH_TILE_BENCH_ITERATIONS=2 \
   SEKIREI_REFRESH_TILE_EXPORT_FIXTURES=1 \
-  cargo llvm-cov -p sekirei-core \
+  cargo llvm-cov -p sekirei-nnue \
     --features tune \
     --lib \
     --no-clean \

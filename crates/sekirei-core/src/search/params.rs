@@ -849,7 +849,11 @@ search_params! {
 /// `tune` feature.
 pub fn set(name: &str, value: i32) -> bool {
     match ALL.iter().find(|spec| spec.name == name) {
-        Some(spec) => values::set(name, value.clamp(spec.min, spec.max)),
+        Some(spec) => {
+            let value = value.clamp(spec.min, spec.max);
+            sekirei_nnue::tunables::set(name, value);
+            values::set(name, value)
+        }
         None => false,
     }
 }

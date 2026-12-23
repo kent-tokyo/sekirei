@@ -15,3 +15,12 @@ pub struct MoveToken {
     pub(crate) promoted: bool,
     pub(crate) prev_hash: u64, // Zobrist hash before this move (restored on undo)
 }
+
+impl MoveToken {
+    /// Origin, destination, moved piece, captured piece and promotion flag,
+    /// for the accumulator tests in `sekirei-nnue`.
+    #[doc(hidden)]
+    pub fn parts(&self) -> (Option<Square>, Square, Piece, Option<Piece>, bool) {
+        (self.from, self.to, self.moved, self.captured, self.promoted)
+    }
+}

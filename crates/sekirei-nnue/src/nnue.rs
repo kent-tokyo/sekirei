@@ -699,7 +699,8 @@ impl NnueAcc {
     /// snapshot when a `Board` already owns typed `Piece` values. The public
     /// tuple-based method above remains available for diagnostics and callers
     /// that already have a detached snapshot.
-    pub(crate) fn refresh_from_board_with(
+    #[doc(hidden)]
+    pub fn refresh_from_board_with(
         &mut self,
         weights: &NnueWeights,
         mailbox: &[Option<Piece>; 81],

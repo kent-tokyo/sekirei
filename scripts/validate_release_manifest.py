@@ -13,7 +13,7 @@ PACKAGES = {"sekirei", "sekirei-core", "sekirei-bench", "sekirei-csa", "sekirei-
 PACKAGES_SINCE_0_5_7 = PACKAGES | {"sekirei-stats", "sekirei-data", "sekirei-book"}
 
 # Crates first published after v0.5.7.
-PACKAGES_AFTER_0_5_7 = PACKAGES_SINCE_0_5_7 | {"sekirei-types"}
+PACKAGES_AFTER_0_5_7 = PACKAGES_SINCE_0_5_7 | {"sekirei-types", "sekirei-nnue"}
 
 def expected_packages(release_tuple):
     """Crates a manifest of this version must list."""
