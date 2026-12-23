@@ -56,6 +56,7 @@ move quality, and playing strength require different evidence.
 | What happens along a tactical line? | `run_tactical_line_diagnostic.py` |
 | Where does search spend work? | `run_q26_search_profile.py`, `q21_same_time_profile.py`, `q21_residual_ablation.py` |
 | Can a source-identical PGO build help? | `build_pgo_lane.py` |
+| Build faster engines for match play (PGO + fat LTO) | `build_pgo.py` |
 
 The [former detailed reference](archive/script-index-before-2026-11-16.md)
 retains plan schemas, sampling limits, and diagnostic interpretation rules.

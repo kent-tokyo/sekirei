@@ -6,6 +6,12 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/build_pgo.py` builds `sekirei` and `sekirei-csa` with profile-guided
+  optimization and fat LTO for match play. Search results are unchanged; an
+  Apple M4 prototype searched about 6.6% more nodes per second.
+
 ### Fixed
 
 - `sekirei-csa` now searches the game move with Lazy SMP when it has more than
