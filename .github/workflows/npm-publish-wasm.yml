@@ -33,13 +33,13 @@ jobs:
     environment: npm
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
-      GH_TOKEN: ${{ github.token }}
-      NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
       - name: Validate stable release and download the official asset
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ '${{ inputs.verify_only }}' == true && '${{ inputs.dry_run }}' == true ]]; then
@@ -98,7 +98,7 @@ jobs:
           if len(matching) != 1 or matching[0][0] != hashlib.sha256(asset.read_bytes()).hexdigest():
               raise SystemExit('GitHub Release SHA256SUMS does not match WASM asset')
           PY
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           registry-url: https://registry.npmjs.org
@@ -134,6 +134,8 @@ jobs:
       - name: Publish exact GitHub Release archive
         id: publish
         if: ${{ !inputs.dry_run && !inputs.verify_only }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN }}
         run: npm publish "$WASM_ASSET" --tag latest --access public --provenance
       - name: Verify registry files and install smoke
         id: verify
@@ -183,7 +185,7 @@ jobs:
             python3 scripts/record_wasm_npm_status.py --manifest "$source" --output "$output" \
               --status unverified --result unverified --workflow-run "$GITHUB_RUN_ID"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ always() && !inputs.dry_run }}
         with:
           name: npm-status-${{ inputs.release_tag }}

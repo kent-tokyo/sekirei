@@ -83,7 +83,7 @@ class PublishGateTests(unittest.TestCase):
         cls.text = workflow_text(PUBLISH_WORKFLOW)
 
     def test_release_checkout_fetches_baseline_tag(self) -> None:
-        checkout = self.text.index("      - uses: actions/checkout@v4")
+        checkout = self.text.index("      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4")
         semver = self.text.index("      - name: Verify sekirei-core public API")
         between = self.text[checkout:semver]
         self.assertIn("          fetch-depth: 0\n", between)
