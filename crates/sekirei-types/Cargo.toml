@@ -1,0 +1,12 @@
+[package]
+name = "sekirei-types"
+version = "0.5.7"
+edition = "2024"
+description = "Colors, pieces, squares and moves for the Sekirei shogi engine"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kent-tokyo/sekirei"
+
+[dependencies]
+
+[lints.rust]
+missing_docs = "warn"

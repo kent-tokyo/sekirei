@@ -6,6 +6,11 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Changed
+
+- Colors, pieces, squares and `Move` now live in the new `sekirei-types`
+  crate. `sekirei-core` re-exports them, so its paths are unchanged.
+
 ## [0.5.7] – 2026-12-23
 
 Version 0.5.7 retunes the search (+12.7±7.6 Elo in the standard SPRT), loads

@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/sekirei-types",
     "crates/sekirei-core",
     "crates/sekirei-bench",
     "crates/sekirei-usi",

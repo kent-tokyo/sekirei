@@ -6,7 +6,7 @@
 pub mod bitboard;
 pub mod board;
 mod budget;
-pub mod color;
+pub use sekirei_types::color;
 pub mod defense;
 pub mod dfpn;
 pub mod diag;
@@ -22,12 +22,12 @@ pub mod movegen;
 pub mod mv;
 pub mod nnue;
 pub mod perft;
-pub mod piece;
+pub use sekirei_types::piece;
 pub mod policy;
 pub mod search;
 pub mod sfen;
 pub mod speculative;
-pub mod square;
+pub use sekirei_types::square;
 pub mod tt;
 pub mod zobrist;
 

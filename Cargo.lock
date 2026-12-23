@@ -662,6 +662,7 @@ name = "sekirei-core"
 version = "0.5.7"
 dependencies = [
  "rayon",
+ "sekirei-types",
  "web-time",
 ]
 
@@ -728,6 +729,10 @@ dependencies = [
  "sha2",
  "tempfile",
 ]
+
+[[package]]
+name = "sekirei-types"
+version = "0.5.7"
 
 [[package]]
 name = "sekirei-wasm"

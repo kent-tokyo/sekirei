@@ -8,6 +8,7 @@ repository = "https://github.com/kent-tokyo/sekirei"
 
 [dependencies]
 rayon = "1"
+sekirei-types = { version = "0.5.7", path = "../sekirei-types" }
 web-time = "1.1"
 
 [features]

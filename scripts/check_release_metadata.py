@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PUBLISHED_MANIFESTS = {
     "sekirei-core": ROOT / "crates/sekirei-core/Cargo.toml",
     "sekirei-stats": ROOT / "crates/sekirei-stats/Cargo.toml",
+    "sekirei-types": ROOT / "crates/sekirei-types/Cargo.toml",
     "sekirei-data": ROOT / "crates/sekirei-data/Cargo.toml",
     "sekirei-book": ROOT / "crates/sekirei-book/Cargo.toml",
     "sekirei-bench": ROOT / "crates/sekirei-bench/Cargo.toml",
