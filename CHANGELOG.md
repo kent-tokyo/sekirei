@@ -6,6 +6,13 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- `sekirei-csa` now searches the game move with Lazy SMP when it has more than
+  one Rayon worker (the default). It previously read the tree below the root on
+  one thread. In a 4-thread match of the two USI search modes, Lazy SMP scored
+  +246±41 Elo (SPRT H1 after 205 pairs).
+
 ### Changed
 
 - Colors, pieces, squares and `Move` now live in the new `sekirei-types`

@@ -12,6 +12,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -20,7 +21,8 @@ use sekirei_core::{
     board::Board,
     color::Color,
     entering_king::{EnteringKingRule, check_declaration},
-    search::{SearchConfig, Searcher},
+    lazy_smp::{LAZY_DEFAULT_FLAGS, LazySmpSearcher},
+    search::{SearchConfig, SearchInfo, Searcher},
     sfen::{PositionHistory, board_to_sfen},
     time_budget::{
         clock_limits, csa_fischer_bank_reserve_budget_ms,
@@ -567,10 +569,21 @@ fn update_run_manifest_progress(
 
 // ---- Client ----
 
+/// Lazy SMP over `tt` when there is more than one worker, else `None`.
+fn lazy_searcher(tt: &Arc<Tt>, workers: usize, hash_mb: usize) -> Option<LazySmpSearcher> {
+    (workers > 1).then(|| {
+        LazySmpSearcher::with_flags_and_hash_mb(tt.clone(), workers, LAZY_DEFAULT_FLAGS, hash_mb)
+    })
+}
+
 pub struct CsaClient {
     reader: CsaLineReader<TcpStream>,
     writer: TcpStream,
     searcher: Searcher,
+    /// Parallel search used for the game move when more than one Rayon worker
+    /// is configured. `Searcher` alone reads the tree below the root on one
+    /// thread.
+    lazy: Option<LazySmpSearcher>,
     config: Config,
     status_state: &'static str,
     status_event: Option<String>,
@@ -599,15 +612,15 @@ impl CsaClient {
 
         let writer = stream.try_clone()?;
         let reader = CsaLineReader::new(stream);
-        let searcher = Searcher::new(Tt::new_for_evaluation(
-            config.hash_mb,
-            config.evaluation == EvaluationMode::Nnue,
-        ));
+        let tt = Tt::new_for_evaluation(config.hash_mb, config.evaluation == EvaluationMode::Nnue);
+        let lazy = lazy_searcher(&tt, rayon::current_num_threads(), config.hash_mb);
+        let searcher = Searcher::new(tt);
 
         let mut client = CsaClient {
             reader,
             writer,
             searcher,
+            lazy,
             config,
             status_state: "connected",
             status_event: None,
@@ -1788,6 +1801,23 @@ impl CsaClient {
         )
     }
 
+    /// Search the game move; with several workers, `nodes` counts all of them.
+    fn search_move(
+        &self,
+        board: &mut Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+    ) -> SearchInfo {
+        let Some(lazy) = &self.lazy else {
+            return self.searcher.search_with_history(board, config, history);
+        };
+        lazy.new_search();
+        let group = lazy.search_with_history(board, config, history);
+        let mut info = group.result;
+        info.nodes = group.total_nodes;
+        info
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn think_and_send(
         &mut self,
@@ -1842,7 +1872,7 @@ impl CsaClient {
         let time_limit = Some(time_limit);
         let budget_ms = time_limit.map_or(0, |limit| limit.as_millis());
 
-        let info = self.searcher.search_with_history(
+        let info = self.search_move(
             board,
             SearchConfig {
                 max_depth: self.config.max_depth,
@@ -2941,6 +2971,7 @@ mod tests {
                     reader: CsaLineReader::new(stream.try_clone().unwrap()),
                     writer: stream,
                     searcher: Searcher::new(Tt::new(1)),
+                    lazy: None,
                     config: Config {
                         entering_king_rule: EnteringKingRule::CsaRule27,
                         record_dir: root.clone(),
@@ -3329,6 +3360,7 @@ mod tests {
             reader: CsaLineReader::new(client_stream.try_clone().unwrap()),
             writer: client_stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config {
                 max_depth: 1,
                 resign_score: sekirei_core::search::MATE_SCORE,
@@ -3384,6 +3416,62 @@ mod tests {
     }
 
     #[test]
+    fn several_workers_search_the_game_move_in_parallel() {
+        use sekirei_core::search::Searcher;
+        use sekirei_core::tt::Tt;
+
+        let tt = Tt::new(1);
+        assert!(super::lazy_searcher(&tt, 1, 1).is_none());
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client_stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (server_stream, _) = listener.accept().unwrap();
+        server_stream
+            .set_read_timeout(Some(FAKE_SERVER_READ_TIMEOUT))
+            .unwrap();
+        let mut client = CsaClient {
+            reader: CsaLineReader::new(client_stream.try_clone().unwrap()),
+            writer: client_stream,
+            searcher: Searcher::new(tt.clone()),
+            lazy: super::lazy_searcher(&tt, 2, 1),
+            config: Config {
+                max_depth: 2,
+                ..Config::default()
+            },
+            status_state: "connected",
+            status_event: None,
+            status_details: super::RuntimeStatusDetails::default(),
+            awaiting_aborted_game_result: false,
+            saw_game_reject: false,
+        };
+        assert!(client.lazy.is_some());
+
+        let mut board = Board::startpos();
+        let mut history = PositionHistory::initial(board.hash());
+        let result = client
+            .think_and_send(
+                &mut board,
+                &mut history,
+                Color::Black,
+                60_000,
+                0,
+                false,
+                None,
+            )
+            .unwrap();
+        assert!(result.move_made.is_some());
+        assert_eq!(result.depth, 2);
+        assert!(result.nodes > 0);
+
+        drop(client);
+        let mut received = String::new();
+        BufReader::new(server_stream)
+            .read_to_string(&mut received)
+            .unwrap();
+        assert!(received.lines().any(|line| line.starts_with('+')));
+    }
+
+    #[test]
     fn direct_think_move_updates_game_history_once() {
         use sekirei_core::search::Searcher;
         use sekirei_core::tt::Tt;
@@ -3398,6 +3486,7 @@ mod tests {
             reader: CsaLineReader::new(client_stream.try_clone().unwrap()),
             writer: client_stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config {
                 max_depth: 1,
                 ..Config::default()
@@ -3457,6 +3546,7 @@ mod tests {
             reader: CsaLineReader::new(stream.try_clone().unwrap()),
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config {
                 user: "test".into(),
                 password: "secret".into(),
@@ -3567,6 +3657,7 @@ mod tests {
                 reader: CsaLineReader::new(stream.try_clone().unwrap()),
                 writer: stream,
                 searcher: Searcher::new(Tt::new(1)),
+                lazy: None,
                 config: Config {
                     keep_alive: true,
                     max_games: Some(10),
@@ -3638,6 +3729,7 @@ mod tests {
             reader: CsaLineReader::new(stream.try_clone().unwrap()),
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config {
                 keep_alive: true,
                 max_games: Some(10),
@@ -3698,6 +3790,7 @@ mod tests {
             reader: CsaLineReader::new(stream.try_clone().unwrap()),
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config {
                 keep_alive: true,
                 max_games: Some(10),
@@ -3802,6 +3895,7 @@ mod tests {
                 reader: CsaLineReader::new(stream.try_clone().unwrap()),
                 writer: stream,
                 searcher: Searcher::new(Tt::new(1)),
+                lazy: None,
                 config: Config::default(),
                 status_state: "connected",
                 status_event: None,
@@ -3815,6 +3909,96 @@ mod tests {
                 Some("invalid_game_summary")
             );
         }
+    }
+
+    #[test]
+    fn legacy_time_policy_uses_the_fischer_bank_reserve_budget() {
+        use super::{FischerTimePolicy, TimePolicy};
+
+        assert_eq!(TimePolicy::Legacy.as_str(), "legacy");
+        let (hard, soft) = csa_search_limits(
+            TimePolicy::Legacy,
+            FischerTimePolicy::BankReserve,
+            0,
+            600_000,
+            10_000,
+            true,
+            None,
+        );
+        let budget_ms = csa_fischer_bank_reserve_budget_ms(600_000, 10_000);
+        assert_eq!(hard, std::time::Duration::from_millis(budget_ms));
+        assert_eq!(soft, None);
+        assert_eq!(FischerTimePolicy::BankReserve.as_str(), "bank-reserve");
+    }
+
+    #[test]
+    fn unusable_game_summaries_abort_the_game() {
+        use sekirei_core::search::Searcher;
+        use sekirei_core::tt::Tt;
+
+        for (body, expected) in [
+            // An unterminated Time section, for each side.
+            ("BEGIN Time+\nEND Game_Summary\n", "invalid_game_summary"),
+            ("BEGIN Time-\nEND Game_Summary\n", "invalid_game_summary"),
+            // A consumed time that is not a number.
+            (
+                "END Game_Summary\nBEGIN Position\nPI\n+\n+7776FU,Tx\nEND Position\nSTART:a\n",
+                "invalid_initial_position",
+            ),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            write!(server, "Game_ID:a\nYour_Turn:+\n{body}").unwrap();
+            let mut client = CsaClient {
+                reader: CsaLineReader::new(stream.try_clone().unwrap()),
+                writer: stream,
+                searcher: Searcher::new(Tt::new(1)),
+                lazy: None,
+                config: Config::default(),
+                status_state: "connected",
+                status_event: None,
+                status_details: RuntimeStatusDetails::default(),
+                awaiting_aborted_game_result: false,
+                saw_game_reject: false,
+            };
+            assert_eq!(client.play_game().unwrap(), GameResult::Aborted, "{body}");
+            let reason = client
+                .status_details
+                .terminal_stop_reason
+                .clone()
+                .or(client.status_event.clone());
+            assert_eq!(reason.as_deref(), Some(expected), "{body}");
+        }
+    }
+
+    #[test]
+    fn oversized_position_block_aborts_the_game() {
+        use sekirei_core::search::Searcher;
+        use sekirei_core::tt::Tt;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let lines = "'\n".repeat(super::MAX_POSITION_LINES + 1);
+        write!(server, "Game_ID:a\nYour_Turn:+\nBEGIN Position\n{lines}").unwrap();
+        let mut client = CsaClient {
+            reader: CsaLineReader::new(stream.try_clone().unwrap()),
+            writer: stream,
+            searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
+            config: Config::default(),
+            status_state: "connected",
+            status_event: None,
+            status_details: RuntimeStatusDetails::default(),
+            awaiting_aborted_game_result: false,
+            saw_game_reject: false,
+        };
+        assert_eq!(client.play_game().unwrap(), GameResult::Aborted);
+        assert_eq!(
+            client.status_details.terminal_stop_reason.as_deref(),
+            Some("invalid_game_summary")
+        );
     }
 
     #[test]
@@ -3836,6 +4020,7 @@ mod tests {
                 reader: CsaLineReader::new(stream.try_clone().unwrap()),
                 writer: stream,
                 searcher: Searcher::new(Tt::new(1)),
+                lazy: None,
                 config: Config {
                     record_dir: root.join("records"),
                     run_manifest: manifest,
@@ -3893,6 +4078,7 @@ mod tests {
                 reader: CsaLineReader::new(stream.try_clone().unwrap()),
                 writer: stream,
                 searcher: Searcher::new(Tt::new(1)),
+                lazy: None,
                 config: Config {
                     record_dir: root.clone(),
                     ..Config::default()
@@ -3937,6 +4123,7 @@ mod tests {
             reader: CsaLineReader::new(stream.try_clone().unwrap()),
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config {
                 max_depth: 1,
                 resign_score: -sekirei_core::search::MATE_SCORE,
@@ -3976,6 +4163,7 @@ mod tests {
             reader: CsaLineReader::new(stream.try_clone().unwrap()),
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config {
                 max_depth: 1,
                 resign_score: -sekirei_core::search::MATE_SCORE,
@@ -4031,6 +4219,7 @@ mod tests {
             reader: CsaLineReader::new(stream.try_clone().unwrap()),
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config {
                 max_depth: 1,
                 resign_score: -sekirei_core::search::MATE_SCORE,
@@ -4090,6 +4279,7 @@ mod tests {
             reader: CsaLineReader::new(stream.try_clone().unwrap()),
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config {
                 max_depth: 1,
                 resign_score: -sekirei_core::search::MATE_SCORE,
@@ -4177,6 +4367,7 @@ mod tests {
                 reader: CsaLineReader::new(stream.try_clone().unwrap()),
                 writer: stream,
                 searcher: Searcher::new(Tt::new(1)),
+                lazy: None,
                 config: Config {
                     record_dir,
                     ..Config::default()
@@ -4265,6 +4456,7 @@ mod tests {
             reader: CsaLineReader::new(client_stream.try_clone().unwrap()),
             writer: client_stream,
             searcher: Searcher::new(Tt::new(1)),
+            lazy: None,
             config: Config::default(),
             status_state: "connected",
             status_event: None,
