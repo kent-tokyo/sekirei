@@ -29,7 +29,7 @@ WCSC37の規定は2026-12-03時点で未公表なので、[第36回の参加者�
 | 指し手と消費時間の記録 | 済 | `--record-dir`のCSA棋譜に`+7776FU,T3`の形で各手の消費時間を残す（#307） |
 | ログ・棋譜の書き込み失敗 | 済 | 標準エラーへの書き込み失敗（ディスク満杯など）では止まらず、失った行数を復旧後に1行で報告する。大会では`--record-failure continue`を付け、棋譜の書き込み失敗でも対局を続ける（失敗は1回だけ報告し、以降その局の棋譜は書かない）。既定の`abort`は学習データ収集用 |
 | 手入力対局 | 済 | USIエンジン`sekirei`をShogiHome・将棋所などのGUIに登録し、相手の手を人が入力する。任意局面・残り時間もGUIで設定する |
-| 入玉宣言 | 済 | `--entering-king-rule csa27`（27点法）。37回の規定で方式を確認する |
+| 入玉宣言 | 済 | `--entering-king-rule csa27`（27点法）。**既定は無効なので、大会の起動時に必ず指定する**。サーバの`Declaration:Jishogi 1.1`は点数の方式を示さないため自動では有効にしない。37回の規定で方式を確認する |
 | 時間管理 | 済 | `sekirei-csa`はUSIと同じ時間管理（ハードリミットと、最善手が安定したら早く指すソフトリミット）を使う。以前は毎手固定の時間を使い切っていた（15分＋5秒で約19秒）。`--time-policy legacy`で戻せる。標準SPRT（180:1）でH1採択、+19.7±9.9 Elo（[#323](https://github.com/kent-tokyo/sekirei/pull/323)、2026-12-23）。実際の15分＋5秒の対局での確認は未実施 |
 | 並列探索 | 済 | `sekirei-csa`はRayonのworker（`--threads`、既定は全コア）が2以上ならLazy SMPで指し手を読む。以前は実質1スレッドだった。4スレッドの対局で+246±41 Elo（2026-12-23、USIの2方式の比較）。大会機のスレッド数・Hashでの連続稼働確認は未実施 |
 | 最大手数 | 済 | Game_Summaryの`Max_Moves`を読み、残り手数が30手を切ると持ち時間をその手数で配分する（`--time-policy standard`）。512手の内部上限は安全装置として残す。37回の手数制限を確認する |
@@ -55,6 +55,7 @@ for user in sekirei-a sekirei-b; do
       target/release/sekirei-csa --server 127.0.0.1 --port 4081 \
         --user "$user" --password local --game wcsc-soak \
         --eval nnue --weights /path/to/eval.bin --fv-scale 24 --threads 1 \
+        --entering-king-rule csa27 \
         --loop --max-games 100 --record-dir "$OUT/$user" --record-failure continue \
         2>> "$OUT/$user.log"
       sleep 1
