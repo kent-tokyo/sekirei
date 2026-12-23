@@ -3818,6 +3818,25 @@ mod tests {
     }
 
     #[test]
+    fn legacy_time_policy_uses_the_fischer_bank_reserve_budget() {
+        use super::{FischerTimePolicy, TimePolicy};
+
+        assert_eq!(TimePolicy::Legacy.as_str(), "legacy");
+        let (hard, soft) = csa_search_limits(
+            TimePolicy::Legacy,
+            FischerTimePolicy::BankReserve,
+            0,
+            600_000,
+            10_000,
+            true,
+            None,
+        );
+        let budget_ms = csa_fischer_bank_reserve_budget_ms(600_000, 10_000);
+        assert_eq!(hard, std::time::Duration::from_millis(budget_ms));
+        assert_eq!(soft, None);
+    }
+
+    #[test]
     fn oversized_position_block_aborts_the_game() {
         use sekirei_core::search::Searcher;
         use sekirei_core::tt::Tt;
