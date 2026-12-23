@@ -106,7 +106,9 @@ pub fn hand_feature_index(
     perspective: Color,
 ) -> usize {
     let ki = kind.index(); // Fu=0..Hisha=6
-    let thres = HAND_OFFSETS[ki] + (count - 1) as usize;
+    // Positions with extra pieces can capture past a set's worth; those
+    // share the last threshold instead of indexing past the inputs.
+    let thres = HAND_OFFSETS[ki] + (count.min(HAND_MAX[ki]) - 1) as usize;
     let cp = hand_color.index() * 2 + perspective.index();
     BOARD_INPUT + cp * HAND_THRESHOLDS + thres
 }
@@ -1427,5 +1429,13 @@ mod tests {
         assert_eq!(loaded.l2_bias, weights.l2_bias);
         assert_eq!(loaded.out, weights.out);
         assert_eq!(loaded.out_bias, weights.out_bias);
+    }
+
+    #[test]
+    fn hand_counts_past_a_set_share_the_last_threshold() {
+        use super::{Color, PieceKind, hand_feature_index};
+        let rook = |count| hand_feature_index(PieceKind::Hisha, count, Color::White, Color::White);
+        assert_eq!(rook(3), rook(2));
+        assert!(rook(3) < super::INPUT);
     }
 }

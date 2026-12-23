@@ -17,6 +17,15 @@ pub(crate) use quiet_halfkp::QuietHalfKpToken;
 #[cfg(all(test, feature = "tune"))]
 pub(crate) use quiet_halfkp::{quiet_halfkp_counts, reset_quiet_halfkp_counts};
 
+/// How many pieces of an unpromoted kind (other than the king) a shogi set has.
+fn piece_set_size(kind: PieceKind) -> u8 {
+    match kind {
+        PieceKind::Fu => 18,
+        PieceKind::Kaku | PieceKind::Hisha => 2,
+        _ => 4,
+    }
+}
+
 /// Extract hand piece counts as [[u8; 7]; 2] for NNUE refresh.
 /// hand_counts[color_idx][kind_idx] = count (kind_idx: Fu=0..Hisha=6)
 fn hand_counts_array(hand: &[Hand; 2]) -> [[u8; 7]; 2] {
@@ -477,6 +486,12 @@ impl Board {
                         return Err("SFEN: king cannot be in hand".into());
                     }
                     let n = if count == 0 { 1 } else { count };
+                    // Checked before adding: `Hand` packs each count into a few bits.
+                    if u32::from(board.hand(color).get(kind)) + u32::from(n)
+                        > u32::from(piece_set_size(kind))
+                    {
+                        return Err(format!("SFEN: too many '{c}' pieces in hand"));
+                    }
                     for _ in 0..n {
                         board.add_hand_piece(color, kind);
                     }
@@ -486,6 +501,12 @@ impl Board {
             if count != 0 {
                 return Err("SFEN: hand count must be followed by a piece".into());
             }
+        }
+
+        // Rules-only workloads may build synthetic positions; the parser that
+        // feeds search refuses the ones that could overflow a hand.
+        if refresh_accumulator {
+            board.check_piece_counts()?;
         }
 
         // --- Ply (optional 4th field) ---
@@ -508,6 +529,35 @@ impl Board {
         }
 
         Ok(board)
+    }
+
+    /// Reject positions whose pieces could not all be counted in one hand.
+    /// Positions with a few pieces more than a shogi set stay accepted; past
+    /// these limits, captures would overflow the packed hand counts.
+    fn check_piece_counts(&self) -> Result<(), String> {
+        let mut used = [0u32; 8];
+        for piece in self.mailbox.iter().flatten() {
+            used[piece.kind.unpromoted().index()] += 1;
+        }
+        use PieceKind::*;
+        // The capacity of each `Hand` bit field.
+        for (kind, limit) in [
+            (Fu, 31),
+            (Kyou, 7),
+            (Kei, 7),
+            (Gin, 7),
+            (Kin, 7),
+            (Kaku, 3),
+            (Hisha, 3),
+        ] {
+            let total = used[kind.index()]
+                + u32::from(self.hand(Color::Black).get(kind))
+                + u32::from(self.hand(Color::White).get(kind));
+            if total > limit {
+                return Err(format!("SFEN: too many {kind:?} pieces"));
+            }
+        }
+        Ok(())
     }
 
     /// Rebuild the NNUE accumulator from scratch (call after loading a position).

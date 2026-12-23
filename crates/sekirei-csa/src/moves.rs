@@ -175,6 +175,10 @@ pub(crate) fn base_board_from_csa_position(lines: &[String]) -> Result<Board, St
     };
 
     for line in lines {
+        // The fields below are fixed-width and sliced by byte offset.
+        if line.starts_with(['P', '+', '-']) && !line.is_ascii() {
+            return Err("CSA position line is not ASCII".into());
+        }
         if let Some(rest) = line.strip_prefix("PI") {
             if saw_pi || saw_rows {
                 return Err("CSA position has more than one initial board".into());
@@ -532,6 +536,13 @@ pub fn move_to_csa(m: Move, color: Color) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn non_ascii_position_lines_are_rejected_without_panicking() {
+        for line in ["+あ+", "P2 * -HI *  *  *  *  * -KA *é "] {
+            let lines = vec!["PI".to_string(), line.to_string()];
+            assert!(super::base_board_from_csa_position(&lines).is_err());
+        }
+    }
 
     #[test]
     fn csa_diagram_round_trips_through_the_position_parser() {

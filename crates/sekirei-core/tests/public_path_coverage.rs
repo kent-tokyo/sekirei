@@ -1003,3 +1003,30 @@ fn run_bounded_public_searches() {
         assert_eq!(board.hash(), original.hash(), "search mutated {sfen}");
     }
 }
+
+#[test]
+fn sfen_piece_counts_that_would_overflow_are_rejected() {
+    use sekirei_core::board::Board;
+    for sfen in [
+        "4k4/9/9/9/9/9/9/9/4K4 b 32P 1",
+        "4k4/9/9/9/9/9/9/9/4K4 b 3R 1",
+        "4k4/9/9/9/9/9/9/9/4K4 b 255P 1",
+        "4k4/9/9/9/9/9/9/9/4K4 b 2B2b 1",
+        "4k4/1r5r1/9/9/9/9/9/9/4K4 b 2R 1",
+    ] {
+        assert!(Board::from_sfen(sfen).is_err(), "{sfen}");
+    }
+    assert!(Board::from_sfen("4k4/9/9/9/9/9/9/9/4K4 b 2R2B4G4S4N4L18P 1").is_ok());
+}
+
+#[test]
+fn capturing_an_extra_rook_keeps_evaluation_in_range() {
+    use sekirei_core::board::Board;
+    use sekirei_core::sfen::move_from_usi;
+    // One rook in hand, one to capture and one on the board: three in all.
+    let mut board = Board::from_sfen("4k4/9/9/9/4r4/4R4/9/9/K8 b R 1").unwrap();
+    let mv = move_from_usi("5f5e", &board).unwrap();
+    let token = board.do_move(mv);
+    board.refresh_acc();
+    board.undo_move(token);
+}

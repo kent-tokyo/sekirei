@@ -86,6 +86,26 @@ class DashboardHttpTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"run_id": "new-run"})
         self.assertEqual(self.started_payload, payload)
 
+    def test_requests_from_other_sites_are_refused(self) -> None:
+        body = json.dumps({"candidate": "a"}).encode()
+        json_type = {"Content-Type": "application/json"}
+        cases = [
+            ("GET", "/api/runs", {"Host": "evil.example"}, None, 403),
+            ("GET", "/api/runs", {"Sec-Fetch-Site": "cross-site"}, None, 403),
+            ("POST", "/api/runs", {**json_type, "Origin": "http://evil.example"}, body, 403),
+            ("POST", "/api/runs", {"Content-Type": "text/plain"}, body, 415),
+            ("POST", "/api/chat", {**json_type, "Content-Length": "99999999"}, None, 413),
+            ("POST", "/api/runs", {**json_type, "Content-Length": "x"}, None, 413),
+        ]
+        for method, path, headers, payload, expected in cases:
+            connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port)
+            connection.request(method, path, body=payload, headers=headers)
+            response = connection.getresponse()
+            response.read()
+            self.assertEqual(response.status, expected, (method, path, headers))
+            connection.close()
+        self.assertIsNone(self.started_payload)
+
 
 if __name__ == "__main__":
     unittest.main()

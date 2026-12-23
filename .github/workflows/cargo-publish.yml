@@ -102,13 +102,12 @@ jobs:
           print(f"crates input OK: {seen}")
           PYEOF
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/tags/${{ inputs.release_tag }}
           fetch-depth: 0
 
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Verify Cargo.toml version matches release_tag
         env:
@@ -366,7 +365,7 @@ jobs:
       - name: Authenticate with crates.io (sekirei-train)
         id: auth-train
         if: ${{ contains(format(',{0},', inputs.crates), ',sekirei-train,') && !inputs.dry_run }}
-        uses: rust-lang/crates-io-auth-action@v1
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
 
       - name: Publish sekirei-train
         if: ${{ contains(format(',{0},', inputs.crates), ',sekirei-train,') && !inputs.dry_run }}
@@ -382,7 +381,7 @@ jobs:
       - name: Authenticate with crates.io (sekirei)
         id: auth-usi
         if: ${{ contains(format(',{0},', inputs.crates), ',sekirei,') && !inputs.dry_run }}
-        uses: rust-lang/crates-io-auth-action@v1
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
 
       - name: Publish sekirei (sekirei-usi)
         if: ${{ contains(format(',{0},', inputs.crates), ',sekirei,') && !inputs.dry_run }}
