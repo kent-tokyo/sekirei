@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use sekirei_stats::verify::verify;
-use sekirei_stats::{PairRecords, Sprt, Verdict, Wdl, estimate};
+use sekirei_stats::{PairRecords, Sprt, Verdict, Wdl, estimate, estimate_paired};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h0-mate3")
@@ -178,4 +178,41 @@ fn binary_exit_codes() {
     std::fs::write(broken.join("summary.json"), summary).unwrap();
     assert_eq!(status(&["verify", broken.to_str().unwrap()]), Some(1));
     std::fs::remove_dir_all(broken).unwrap();
+}
+
+#[test]
+fn pairs_that_contradict_their_games_are_reported() {
+    let text = read("pairs.jsonl").replacen("\"outcome\": \"draw\"", "\"outcome\": \"win\"", 1);
+    let report = verify(&read("summary.json"), &PairRecords::parse(&text).unwrap()).unwrap();
+    assert!(
+        report.mismatches[0].contains("in 1 pair(s)"),
+        "{:?}",
+        report.mismatches
+    );
+    for (games, outcome) in [((0, 1, 1), "loss"), ((2, 0, 0), "win"), ((1, 1, 0), "win")] {
+        let (wins, draws, losses) = games;
+        let line = format!(
+            r#"{{"pair":0,"position_index":0,"outcome":"{outcome}","engine1_wins":{wins},"draws":{draws},"engine2_wins":{losses}}}"#
+        );
+        assert!(
+            PairRecords::parse(&line)
+                .unwrap()
+                .inconsistent_pairs()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn paired_error_is_narrower_when_colours_cancel() {
+    let records = records();
+    let paired = estimate_paired(&records);
+    let independent = estimate(records.game_counts());
+    assert!((paired.elo - independent.elo).abs() < 1e-9);
+    assert!(paired.margin < independent.margin);
+    assert!(
+        estimate_paired(&PairRecords::default())
+            .margin
+            .is_infinite()
+    );
 }

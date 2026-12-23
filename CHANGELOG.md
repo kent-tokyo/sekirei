@@ -6,6 +6,11 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Added
+
+- `sekirei-stats verify` also checks each pair's outcome against its two games,
+  and prints the game Elo with an error taken from pair scores.
+
 ### Fixed
 
 - The opening book now treats positions reached by a different move order as

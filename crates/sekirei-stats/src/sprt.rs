@@ -3,6 +3,7 @@
 //! `scripts/run_ab_match.py`.
 
 use crate::Error;
+use crate::elo::score_from_elo as score;
 use crate::records::Wdl;
 
 /// Keeps an all-win or all-loss sample away from `log10(0)`.
@@ -61,7 +62,6 @@ impl Sprt {
     /// The lower and upper LLR bounds, after checking the parameters.
     pub fn bounds(&self) -> Result<(f64, f64), Error> {
         let inside = |p: f64| p > 0.0 && p < 1.0;
-        let score = |elo: f64| 1.0 / (1.0 + 10f64.powf(-elo / 400.0));
         if !(self.elo0 < self.elo1 && inside(score(self.elo0)) && inside(score(self.elo1))) {
             return Err(Error::new("SPRT needs finite elo0 < elo1"));
         }
