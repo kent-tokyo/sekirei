@@ -13,6 +13,9 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import ModuleType
 
+# Every POST body is a few form fields or a short chat history.
+MAX_BODY_BYTES = 1024 * 1024
+
 
 def make_handler(app: ModuleType) -> type[BaseHTTPRequestHandler]:
     """Build a request handler bound to one loaded dashboard application."""
@@ -20,6 +23,48 @@ def make_handler(app: ModuleType) -> type[BaseHTTPRequestHandler]:
     class DashboardHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
+
+        def _local_hosts(self) -> set[str]:
+            port = self.server.server_address[1]
+            return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+        def _refuse(self, status: int, message: str) -> None:
+            self.close_connection = True
+            self._send_json({"error": message}, status=status)
+
+        def _allowed(self, path: str) -> bool:
+            """Keep other web pages from driving this loopback server.
+
+            A foreign Host header means DNS rebinding; a foreign Origin or a
+            cross-site fetch means another page is calling the API.
+            """
+            hosts = self._local_hosts()
+            origin = self.headers.get("Origin")
+            site = self.headers.get("Sec-Fetch-Site")
+            if (
+                self.headers.get("Host") not in hosts
+                or (origin is not None and origin not in {f"http://{h}" for h in hosts})
+                or (path.startswith("/api/") and site in ("cross-site", "same-site"))
+            ):
+                self._refuse(403, "request refused: not from this dashboard")
+                return False
+            return True
+
+        def _read_body(self) -> bytes | None:
+            """The POST body, or None after answering a request that is refused."""
+            # A cross-site page cannot send this type without a CORS preflight.
+            content_type = self.headers.get("Content-Type", "")
+            if content_type.split(";")[0].strip().lower() != "application/json":
+                self._refuse(415, "Content-Type must be application/json")
+                return None
+            try:
+                length = int(self.headers.get("Content-Length", 0) or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= MAX_BODY_BYTES:
+                self._refuse(413, "request body is too large or has a bad length")
+                return None
+            return self.rfile.read(length) if length else b"{}"
 
         def _send_json(self, obj, status=200):
             body = json.dumps(obj).encode("utf-8")
@@ -58,6 +103,8 @@ def make_handler(app: ModuleType) -> type[BaseHTTPRequestHandler]:
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             query = urllib.parse.parse_qs(parsed.query)
+            if not self._allowed(path):
+                return
             if path == "/api/status":
                 run_id = query.get("run", ["default"])[0]
                 if run_id not in app.RUNS:
@@ -137,9 +184,12 @@ def make_handler(app: ModuleType) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self):
             parsed = urllib.parse.urlparse(self.path)
+            if not self._allowed(parsed.path):
+                return
             if parsed.path in ("/api/runs", "/api/runs/attach"):
-                length = int(self.headers.get("Content-Length", 0) or 0)
-                body = self.rfile.read(length) if length else b"{}"
+                body = self._read_body()
+                if body is None:
+                    return
                 try:
                     payload = json.loads(body)
                     run_id = (
@@ -152,8 +202,9 @@ def make_handler(app: ModuleType) -> type[BaseHTTPRequestHandler]:
                     self._send_json({"error": str(error)}, status=400)
                 return
             if parsed.path == "/api/chat":
-                length = int(self.headers.get("Content-Length", 0) or 0)
-                body = self.rfile.read(length) if length else b"{}"
+                body = self._read_body()
+                if body is None:
+                    return
                 try:
                     payload = json.loads(body)
                     self._send_json({"reply": app.chat_reply(payload)})

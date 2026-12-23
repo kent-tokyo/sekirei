@@ -3,13 +3,13 @@
 [![CI](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml/badge.svg)](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/kent-tokyo/sekirei/branch/main/graph/badge.svg?flag=rust-engine)](https://codecov.io/gh/kent-tokyo/sekirei)
 [![Ask DeepWiki](docs/assets/ask-deepwiki.svg)](https://deepwiki.com/kent-tokyo/sekirei)
-[![Release](https://img.shields.io/badge/release-v0.5.6-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.6)
+[![Release](https://img.shields.io/badge/release-v0.5.7-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.7)
 [![crates.io](https://img.shields.io/crates/v/sekirei.svg)](https://crates.io/crates/sekirei)
 [![License](https://img.shields.io/crates/l/sekirei.svg)](LICENSE)
 
 [English](README.md)
 
-SekireiはPure Rustで実装した実験的な将棋エンジンです。`0.5.6`はUSIエンジン、
+SekireiはPure Rustで実装した実験的な将棋エンジンです。`0.5.7`はUSIエンジン、
 CSAクライアント、対局ランナー、ブラウザAPIを提供します。
 対局には別配布の推奨NNUE重み`nn_r7`を使います。重みがない場合は駒得評価で動きます。
 
@@ -30,10 +30,10 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 `Threads=1`、`SpecTopN=0`を指定します。`MultiPV=1`のとき、
 `SearchMode=Auto`は1ワーカーで逐次探索、複数ワーカーでLazy SMPを使います。
 
-対局には推奨重み`nn_r7`（v0.5.6のリリースに添付）を使います。公開済みのv0.5.6では
-`EvalFile`に絶対パス、`FV_SCALE=24`を指定します。現在の`main`（次のリリース）は、
-`scripts/install_default_weights.sh`で一度入れておけば`EvalFile`なしでも`isready`で読み込み
-（`FV_SCALE`の既定値は24）、見つからない場合は駒得評価で動いてその旨を`info string`で出します。
+対局には推奨重み`nn_r7`（v0.5.6のリリースに添付）を使います。
+`scripts/install_default_weights.sh`で一度入れておくと、v0.5.7からは`EvalFile`なしでも`isready`で
+読み込みます（`FV_SCALE`の既定値は24）。見つからない場合は駒得評価で動き、その旨を`info string`で
+出します。v0.5.6以前では`EvalFile`に絶対パス、`FV_SCALE=24`を指定します。
 取得先、ハッシュ、対応形式、確認済みの範囲は[NNUE重み](docs/nnue_weights.md)を参照してください。
 
 ## 利用できる機能
@@ -49,7 +49,7 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 | [sekirei-mcp](docs/mcp.md) | MCPサーバー。AIアシスタントからUSIエンジン経由で局面解析・詰み探索・合法手の列挙を行う |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN、合法手、上限付き1ワーカー解析、MultiPV、詰み解析 |
 
-ブラウザ用パッケージは`npm install sekirei-wasm@0.5.6`で導入します。
+ブラウザ用パッケージは`npm install sekirei-wasm@0.5.7`で導入します。
 評価器のバイト列を呼出側から渡せますが、重みは同梱しません。
 配布物の照合は[配布ガイド](docs/releases/npm_wasm.md)にまとめています。
 
@@ -72,8 +72,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 ## 現在の状態と文書
 
 目標は電竜戦での上位入賞です。安く回せる標準の棋力テスト（並列のpaired SPRTと固定YaneuraOuゲージ）は
-整い、それを使った最初の自己対局ネット`nn_r7`をv0.5.6で公開しました。現在（2026-12）は
-r6での探索パラメータ調整、共通機能のクレート化、大会運用の準備を進めています（[WCSC参加準備](docs/wcsc_readiness.md)）。
+整い、それを使った最初の自己対局ネット`nn_r7`をv0.5.6で公開しました。v0.5.7ではSPSAで
+探索パラメータを再調整しました（+12.7±7.6 Elo）。現在（2026-12）は探索の改善、共通機能の
+クレート化、大会運用の準備を進めています（[WCSC参加準備](docs/wcsc_readiness.md)）。
 棋力に影響しうる変更は
 [標準の棋力テスト](docs/strength_testing.md)で採否を決めます。作業ルールは[AGENTS.md](AGENTS.md)、
 それ以前の計画の到達点は[計画の棚卸し](docs/plans/README.md)にあります。

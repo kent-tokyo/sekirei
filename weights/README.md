@@ -1,7 +1,7 @@
 # NNUE downloads and loading
 
-Weights are separate from the executable. From the change after v0.5.6
-(current `main`), when `EvalFile` is not set, the engine looks for the recommended r7 file in fixed places (below) and loads it;
+Weights are separate from the executable. From v0.5.7,
+when `EvalFile` is not set, the engine looks for the recommended r7 file in fixed places (below) and loads it;
 if none is there it uses material evaluation. Run the commands below from the repository
 root. Format and release-evidence rules are in [NNUE weights](../docs/nnue_weights.md).
 

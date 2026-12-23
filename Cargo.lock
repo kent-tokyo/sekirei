@@ -382,9 +382,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.186"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libm"
@@ -589,9 +589,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.4"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags",
  "errno",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "rayon",
  "sekirei-book",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-bench"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "criterion",
  "rayon",
@@ -651,7 +651,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-book"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-core"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "rayon",
  "web-time",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-csa"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "dotenvy",
  "rayon",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-data"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-match-runner"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "sekirei-core",
  "sekirei-stats",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-mcp"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "sekirei-core",
  "serde_json",
@@ -702,21 +702,21 @@ dependencies = [
 
 [[package]]
 name = "sekirei-selfplay"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "sekirei-core",
 ]
 
 [[package]]
 name = "sekirei-stats"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "sekirei-train"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "flate2",
  "ruzstd",
@@ -731,7 +731,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-wasm"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "js-sys",
  "sekirei-core",
@@ -772,9 +772,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.150"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8014e44b4736ed0538adeecded0fce2a272f22dc9578a7eb6b2d9993c74cfb9"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",

@@ -8,14 +8,6 @@ preserves older per-change notes.
 
 ### Changed
 
-- Without `EvalFile`, the USI engine loads the recommended
-  `sekirei-halfkp-r7-v0.5.6.bin` from `SEKIREI_EVAL_FILE`, the executable's
-  directory or `~/.local/share/sekirei/` at the first `isready`, and reports
-  material evaluation when none is found. `EvalFile none` or
-  `SEKIREI_EVAL_FILE=none` keeps material evaluation; `sekirei-match` sets the
-  latter for the engines it starts.
-- `FV_SCALE` defaults to 24 (USI and `sekirei-csa`), the scale of every
-  HalfKP weight Sekirei distributes. Networks trained for 16 must set it.
 - `sekirei-csa` uses the USI engine's time policy by default
   (`--time-policy standard`): a hard limit plus a soft limit after which the
   search stops once the best move is stable. Before, every move spent one
@@ -26,6 +18,53 @@ preserves older per-change notes.
 - `sekirei-csa` reads `Max_Moves` from the Game_Summary. Under the standard
   time policy, once fewer than 30 of our moves remain before that limit, the
   clock is spread over the moves actually left instead of 30.
+  Standard SPRT (Standard vs CsaLegacy, 180:1 Fischer): H1 after 2,356 pairs,
+  +19.7±9.9 Elo (#323).
+
+### Security
+
+- A CSA position line with non-ASCII text no longer crashes `sekirei-csa`.
+- SFEN and CSA positions with impossible piece counts no longer crash the
+  engine: hands over a set's size and totals that would overflow are rejected,
+  and smaller excesses are evaluated safely.
+- `sekirei-csa` bounds the position block and strips control characters from
+  logged server lines.
+- `serde_json` and `rustix` updated for published advisories.
+- The local gate dashboard refuses requests made by other web pages.
+- Workflows pin actions to commits and limit where publish tokens are visible.
+
+## [0.5.7] – 2026-12-23
+
+Version 0.5.7 retunes the search (+12.7±7.6 Elo in the standard SPRT), loads
+the recommended r7 weight without `EvalFile` once it is installed, and replaces
+the `lineprior`, `shogiesa-core` and `veridict` dependencies with Sekirei's own
+crates. `sekirei-stats`, `sekirei-data` and `sekirei-book` are published on
+crates.io for the first time. The recommended weight is still the v0.5.6 asset.
+
+### Changed
+
+- Fourteen pruning and reduction parameters of the main search were retuned
+  with SPSA using r6. Standard SPRT: H1 after 4,025 pairs, +12.7±7.6 Elo (#333).
+- Without `EvalFile`, the USI engine loads the recommended
+  `sekirei-halfkp-r7-v0.5.6.bin` from `SEKIREI_EVAL_FILE`, the executable's
+  directory or `~/.local/share/sekirei/` at the first `isready`, and reports
+  material evaluation when none is found. `EvalFile none` or
+  `SEKIREI_EVAL_FILE=none` keeps material evaluation; `sekirei-match` sets the
+  latter for the engines it starts.
+- `FV_SCALE` defaults to 24 (USI and `sekirei-csa`), the scale of every
+  HalfKP weight Sekirei distributes. Networks trained for 16 must set it.
+- `sekirei-match gate` and `summarize` now use `sekirei-stats` instead of
+  `veridict`, which is no longer a dependency. Verdicts, reasons, stop positions
+  and intervals match `veridict` 0.19.7; output lines start with `stats:`
+  instead of `veridict:`. `sekirei-stats` is now a published crate, and the
+  `verify_pairing` example was removed.
+
+### Removed
+
+- The unused `shogiesa`-based training pipeline:
+  `train_with_shogiesa_quietset.sh`, `train_with_loss_mining.sh`,
+  `redo_quietset_bc.sh`, their helpers and `verify-shogiesa-label-run`.
+  `train --positions` still reads existing datasets.
 
 ### Added
 
@@ -41,15 +80,6 @@ preserves older per-change notes.
   (`export_gate_observations.py`, `validate_gate_observations`) was removed.
 - `sekirei-data`, the position record JSONL reader `sekirei-train` now uses in
   place of `shogiesa-core`, which is no longer a dependency.
-- Removed the unused `shogiesa`-based training pipeline:
-  `train_with_shogiesa_quietset.sh`, `train_with_loss_mining.sh`,
-  `redo_quietset_bc.sh`, their helpers and `verify-shogiesa-label-run`.
-  `train --positions` still reads existing datasets.
-- `sekirei-match gate` and `summarize` now use `sekirei-stats` instead of
-  `veridict`, which is no longer a dependency. Verdicts, reasons, stop positions
-  and intervals match `veridict` 0.19.7; output lines start with `stats:`
-  instead of `veridict:`. `sekirei-stats` is now a published crate, and the
-  `verify_pairing` example was removed.
 - `sekirei-stats`, the first step in replacing `veridict`: a Pure Rust paired
   SPRT and Elo, and a command that re-judges a match run from its pair records.
 - `run_parallel_sprt.py --resume` continues a cut-off SPRT when binaries,

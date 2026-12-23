@@ -24,13 +24,13 @@ WCSC37の規定は2026-12-03時点で未公表なので、[第36回の参加者�
 |---|---|---|
 | 任意の局面・手番から開始 | 済 | CSA: サーバの`BEGIN Position`（P1〜P9・PI・駒打ち・手番・指し手列）を読む。USI: `position sfen ... moves ...` |
 | 残り時間を指定して再開 | 済 | CSA: `BEGIN Position`の各手の`,T<秒>`を両者の持ち時間から差し引く（[#307](https://github.com/kent-tokyo/sekirei/pull/307)）。USI: `go btime wtime binc winc` |
-| 対局の中断 | 済 | CSA: `%CHUDAN`・`#CHUDAN`を受けて終了し、`--loop`で再接続。サーバが`REJECT`の後に接続を切っても再接続して次の対局を待つ（Floodgateの挙動、[#324](https://github.com/kent-tokyo/sekirei/pull/324)、v0.5.6より後）。USI: `stop`、`gameover` |
+| 対局の中断 | 済 | CSA: `%CHUDAN`・`#CHUDAN`を受けて終了し、`--loop`で再接続。サーバが`REJECT`の後に接続を切っても再接続して次の対局を待つ（Floodgateの挙動、[#324](https://github.com/kent-tokyo/sekirei/pull/324)、v0.5.7から）。USI: `stop`、`gameover` |
 | 局面と残り時間の表示 | 済 | `sekirei-csa`が開始時と毎手、局面図（CSA形式）と先後の残り時間を標準エラーへ出す（#307）。手入力時はGUIが表示 |
 | 指し手と消費時間の記録 | 済 | `--record-dir`のCSA棋譜に`+7776FU,T3`の形で各手の消費時間を残す（#307） |
 | ログ・棋譜の書き込み失敗 | 済 | 標準エラーへの書き込み失敗（ディスク満杯など）では止まらず、失った行数を復旧後に1行で報告する。大会では`--record-failure continue`を付け、棋譜の書き込み失敗でも対局を続ける（失敗は1回だけ報告し、以降その局の棋譜は書かない）。既定の`abort`は学習データ収集用 |
 | 手入力対局 | 済 | USIエンジン`sekirei`をShogiHome・将棋所などのGUIに登録し、相手の手を人が入力する。任意局面・残り時間もGUIで設定する |
 | 入玉宣言 | 済 | `--entering-king-rule csa27`（27点法）。37回の規定で方式を確認する |
-| 時間管理 | 対応中 | `sekirei-csa`は現在、毎手「増分の4/5＋残り時間の1/30（増分の3倍まで）」を使い切り（15分＋5秒で約19秒）、USIエンジンのような早めに指す判断（ソフトリミット）がない。USIと同じ時間管理を使う[#323](https://github.com/kent-tokyo/sekirei/pull/323)は標準SPRT待ち（クラウドでの途中経過は有利だが、環境の再起動で3回中断したため、Macで最初からやり直す）。H1採択でマージする |
+| 時間管理 | 済 | `sekirei-csa`はUSIと同じ時間管理（ハードリミットと、最善手が安定したら早く指すソフトリミット）を使う。以前は毎手固定の時間を使い切っていた（15分＋5秒で約19秒）。`--time-policy legacy`で戻せる。標準SPRT（180:1）でH1採択、+19.7±9.9 Elo（[#323](https://github.com/kent-tokyo/sekirei/pull/323)、2026-12-23）。実際の15分＋5秒の対局での確認は未実施 |
 | 最大手数 | 済 | Game_Summaryの`Max_Moves`を読み、残り手数が30手を切ると持ち時間をその手数で配分する（`--time-policy standard`）。512手の内部上限は安全装置として残す。37回の手数制限を確認する |
 
 ## 試験

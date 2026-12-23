@@ -173,7 +173,8 @@ pub fn hand_feature(
     }
     let (friend, enemy) = HAND_BASE[kind.index()];
     let base = if color == perspective { friend } else { enemy };
-    let bona = base as usize + count as usize - 1;
+    // Extra pieces share the last slot, as in `nnue::hand_feature_index`.
+    let bona = base as usize + count.min(crate::nnue::HAND_MAX[kind.index()]) as usize - 1;
     Some(format_square(king, perspective) * PIECE_FEATURES + bona)
 }
 
