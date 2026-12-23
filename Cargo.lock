@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "rayon",
  "sekirei-book",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-bench"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "criterion",
  "rayon",
@@ -651,7 +651,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-book"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-core"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "rayon",
  "web-time",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-csa"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "dotenvy",
  "rayon",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-data"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-match-runner"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "sekirei-core",
  "sekirei-stats",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-mcp"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "sekirei-core",
  "serde_json",
@@ -702,21 +702,21 @@ dependencies = [
 
 [[package]]
 name = "sekirei-selfplay"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "sekirei-core",
 ]
 
 [[package]]
 name = "sekirei-stats"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "sekirei-train"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "flate2",
  "ruzstd",
@@ -731,7 +731,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-wasm"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "js-sys",
  "sekirei-core",
