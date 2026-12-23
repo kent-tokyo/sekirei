@@ -4178,7 +4178,7 @@ mod tests {
         fn compare() {
             let mut totals = [(0_u64, 0_u64); 2];
             for sfen in std::iter::once(crate::sfen::STARTPOS_SFEN).chain(SEE_CAPTURE_FIXTURES) {
-                for depth in [6, 8] {
+                for depth in [6, 8, 10] {
                     let mut results = Vec::new();
                     for enabled in [0, 1] {
                         assert!(p::set("V2_PC_SEE_BOUND", enabled));
@@ -4255,7 +4255,7 @@ mod tests {
             assert!(totals[1].1 > 0);
             // Require a natural opportunity, without changing search windows or margins.
             eprintln!(
-                "ProbCut material identity: searches=16 depth=6,8 comparisons_off={} comparisons_on={} exact_skipped_on={}",
+                "ProbCut material identity: searches=24 depth=6,8,10 comparisons_off={} comparisons_on={} exact_skipped_on={}",
                 totals[0].0, totals[1].0, totals[1].1
             );
         }
