@@ -1028,7 +1028,7 @@ fn main() {
                 min_rate: args.min_rate,
                 max_ply: args.book_max_ply,
                 min_count: args.book_min_count,
-                output_format: "sekirei-book-jsonl-v1",
+                output_format: "sekirei-book-jsonl-v2",
             },
             build_config: &report.config,
             build_config_fingerprint: report.config_fingerprint,

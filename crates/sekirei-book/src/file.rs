@@ -3,9 +3,10 @@ use std::io::{self, BufRead, Write};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Action, BuildConfig, VERSION, rank};
+use crate::{Action, BuildConfig, VERSION, position_key, rank};
 
-const SCHEMA_VERSION: u32 = 1;
+/// Written by [`save`]: positions are keyed without the move number.
+const SCHEMA_VERSION: u32 = 2;
 
 /// What a book's header line says about how it was made.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +46,8 @@ pub struct Fingerprint {
 pub struct Book {
     header: Option<Header>,
     positions: HashMap<String, Vec<Action>>,
+    /// Whether positions are stored under [`position_key`].
+    keyed: bool,
 }
 
 impl Book {
@@ -65,30 +68,42 @@ impl Book {
 
     /// Candidate moves of a position, best first; empty if it is not known.
     pub fn actions(&self, state: &str) -> &[Action] {
+        let state = if self.keyed {
+            position_key(state)
+        } else {
+            state
+        };
         self.positions.get(state).map_or(&[], Vec::as_slice)
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct Entry {
     state: String,
     /// Recent moves the entry is conditioned on; unused here, always empty in
     /// the books this crate writes.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     context: Vec<String>,
     actions: Vec<Action>,
 }
 
-fn validate(entry: &Entry) -> Result<(), &'static str> {
-    if entry.state.is_empty() {
+/// [`Entry`] as written, borrowing what it serializes.
+#[derive(Serialize)]
+struct EntryRef<'a> {
+    state: &'a str,
+    actions: &'a [Action],
+}
+
+fn validate(state: &str, context: &[String], actions: &[Action]) -> Result<(), &'static str> {
+    if state.is_empty() {
         return Err("state must not be empty");
     }
-    if entry.context.iter().any(String::is_empty) {
+    if context.iter().any(String::is_empty) {
         return Err("context actions must not be empty");
     }
     let unit = |value: f64| (0.0..=1.0).contains(&value);
-    let mut names = HashSet::new();
-    for action in &entry.actions {
+    let mut names = HashSet::with_capacity(actions.len());
+    for action in actions {
         if action.action.is_empty() || !names.insert(action.action.as_str()) {
             return Err("actions must be non-empty and unique");
         }
@@ -113,39 +128,56 @@ fn invalid(line: usize, message: impl std::fmt::Display) -> io::Error {
 }
 
 /// Read a book.
-pub fn load(reader: impl BufRead) -> io::Result<Book> {
+pub fn load(mut reader: impl BufRead) -> io::Result<Book> {
     let mut book = Book::default();
-    let mut seen = HashSet::new();
-    for (index, line) in reader.lines().enumerate() {
-        let line = line?;
-        let number = index + 1;
-        if line.trim().is_empty() {
+    // Entries conditioned on earlier moves are only checked for duplicates.
+    let mut conditioned = HashSet::new();
+    let mut line = String::new();
+    let mut number = 0;
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        number += 1;
+        let text = line.trim_end_matches(['\r', '\n']);
+        if text.trim().is_empty() {
             continue;
         }
-        if index == 0
-            && let Ok(header) = serde_json::from_str::<Header>(&line)
+        if number == 1
+            && let Ok(header) = serde_json::from_str::<Header>(text)
         {
-            if let Header::Versioned(versioned) = &header
-                && versioned.schema_version != SCHEMA_VERSION
-            {
+            if let Header::Versioned(versioned) = &header {
                 let found = versioned.schema_version;
-                return Err(invalid(
-                    number,
-                    format!("unsupported prior-book schema version {found}"),
-                ));
+                if !(1..=SCHEMA_VERSION).contains(&found) {
+                    return Err(invalid(
+                        number,
+                        format!("unsupported prior-book schema version {found}"),
+                    ));
+                }
+                book.keyed = found >= 2;
             }
             book.header = Some(header);
             continue;
         }
         let mut entry: Entry =
-            serde_json::from_str(&line).map_err(|error| invalid(number, error))?;
-        validate(&entry).map_err(|error| invalid(number, error))?;
-        if !seen.insert((entry.context.clone(), entry.state.clone())) {
-            return Err(invalid(number, "duplicate position"));
+            serde_json::from_str(text).map_err(|error| invalid(number, error))?;
+        validate(&entry.state, &entry.context, &entry.actions)
+            .map_err(|error| invalid(number, error))?;
+        if book.keyed {
+            entry.state = match position_key(&entry.state) {
+                key if key.len() == entry.state.len() => entry.state,
+                key => key.to_string(),
+            };
         }
-        if entry.context.is_empty() {
+        let fresh = if entry.context.is_empty() {
             entry.actions.sort_by(rank);
-            book.positions.insert(entry.state, entry.actions);
+            book.positions.insert(entry.state, entry.actions).is_none()
+        } else {
+            conditioned.insert((entry.context, entry.state))
+        };
+        if !fresh {
+            return Err(invalid(number, "duplicate position"));
         }
     }
     Ok(book)
@@ -174,12 +206,11 @@ pub fn save(
     serde_json::to_writer(&mut writer, &header)?;
     writer.write_all(b"\n")?;
     for (state, actions) in positions {
-        let entry = Entry {
-            state: state.clone(),
-            context: Vec::new(),
-            actions: actions.clone(),
-        };
-        validate(&entry).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        // A version 2 book is looked up without the move number.
+        let state = position_key(state);
+        validate(state, &[], actions)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let entry = EntryRef { state, actions };
         serde_json::to_writer(&mut writer, &entry)?;
         writer.write_all(b"\n")?;
     }
@@ -238,8 +269,28 @@ mod tests {
     }
 
     #[test]
+    fn only_version_two_ignores_the_move_number() {
+        let sfen_entry = ENTRY.replace("\"state\":\"s\"", "\"state\":\"9/9 b - 3\"");
+        let header = |version| {
+            format!(
+                "{{\"prior_book_schema_version\":{version},\"producer_version\":\"x\",\"build_config\":{{}},\"build_config_fingerprint\":1}}\n"
+            )
+        };
+        let old = read(&format!("{}{sfen_entry}", header(1))).unwrap();
+        assert!(old.actions("9/9 b - 5").is_empty());
+        assert_eq!(old.actions("9/9 b - 3").len(), 2);
+
+        let new = read(&format!("{}{sfen_entry}", header(2))).unwrap();
+        assert_eq!(new.actions("9/9 b - 5").len(), 2);
+
+        let later = sfen_entry.replace("b - 3", "b - 9");
+        assert!(read(&format!("{}{sfen_entry}\n{later}", header(2))).is_err());
+        assert!(read(&format!("{}{sfen_entry}\n{later}", header(1))).is_ok());
+    }
+
+    #[test]
     fn rejects_bad_files() {
-        let future = r#"{"prior_book_schema_version":2,"producer_version":"x","build_config":{},"build_config_fingerprint":1}"#;
+        let future = r#"{"prior_book_schema_version":3,"producer_version":"x","build_config":{},"build_config_fingerprint":1}"#;
         for bad in [
             future.to_string(),
             "x".to_string(),
