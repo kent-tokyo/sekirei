@@ -1,0 +1,69 @@
+{
+  "schema": "sekirei.release-manifest.v1",
+  "release": "v0.5.7",
+  "commit": "08f2caec69d7f82fef77cf9eedcbada6e9931924",
+  "branch_at_release": "main",
+  "candidate_state": "release preparation; not yet published",
+  "packages": {
+    "sekirei": "0.5.7",
+    "sekirei-core": "0.5.7",
+    "sekirei-stats": "0.5.7",
+    "sekirei-data": "0.5.7",
+    "sekirei-book": "0.5.7",
+    "sekirei-bench": "0.5.7",
+    "sekirei-csa": "0.5.7",
+    "sekirei-match-runner": "0.5.7",
+    "sekirei-train": "0.5.7"
+  },
+  "dependencies": {},
+  "toolchain": "rustc 1.97.0 (2d8144b78 2026-07-07); crates.io workflow uses stable",
+  "binary": {
+    "path": "target/release/sekirei",
+    "sha256": "174549154c3ffa4a2b82e98f983c3d35345867c1db0c40cbdde560784ff03f95"
+  },
+  "publish": {
+    "workflow_run": null,
+    "registry": "crates.io",
+    "status": "planned",
+    "crates": [
+      "sekirei",
+      "sekirei-core",
+      "sekirei-stats",
+      "sekirei-data",
+      "sekirei-book",
+      "sekirei-bench",
+      "sekirei-csa",
+      "sekirei-match-runner",
+      "sekirei-train"
+    ]
+  },
+  "webassembly": {
+    "package": "sekirei-wasm",
+    "version": "0.5.7",
+    "registry": "github-release",
+    "asset": "sekirei-wasm-0.5.7.tgz",
+    "url": "https://github.com/kent-tokyo/sekirei/releases/download/v0.5.7/sekirei-wasm-0.5.7.tgz",
+    "status": "planned",
+    "npm_registry_status": "not_published"
+  },
+  "internal_measurement": {
+    "spec_top_n": 0,
+    "threads": 1,
+    "parallel": 1,
+    "status": "release_preparation",
+    "strength_claim": false,
+    "evaluator": "native USI smoke with material and with nn_r7",
+    "results": "The release-mode USI binary built from preparation commit 08f2caec69d7f82fef77cf9eedcbada6e9931924 answered usiok and readyok, searched with material evaluation, and loaded sekirei-halfkp-r7-v0.5.6.bin without EvalFile (path from SEKIREI_EVAL_FILE). Playing-strength evidence for the retuned search parameters is the standard SPRT recorded in docs/strength_testing.md (#333), not this smoke test."
+  },
+  "external_opponents": {
+    "status": "excluded_from_release_evidence",
+    "configuration": "No external engine, evaluator, weights, labels or derived positions were used to tune or accept the search parameters; the SPSA and SPRT games were Sekirei against Sekirei with Sekirei's own nn_r6."
+  },
+  "known_limitations": [
+    "Local binary checksum identifies the preparation build, not distributed byte identity or playing strength.",
+    "nn_r7 stays a separate v0.5.6 release asset; executables and crates do not embed it and use material evaluation when it is not installed.",
+    "The search retuning was measured at one thread and 200 ms per move with nn_r6; its effect with nn_r7, more threads or longer time controls was not measured.",
+    "The YaneuraOu gauge was not run for v0.5.7.",
+    "Parallel search can vary by scheduler; deterministic diagnostics require one thread and SpecTopN=0."
+  ]
+}

@@ -85,6 +85,9 @@ are history. Do not resume a "next step" from them unless the user asks.
   (such as `FLOODGATE_TRIP`). Large data lives outside Git; cold archives go to
   `/Volumes/ESD-EPA/Projects/sekirei_data`, with hashes checked before deleting
   local copies.
+- After each data generation or training run, copy the raw data, weights and logs
+  to that SSD and to the private repository `kent-tokyo/sekirei-data-archive`,
+  check the hashes, and record both in [NNUE lineage](docs/nnue_lineage.md).
 - Publishing a weight or a release needs the user's explicit approval each time.
 - Phase out `lineprior`, `shogiesa` (including `shogiesa-core`) and `veridict`.
   Avoid new dependencies on them. Move needed features into Sekirei crates

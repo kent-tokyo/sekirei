@@ -1,8 +1,8 @@
 # NNUE weights
 
-From the change after v0.5.6 (current `main`), Sekirei loads the recommended r7
+From v0.5.7, Sekirei loads the recommended r7
 weight from fixed paths without `EvalFile` when it is installed there, and
-otherwise uses material evaluation. The published v0.5.6 engine needs an
+otherwise uses material evaluation. v0.5.6 and earlier need an
 explicit `EvalFile` and `FV_SCALE=24`. Weight
 files are separate from the MIT OR Apache-2.0 source. Each needs its own license,
 checksum, provenance, and evidence. Private data and unpublished weights stay
