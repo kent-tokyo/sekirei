@@ -3818,6 +3818,34 @@ mod tests {
     }
 
     #[test]
+    fn oversized_position_block_aborts_the_game() {
+        use sekirei_core::search::Searcher;
+        use sekirei_core::tt::Tt;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let lines = "'\n".repeat(super::MAX_POSITION_LINES + 1);
+        write!(server, "Game_ID:a\nYour_Turn:+\nBEGIN Position\n{lines}").unwrap();
+        let mut client = CsaClient {
+            reader: CsaLineReader::new(stream.try_clone().unwrap()),
+            writer: stream,
+            searcher: Searcher::new(Tt::new(1)),
+            config: Config::default(),
+            status_state: "connected",
+            status_event: None,
+            status_details: RuntimeStatusDetails::default(),
+            awaiting_aborted_game_result: false,
+            saw_game_reject: false,
+        };
+        assert_eq!(client.play_game().unwrap(), GameResult::Aborted);
+        assert_eq!(
+            client.status_details.terminal_stop_reason.as_deref(),
+            Some("invalid_game_summary")
+        );
+    }
+
+    #[test]
     fn accepted_summary_rejects_invalid_position_and_manifest_destination() {
         use sekirei_core::search::Searcher;
         use sekirei_core::tt::Tt;
