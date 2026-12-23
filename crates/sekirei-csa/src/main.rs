@@ -60,12 +60,13 @@ fn run() -> i32 {
         std::process::exit(64);
     });
 
-    if let Some(threads) = config.threads
-        && let Err(error) = rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build_global()
-    {
-        sekirei_core::elog!("[csa] failed to configure {threads} Rayon workers: {error}");
+    // Parallel search runs on the Rayon workers, which need the same stack as
+    // the recursive search assumes.
+    let pool = rayon::ThreadPoolBuilder::new()
+        .stack_size(sekirei_core::search::RECURSIVE_SEARCH_STACK_BYTES)
+        .num_threads(config.threads.unwrap_or(0));
+    if let Err(error) = pool.build_global() {
+        sekirei_core::elog!("[csa] failed to configure Rayon workers: {error}");
         return 64;
     }
     sekirei_core::elog!("[csa] Rayon workers {}", rayon::current_num_threads());
