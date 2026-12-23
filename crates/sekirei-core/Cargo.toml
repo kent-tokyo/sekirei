@@ -11,6 +11,16 @@ rayon = "1"
 sekirei-types = { version = "0.5.7", path = "../sekirei-types" }
 web-time = "1.1"
 
+# cargo-semver-checks cannot follow a re-export into another crate
+# (obi1kenobi/cargo-semver-checks#638), so it reports the modules and types that
+# moved to sekirei-types as removed. tests/public_paths.rs compiles their old
+# paths. While these are off, the removal of any module, enum or struct of this
+# crate goes undetected; turn them back on once the tool can see the re-exports.
+[package.metadata.cargo-semver-checks.lints]
+enum_missing = "allow"
+struct_missing = "allow"
+module_missing = "allow"
+
 [features]
 # Search constants become run-time settable (USI options T_<NAME>) for
 # self-play tuning. Never enabled in release builds.
