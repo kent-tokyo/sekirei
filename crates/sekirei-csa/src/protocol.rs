@@ -993,7 +993,7 @@ impl CsaClient {
             }
         };
         let trimmed = line.trim_end().to_string();
-        sekirei_core::elog!("[csa] << {trimmed}");
+        sekirei_core::elog!("[csa] << {}", printable(&trimmed));
         let event = match classify_server_line(&trimmed) {
             ServerLine::Terminal(_) => "terminal",
             ServerLine::Event(_) => "event",
@@ -1187,6 +1187,11 @@ impl CsaClient {
             } else if line == "END Position" {
                 in_position = false;
             } else if in_position {
+                if position_lines.len() >= MAX_POSITION_LINES {
+                    sekirei_core::elog!("[csa] position block is too long");
+                    self.stop_for_protocol_error("invalid_game_summary");
+                    return Ok(GameResult::Aborted);
+                }
                 position_lines.push(line);
             }
         }
@@ -2357,6 +2362,17 @@ impl Drop for GameRecord {
     }
 }
 
+/// Upper bound on a `BEGIN Position` block: the board plus one line per move of
+/// a resumed game, with ample room to spare.
+const MAX_POSITION_LINES: usize = 4096;
+
+/// A server line made safe to show on a terminal.
+fn printable(line: &str) -> String {
+    line.chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect()
+}
+
 fn parse_game_end(line: &str) -> GameResult {
     if line.contains("WIN") {
         GameResult::Win
@@ -2603,6 +2619,11 @@ mod tests {
             clocks_after_position_history(&lines, Color::Black, ours, opponent),
             Some((60_000, 58_500, 2))
         );
+    }
+
+    #[test]
+    fn server_lines_are_printed_without_control_characters() {
+        assert_eq!(super::printable("#WIN\u{1b}[2J\u{7}"), "#WIN?[2J?");
     }
 
     #[test]

@@ -6,6 +6,18 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Security
+
+- A CSA position line with non-ASCII text no longer crashes `sekirei-csa`.
+- SFEN and CSA positions with impossible piece counts no longer crash the
+  engine: hands over a set's size and totals that would overflow are rejected,
+  and smaller excesses are evaluated safely.
+- `sekirei-csa` bounds the position block and strips control characters from
+  logged server lines.
+- `serde_json` and `rustix` updated for published advisories.
+- The local gate dashboard refuses requests made by other web pages.
+- Workflows pin actions to commits and limit where publish tokens are visible.
+
 ### Changed
 
 - Without `EvalFile`, the USI engine loads the recommended
