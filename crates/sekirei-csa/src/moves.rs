@@ -545,6 +545,24 @@ mod tests {
     }
 
     #[test]
+    fn malformed_initial_boards_and_move_colors_are_rejected() {
+        let mut board = Board::startpos();
+        assert!(super::csa_to_move(&mut board, "*7776FU").is_none());
+        let wide = format!("P1{}xx", " * ".repeat(9));
+        for lines in [
+            vec!["PI".to_string(), "PI".to_string()],
+            vec!["PI82H".to_string()],
+            vec!["PI".to_string(), "P1".to_string()],
+            vec![wide],
+        ] {
+            assert!(
+                super::base_board_from_csa_position(&lines).is_err(),
+                "{lines:?}"
+            );
+        }
+    }
+
+    #[test]
     fn csa_diagram_round_trips_through_the_position_parser() {
         let sfen = "lnsgk2nl/1r4gs1/p1pppp1pp/1p4p2/7P1/2P6/PP1PPPP1P/1SG4R1/LN2KGSNL b Bb 11";
         let board = Board::from_sfen(sfen).unwrap();

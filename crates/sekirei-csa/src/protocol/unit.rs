@@ -3463,3 +3463,49 @@ fn test_metadata() -> RecordMetadata<'static> {
         run_manifest: None,
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_at_the_final_flush_marks_record_and_analysis_unhealthy() {
+    use std::fs::OpenOptions;
+    use std::io::{BufWriter, Write};
+
+    let full = || {
+        let file = OpenOptions::new().write(true).open("/dev/full").unwrap();
+        let mut writer = BufWriter::new(file);
+        writer.write_all(b"buffered").unwrap();
+        writer
+    };
+    let mut log = super::AnalysisLog {
+        writer: full(),
+        write_failed: false,
+    };
+    log.finish();
+    assert!(!log.healthy());
+    log.finish();
+
+    let mut record = super::GameRecord {
+        writer: full(),
+        analysis: None,
+        ply: 0,
+        result_written: false,
+        write_failed: false,
+        best_effort: false,
+    };
+    record.finish();
+    assert!(!record.healthy());
+}
+
+#[test]
+fn best_effort_recording_continues_without_an_analysis_log() {
+    let root = unique_test_directory("best-effort-no-analysis");
+    fs::create_dir_all(&root).unwrap();
+    let blocked = root.join("analysis");
+    fs::write(&blocked, "a file, not a directory").unwrap();
+    let record =
+        super::GameRecord::open(&root.join("records"), test_metadata(), Some(&blocked), true)
+            .unwrap();
+    assert!(record.analysis.is_none() && record.healthy());
+    drop(record);
+    fs::remove_dir_all(root).unwrap();
+}
