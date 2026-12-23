@@ -29,11 +29,40 @@ preserves older per-change notes.
 
 ### Added
 
+- `sekirei-mcp`, a stdio Model Context Protocol server. It drives the
+  `sekirei` USI engine and offers `analyze_position` (MultiPV), `solve_mate`,
+  `legal_moves` and `engine_info` to MCP clients. See `docs/mcp.md`.
+- `sekirei-selfplay`: `gensfen` and `halfkp_pack` moved here from
+  `sekirei-core` examples (`cargo run --release -p sekirei-selfplay --bin
+  gensfen`). Their output is unchanged.
+- `sekirei-book`, the opening book builder and reader that replaces
+  `lineprior`, which is no longer a dependency. Books written by `lineprior`
+  still load. The gate observation export for `lineprior`
+  (`export_gate_observations.py`, `validate_gate_observations`) was removed.
+- `sekirei-data`, the position record JSONL reader `sekirei-train` now uses in
+  place of `shogiesa-core`, which is no longer a dependency.
+- Removed the unused `shogiesa`-based training pipeline:
+  `train_with_shogiesa_quietset.sh`, `train_with_loss_mining.sh`,
+  `redo_quietset_bc.sh`, their helpers and `verify-shogiesa-label-run`.
+  `train --positions` still reads existing datasets.
+- `sekirei-match gate` and `summarize` now use `sekirei-stats` instead of
+  `veridict`, which is no longer a dependency. Verdicts, reasons, stop positions
+  and intervals match `veridict` 0.19.7; output lines start with `stats:`
+  instead of `veridict:`. `sekirei-stats` is now a published crate, and the
+  `verify_pairing` example was removed.
+- `sekirei-stats`, the first step in replacing `veridict`: a Pure Rust paired
+  SPRT and Elo, and a command that re-judges a match run from its pair records.
+- `run_parallel_sprt.py --resume` continues a cut-off SPRT when binaries,
+  weights, settings and host are unchanged, and `spsa.py --baseline nnue` tunes
+  search parameters with an NNUE weight.
 - `scripts/install_default_weights.sh` downloads r7, checks both SHA-256
   values and installs it where the engine finds it.
 
 ### Fixed
 
+- `sekirei-csa --loop --max-games` now reconnects after a server `REJECT`.
+  Floodgate closes the connection after rejecting a game, and the client used
+  to exit with a run error before playing any game.
 - `sekirei-csa` and `sekirei` no longer panic when standard error cannot be
   written (for example a full disk); dropped lines are counted and reported
   once writing works again.

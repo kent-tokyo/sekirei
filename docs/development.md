@@ -25,6 +25,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 最初のコマンドはNNUE増分更新の例です。変更箇所に合わせて対象を選びます。
+USIエンジンは`EvalFile`がないとr7を既定の場所から読み込むので、エンジンを起動するテストや対局ツールは
+`SEKIREI_EVAL_FILE=none`を設定して駒得評価に固定します（`sekirei-match`は自動で設定します）。
 並行して重いビルドを起動せず、このMacの空き容量・メモリ・他の実行中処理を確認します。
 
 CIのRust行カバレッジは98%以上です。ローカルで同じ確認を行う場合：
@@ -36,6 +38,17 @@ bash scripts/check_rust_coverage.sh
 `cargo-llvm-cov 0.8.7`、`llvm-tools-preview`、`jq`が必要です。
 CIでは`sekirei-core`の公開APIをv0.3.73と比較します。
 WASM固有の検証は[WASM README](../crates/sekirei-wasm/README.md)を参照してください。
+
+## 対局結果を照合する
+
+`sekirei-stats`は、`run_parallel_sprt.py`の出力ディレクトリを読み直して、
+組数・Elo・LLR・判定が`pairs.jsonl`と一致するかを確認します（不一致は終了コード1）。
+`positions`は成績の悪い開始局面を並べます。対局の停止判定は引き続きPythonが行います。
+
+```bash
+cargo run --release -p sekirei-stats -- verify target/sprt/<変更名>
+cargo run --release -p sekirei-stats -- positions target/sprt/<変更名> 20
+```
 
 ## 実験・公開の記録
 

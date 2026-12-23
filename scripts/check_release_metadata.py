@@ -14,6 +14,9 @@ from validate_release_manifest import validate as validate_release_manifest
 ROOT = Path(__file__).resolve().parent.parent
 PUBLISHED_MANIFESTS = {
     "sekirei-core": ROOT / "crates/sekirei-core/Cargo.toml",
+    "sekirei-stats": ROOT / "crates/sekirei-stats/Cargo.toml",
+    "sekirei-data": ROOT / "crates/sekirei-data/Cargo.toml",
+    "sekirei-book": ROOT / "crates/sekirei-book/Cargo.toml",
     "sekirei-bench": ROOT / "crates/sekirei-bench/Cargo.toml",
     "sekirei-csa": ROOT / "crates/sekirei-csa/Cargo.toml",
     "sekirei-match-runner": ROOT / "crates/sekirei-match-runner/Cargo.toml",
@@ -21,7 +24,14 @@ PUBLISHED_MANIFESTS = {
     "sekirei": ROOT / "crates/sekirei-usi/Cargo.toml",
 }
 WASM_MANIFEST = ROOT / "crates/sekirei-wasm/Cargo.toml"
-WORKSPACE_MANIFESTS = {**PUBLISHED_MANIFESTS, "sekirei-wasm": WASM_MANIFEST}
+MCP_MANIFEST = ROOT / "crates/sekirei-mcp/Cargo.toml"
+SELFPLAY_MANIFEST = ROOT / "crates/sekirei-selfplay/Cargo.toml"
+WORKSPACE_MANIFESTS = {
+    **PUBLISHED_MANIFESTS,
+    "sekirei-wasm": WASM_MANIFEST,
+    "sekirei-mcp": MCP_MANIFEST,
+    "sekirei-selfplay": SELFPLAY_MANIFEST,
+}
 
 
 def has_matching_tag(expected: str, tags: list[str]) -> bool:

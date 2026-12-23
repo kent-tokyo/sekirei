@@ -102,7 +102,7 @@ POSITION_PRESETS = {
 }
 DEFAULT_POSITIONS_PRESET = "quick"
 DEFAULT_GAMES_PER_POSITION = 4
-# Mirrors --min-diversity-ratio's default in crates/sekirei-match-runner/src/main.rs
+# Mirrors --min-diversity-ratio's default in crates/sekirei-match-runner/src/cli/
 # (also mirrored client-side as MIN_DIVERSITY_RATIO in SHELL_HTML).
 MIN_DIVERSITY_RATIO = 0.3
 
@@ -1021,7 +1021,7 @@ def get_todo_items():
 
 def get_history_data():
     files = sorted(
-        # *.verdict.json sidecars (crates/sekirei-match-runner/src/main.rs's
+        # *.verdict.json sidecars (crates/sekirei-match-runner/src/cli/'s
         # write_verdict_sidecar) live right next to their result file and
         # match this same glob -- exclude them here, read per-result below.
         (p for p in glob.glob(os.path.join(RESULTS_DIR, "*.json")) if not p.endswith(".verdict.json")),
@@ -1078,7 +1078,7 @@ def get_history_data():
                 "engine2_wins": r.get("engine2_wins"),
                 "compared": compared_label(r),
                 # .get() tolerates result files predating diversity metrics
-                # (see crates/sekirei-match-runner/src/main.rs) -- None, not 0.
+                # (see crates/sekirei-match-runner/src/cli/) -- None, not 0.
                 "diversity_ratio": r.get("diversity_ratio"),
                 "unique_prefix10": r.get("unique_prefix10"),
                 "unique_prefix20": r.get("unique_prefix20"),
@@ -1587,7 +1587,7 @@ const TRANSLATIONS = {
     },
     // pipeline page
     pipelineTitle: "学習パイプライン",
-    pipelineHelp: "scripts/train_with_loss_mining.sh / train_with_shogiesa_quietset.sh が実際に実行する4段階(局面抽出→ラベリング/フィルタ→学習→強さ検証)の進行状況。強さ検証はこのパイプラインの一部として自動実行されないため、学習完了後に別途 sprint_gate.sh 等を実行してください。",
+    pipelineHelp: "削除済みの旧学習パイプラインが残した実行ディレクトリの4段階(局面抽出→ラベリング/フィルタ→学習→強さ検証)の進行状況。強さ検証はこのパイプラインの一部として自動実行されないため、学習完了後に別途 sprint_gate.sh 等を実行してください。",
     pipelineNoRuns: "data/runs/ にパイプライン実行がまだありません。",
     pipelineSelectLabel: "実行を選択",
     stageExtract: "1. 局面抽出", stageLabel: "2. ラベリング/フィルタ", stageScore: "3. 安定性スコアリング", stageTrain: "4. 学習",
@@ -1760,7 +1760,7 @@ const TRANSLATIONS = {
     },
     // pipeline page
     pipelineTitle: "Training pipeline",
-    pipelineHelp: "Progress of the 4 stages scripts/train_with_loss_mining.sh / train_with_shogiesa_quietset.sh actually run (extract -> label/filter -> train -> validate). Validation isn't run automatically as part of this pipeline -- run sprint_gate.sh or similar separately once training finishes.",
+    pipelineHelp: "Progress of the 4 stages (extract -> label/filter -> train -> validate) in run directories left by the removed legacy pipelines. Validation isn't run automatically as part of this pipeline -- run sprint_gate.sh or similar separately once training finishes.",
     pipelineNoRuns: "No pipeline runs found under data/runs/ yet.",
     pipelineSelectLabel: "Select run",
     stageExtract: "1. Extract/Mine", stageLabel: "2. Label/Filter", stageScore: "3. Stability scoring", stageTrain: "4. Train",
@@ -1853,7 +1853,7 @@ const VERDICT_COLOR = {
   IMPROVING: "success", MIXED: "warning", FLAT: "default", REGRESSING: "error", INSUFFICIENT_EVIDENCE: "default",
 };
 const VERDICT_TIP_KEY = { PASS: "tipPass", FAIL: "tipFail", INCONCLUSIVE: "tipInconclusive" };
-// Mirrors --min-diversity-ratio's default in crates/sekirei-match-runner/src/main.rs.
+// Mirrors --min-diversity-ratio's default in crates/sekirei-match-runner/src/cli/.
 const MIN_DIVERSITY_RATIO = 0.3;
 
 function DiversityValue({ ratio, t }) {
@@ -1897,8 +1897,8 @@ function smoothPath(points) {
   return d.join(" ");
 }
 
-// Mirrors veridict's CI-decision logic (crates/sekirei-match-runner/src/main.rs
-// veridict_decide / the upstream verdict.rs::decide): pass only if the CI's
+// Mirrors the CI-decision logic of `sekirei-match gate`
+// (crates/sekirei-stats/src/gate.rs, elo_gate): pass only if the CI's
 // pessimistic bound already clears the threshold, fail only if the optimistic
 // bound doesn't reach it. Used client-side to preview "what if the threshold
 // were different" while dragging -- not a re-run of the real gate.
@@ -4283,7 +4283,7 @@ function applyShogiMove(board, hands, mv, color) {
 
 // A saved kifu can never actually contain an illegal shogi move -- real
 // play validates every move against sekirei-core's generate_legal_moves
-// before it's recorded (see crates/sekirei-match-runner/src/main.rs's
+// before it's recorded (see crates/sekirei-match-runner/src/cli/'s
 // run_game). This is deliberately NOT that: no movement-pattern, promotion,
 // nifu, uchifuzume, or check-evasion rules -- just "does this move make
 // sense given the board state", to catch a *viewer-side* desync (wrong

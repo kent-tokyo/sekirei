@@ -14,7 +14,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use sekirei_core::sfen::board_to_sfen;
-use shogiesa_core::schema::parse_json_line;
+use sekirei_data::schema::parse_json_line;
 
 use crate::positions::{
     PositionIngestReport, PositionSample, map_record, scan_positions, sfen_hash,

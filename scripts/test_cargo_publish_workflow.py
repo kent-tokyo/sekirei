@@ -51,6 +51,9 @@ WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "cargo-publish.yml"
 
 ALL_CRATE_NAMES = [
     "sekirei-core",
+    "sekirei-stats",
+    "sekirei-data",
+    "sekirei-book",
     "sekirei-bench",
     "sekirei-csa",
     "sekirei-match-runner",
@@ -146,6 +149,9 @@ class CheckoutPinnedToReleaseTagTests(unittest.TestCase):
 
 CRATE_PUBLISH_STEPS = [
     ("sekirei-core", "Publish sekirei-core"),
+    ("sekirei-stats", "Publish sekirei-stats"),
+    ("sekirei-data", "Publish sekirei-data"),
+    ("sekirei-book", "Publish sekirei-book"),
     ("sekirei-bench", "Publish sekirei-bench"),
     ("sekirei-csa", "Publish sekirei-csa"),
     ("sekirei-match-runner", "Publish sekirei-match-runner"),
@@ -160,6 +166,9 @@ CRATE_OIDC_STEPS = [
 
 DRY_RUN_STEP_NAMES = [
     "Dry-run publish sekirei-core",
+    "Dry-run publish sekirei-stats",
+    "Dry-run publish sekirei-data",
+    "Dry-run publish sekirei-book",
     "Dry-run publish sekirei-bench",
     "Dry-run publish sekirei-csa",
     "Dry-run publish sekirei-match-runner",
@@ -174,7 +183,7 @@ class TokenScopeTests(unittest.TestCase):
 
     def test_secret_reference_is_scoped_to_publish_steps(self):
         text = WORKFLOW_PATH.read_text()
-        self.assertEqual(text.count("secrets.CARGO_REGISTRY_TOKEN"), 4)
+        self.assertEqual(text.count("secrets.CARGO_REGISTRY_TOKEN"), 7)
 
     def test_no_workflow_level_env(self):
         self.assertNotIn("env", _load())
@@ -226,6 +235,25 @@ class PublishOrderTests(unittest.TestCase):
         ]:
             with self.subTest(step=name):
                 self.assertGreater(_step_index_by_name(name), wait_idx)
+
+    def test_stats_publishes_before_wait_before_match_runner(self):
+        stats_idx = _step_index_by_name("Publish sekirei-stats")
+        wait_idx = _step_index_by_name("Wait for sekirei-stats to index on crates.io")
+        self.assertLess(stats_idx, wait_idx)
+        self.assertLess(wait_idx, _step_index_by_name("Publish sekirei-match-runner"))
+
+    def test_data_publishes_before_wait_before_train(self):
+        data_idx = _step_index_by_name("Publish sekirei-data")
+        wait_idx = _step_index_by_name("Wait for sekirei-data to index on crates.io")
+        self.assertLess(data_idx, wait_idx)
+        self.assertLess(wait_idx, _step_index_by_name("Publish sekirei-train"))
+
+    def test_book_publishes_before_wait_before_dependents(self):
+        book_idx = _step_index_by_name("Publish sekirei-book")
+        wait_idx = _step_index_by_name("Wait for sekirei-book to index on crates.io")
+        self.assertLess(book_idx, wait_idx)
+        for name in ["Publish sekirei-train", "Publish sekirei (sekirei-usi)"]:
+            self.assertLess(wait_idx, _step_index_by_name(name))
 
     def test_each_publish_step_follows_registry_preflight(self):
         for crate, publish_name in CRATE_PUBLISH_STEPS:
@@ -284,6 +312,9 @@ class RegistryCrateBehaviorTests(unittest.TestCase):
         names = {s.get("name", "") for s in _steps()}
         expected = {
             "Publish sekirei-core",
+            "Publish sekirei-stats",
+            "Publish sekirei-data",
+            "Publish sekirei-book",
             "Publish sekirei-bench",
             "Publish sekirei-csa",
             "Publish sekirei-match-runner",

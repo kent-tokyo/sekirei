@@ -117,6 +117,40 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(summary["verdict"], "aborted_errors")
         self.assertEqual(summary["pairs_completed"], 0)
 
+    def cut_off(self, keep: int):
+        """Turn a finished run into one that died after ``keep`` pairs."""
+        lines = (self.out / "pairs.jsonl").read_text().splitlines(keepends=True)
+        (self.out / "pairs.jsonl").write_text("".join(lines[:keep]) + '{"pair": 9')
+        summary = self.summary()
+        summary["verdict"] = "running"
+        (self.out / "summary.json").write_text(json.dumps(summary))
+
+    def test_resume_plays_only_the_missing_pairs(self):
+        self.assertEqual(main(self.argv("--pairs", "6")), 0)
+        started = self.summary()["started_at"]
+        self.cut_off(2)
+        self.assertEqual(main(self.argv("--pairs", "6", "--resume")), 0)
+        summary = self.summary()
+        self.assertEqual(summary["verdict"], "complete")
+        self.assertEqual(summary["pairs_completed"], 6)
+        self.assertEqual(summary["started_at"], started)
+        self.assertEqual(len(summary["resumed_at"]), 1)
+        records = [json.loads(line) for line in (self.out / "pairs.jsonl").read_text().splitlines()]
+        self.assertEqual(sorted(r["pair"] for r in records), list(range(6)))
+
+    def test_resume_refuses_changed_weight_or_finished_run(self):
+        weight = Path(self.tmp.name) / "net.bin"
+        weight.write_text("one")
+        option = ("--option-both", f"EvalFile={weight}")
+        self.assertEqual(main(self.argv("--pairs", "3", *option)), 0)
+        self.assertEqual(main(self.argv("--pairs", "3", "--resume", *option)), 2)
+        self.cut_off(1)
+        weight.write_text("two")
+        self.assertEqual(main(self.argv("--pairs", "3", "--resume", *option)), 2)
+        weight.write_text("one")
+        self.assertEqual(main(self.argv("--pairs", "4", "--resume", *option)), 2)
+        self.assertEqual(main(self.argv("--pairs", "3", "--resume", *option)), 0)
+
     def test_rejects_non_empty_out_dir(self):
         self.out.mkdir()
         (self.out / "x").write_text("")

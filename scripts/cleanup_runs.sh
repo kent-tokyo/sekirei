@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Prune stage1/stage2/stage3 intermediate files from completed data/runs/*
-# pipeline directories (redo_quietset_bc.sh / train_with_loss_mining.sh /
-# train_with_shogiesa_quietset.sh). A run is "completed" once it has a
+# pipeline directories (left by the removed quietset pipeline scripts). A run is "completed" once it has a
 # manifest.json (written by those scripts as their last step) -- by then
 # every stageN file has already been consumed into the run's real output
 # (data/weights_*.bin, checkpoints/), so the raw/intermediate copies

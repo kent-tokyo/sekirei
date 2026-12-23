@@ -13,8 +13,8 @@
 #
 # Per-game ids (game0001, game0002...) restart at 1 in every match-runner
 # invocation, so sprints are id-prefixed (sprintNN_) before their .jsonl
-# files are concatenated -- otherwise veridict's low_id_diversity check
-# (added upstream in response to this session's own feedback) would flag
+# files are concatenated -- otherwise the gate's low_id_diversity check
+# would flag
 # every combined run as looking non-independent, since e.g. "game0001"
 # would appear once per sprint.
 #

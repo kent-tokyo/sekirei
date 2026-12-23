@@ -1,0 +1,16 @@
+[package]
+name = "sekirei-mcp"
+version = "0.5.6"
+edition = "2024"
+description = "Model Context Protocol (MCP) server for the Sekirei shogi engine"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kent-tokyo/sekirei"
+publish = false
+
+[[bin]]
+name = "sekirei-mcp"
+path = "src/main.rs"
+
+[dependencies]
+sekirei-core = { path = "../sekirei-core", version = "0.5.6" }
+serde_json = "1"

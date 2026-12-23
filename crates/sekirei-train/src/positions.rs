@@ -8,12 +8,12 @@ use std::path::Path;
 use sekirei_core::board::Board;
 use sekirei_core::color::Color;
 use sekirei_core::sfen::board_to_sfen;
-use serde::Serialize;
-use sha2::{Digest, Sha256};
-use shogiesa_core::schema::{
-    GameOutcome, Observation, PositionRecord, PositionRecordParseError, SideToMove, StabilityInfo,
+use sekirei_data::schema::{
+    GameOutcome, Observation, ParseError, PositionRecord, SideToMove, StabilityInfo,
     parse_json_line,
 };
+use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use crate::csa::GameResult;
 use crate::dataset_reader::DatasetReader;
@@ -80,11 +80,10 @@ impl PositionLoadReport {
     }
 }
 
-fn parse_error_reason(error: &PositionRecordParseError) -> &'static str {
+fn parse_error_reason(error: &ParseError) -> &'static str {
     match error {
-        PositionRecordParseError::Json(_) => "invalid_json_or_required_field",
-        PositionRecordParseError::UnsupportedSchema(_) => "unsupported_schema_version",
-        _ => "unsupported_typed_record",
+        ParseError::Json(_) => "invalid_json_or_required_field",
+        ParseError::UnsupportedSchema(_) => "unsupported_schema_version",
     }
 }
 
@@ -295,7 +294,7 @@ fn scan_reader(
             .observations
             .iter()
             .filter(|observation| {
-                matches!(observation.score, shogiesa_core::schema::Score::Cp { .. })
+                matches!(observation.score, sekirei_data::schema::Score::Cp { .. })
             })
             .count();
         let mate_count = record.observations.len() - cp_count;
@@ -712,15 +711,15 @@ mod tests {
         assert!(cp.stability.is_some());
         assert!(matches!(
             cp.observations[0].score,
-            shogiesa_core::schema::Score::Cp { value: 43 }
+            sekirei_data::schema::Score::Cp { value: 43 }
         ));
         assert_eq!(
             cp.observations[0].score_perspective,
-            shogiesa_core::schema::ScorePerspective::SideToMove
+            sekirei_data::schema::ScorePerspective::SideToMove
         );
         assert_eq!(
             cp.observations[0].score_bound,
-            shogiesa_core::schema::ScoreBound::Exact
+            sekirei_data::schema::ScoreBound::Exact
         );
         assert_eq!(
             cp.observations[0].weight_sha256.as_deref(),
@@ -731,7 +730,7 @@ mod tests {
         assert_eq!(stability.score_swing_cp, Some(0));
         assert!(matches!(
             loaded.samples[1].observations[0].score,
-            shogiesa_core::schema::Score::Mate { moves: 5 }
+            sekirei_data::schema::Score::Mate { moves: 5 }
         ));
         assert_eq!(loaded.samples[1].game_result, GameResult::Draw);
         assert_eq!(loaded.cp_observations, 1);

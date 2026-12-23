@@ -1,0 +1,63 @@
+{
+  "concurrency": 3,
+  "engine1": {
+    "options": [
+      "Threads=1",
+      "Hash=64",
+      "EvalFile=r6.bin",
+      "FV_SCALE=24"
+    ],
+    "path": "candidate",
+    "sha256": "e8dc0492860a8d8628f13bdd5d2457119acc0ef150a038a88624583473fd0648"
+  },
+  "engine2": {
+    "options": [
+      "Threads=1",
+      "Hash=64",
+      "EvalFile=r6.bin",
+      "FV_SCALE=24"
+    ],
+    "path": "baseline",
+    "sha256": "eb854ec99df8c8ba2a8bb0d8d1bf1ade31d70f75431df5009bbeb323e66cb352"
+  },
+  "errors": 0,
+  "game_counts": {
+    "draws": 4,
+    "engine1_wins": 719,
+    "engine2_wins": 961
+  },
+  "game_elo": -50.28,
+  "game_elo_ci95": 16.76,
+  "match_binary_sha256": "cb3f1e61b2b6570a717d0db96f2f37333024d0f3b856a06a1db4d66b96778534",
+  "pair_counts": {
+    "draw": 520,
+    "loss": 222,
+    "win": 100
+  },
+  "pair_elo": -50.7,
+  "pair_elo_ci95": 14.42,
+  "pairs_completed": 842,
+  "pairs_limit": 5000,
+  "positions": {
+    "count": 500,
+    "path": "docs/yardstick/sprt.sfen",
+    "sha256": "baa6dc51cce1e6fa778c1a94c0b9832d607beca5bae2b944c21223d7312b1452"
+  },
+  "schema": "sekirei.parallel-sprt.v1",
+  "sprt": {
+    "alpha": 0.05,
+    "beta": 0.05,
+    "elo0": 0.0,
+    "elo1": 5.0,
+    "llr": -2.9623,
+    "lower": -2.9444,
+    "scale": "BayesElo, trinomial over colour-reversed pairs",
+    "upper": 2.9444
+  },
+  "started_at": "2026-12-08T12:58:49.185455+00:00",
+  "time_control": {
+    "byoyomi_ms": 200
+  },
+  "updated_at": "2026-12-08T15:04:19.550720+00:00",
+  "verdict": "H0_accepted"
+}

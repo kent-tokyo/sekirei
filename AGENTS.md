@@ -17,6 +17,13 @@ The user approved this order of work:
    per-experiment pre-contracts, hash-pinned plans or separate confirmation sets.
 3. **Evaluation.** Generate self-play teacher data and train a larger NNUE.
 
+Status (2026-12-09): steps 1 and 2 are done. Step 3's first network, `nn_r7`,
+beat r6 and shipped in v0.5.6; the next one, trained on
+r7 self-play, was lost with its data before it was judged. The
+user's tournament goal is a top finish in the Denryu-sen; keep
+[WCSC readiness](docs/wcsc_readiness.md) and [NNUE lineage](docs/nnue_lineage.md)
+current with every change.
+
 Plans in `docs/plans/`, experiment records, the local `ROADMAP.md` and `tasks/`
 are history. Do not resume a "next step" from them unless the user asks.
 
@@ -66,8 +73,10 @@ are history. Do not resume a "next step" from them unless the user asks.
   check that no other match or training is running and that disk space is enough.
 - Matches use 1 search thread per engine and at most (physical cores − 1)
   concurrent games.
-- If a run dies or the machine was overloaded, fix the cause and start a fresh
-  run. Keep the partial output; do not merge it into the new run.
+- If a run is cut off, continue it with `run_parallel_sprt.py --resume`, which
+  refuses unless binaries, weights, settings and host are unchanged. If the
+  machine was overloaded or a resume is refused, fix the cause and start a fresh
+  run; keep the partial output and do not merge it into the new run.
 
 ## Data, weights and Git
 
@@ -77,8 +86,10 @@ are history. Do not resume a "next step" from them unless the user asks.
   `/Volumes/ESD-EPA/Projects/sekirei_data`, with hashes checked before deleting
   local copies.
 - Publishing a weight or a release needs the user's explicit approval each time.
-- Prefer features already in `lineprior`, `shogiesa-core` or `veridict` over
-  writing duplicates.
+- Phase out `lineprior`, `shogiesa` (including `shogiesa-core`) and `veridict`.
+  Avoid new dependencies on them. Move needed features into Sekirei crates
+  incrementally, checking compatibility at each step. The end state is zero
+  direct, transitive, optional, test or CLI dependencies on all three.
 - Do not edit past experiment records to fit new rules. Add new records instead.
 - Keep this file short. When a rule changes, update it here and note the change
   in [docs/agent-instructions/README.md](docs/agent-instructions/README.md).

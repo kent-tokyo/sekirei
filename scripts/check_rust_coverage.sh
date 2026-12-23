@@ -5,7 +5,7 @@ set -euo pipefail
 # USI runtime. Benchmark/diagnostic binaries and orchestration-heavy CLI entry
 # points are still exercised by normal CI, but are not allowed to dilute or
 # inflate this engine/library coverage contract.
-readonly COVERAGE_IGNORE_REGEX='(^|/)(target|crates/sekirei-bench|crates/sekirei-core/src/bin|crates/sekirei-csa/src/bin|crates/sekirei-train/src/bin)(/|$)|crates/(sekirei-csa|sekirei-match-runner|sekirei-train)/src/main\.rs$'
+readonly COVERAGE_IGNORE_REGEX='(^|/)(target|crates/sekirei-bench|crates/sekirei-core/src/bin|crates/sekirei-csa/src/bin|crates/sekirei-train/src/bin)(/|$)|crates/((sekirei-csa|sekirei-match-runner|sekirei-train)/src/main\.rs|(sekirei-match-runner|sekirei-train)/src/cli/.*)$'
 readonly COVERAGE_MIN_LINES="${COVERAGE_MIN_LINES:-98}"
 readonly COVERAGE_DIR="${COVERAGE_DIR:-target/coverage}"
 
@@ -609,7 +609,6 @@ cargo llvm-cov run -p sekirei-train \
 cargo llvm-cov report \
   --lcov \
   --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
-  --fail-under-lines "${COVERAGE_MIN_LINES}" \
   --output-path "${COVERAGE_DIR}/lcov.info"
 
 cargo llvm-cov report \
@@ -618,9 +617,8 @@ cargo llvm-cov report \
   --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
   --output-path "${COVERAGE_DIR}/summary.json"
 
-# cargo-llvm-cov compares an integer-rounded percentage for
-# --fail-under-lines. Enforce the published contract against the exact JSON
-# percentage as well, so 97.99% cannot pass a 98% gate.
+# Enforce the threshold on the exact JSON percentage and say what it was.
+# (cargo-llvm-cov's --fail-under-lines rounds, and fails without a message.)
 if ! jq --argjson minimum "${COVERAGE_MIN_LINES}" -e \
   '.data[0].totals.lines.percent >= $minimum' \
   "${COVERAGE_DIR}/summary.json" >/dev/null; then

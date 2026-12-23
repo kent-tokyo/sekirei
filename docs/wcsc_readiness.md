@@ -1,6 +1,7 @@
 # WCSC参加準備
 
 世界コンピュータ将棋選手権（WCSC）に出場するための機能・試験・届出の確認表です。
+目標の電竜戦も同じCSAプロトコルで、ここの機能・試験の多くがそのまま当てはまります。電竜戦の公式ルール（持ち時間・最大手数など）は2026-12-09時点でクラウド環境から取得できず未確認です。
 WCSC37の規定は2026-12-03時点で未公表なので、[第36回の参加者募集](https://www.computer-shogi.org/wcsc36/cfp.html)
 と大会ルール（`rule.pdf`）を基準にしています。37回の規定が出たら差分を確認し直します。
 
@@ -23,12 +24,13 @@ WCSC37の規定は2026-12-03時点で未公表なので、[第36回の参加者�
 |---|---|---|
 | 任意の局面・手番から開始 | 済 | CSA: サーバの`BEGIN Position`（P1〜P9・PI・駒打ち・手番・指し手列）を読む。USI: `position sfen ... moves ...` |
 | 残り時間を指定して再開 | 済 | CSA: `BEGIN Position`の各手の`,T<秒>`を両者の持ち時間から差し引く（[#307](https://github.com/kent-tokyo/sekirei/pull/307)）。USI: `go btime wtime binc winc` |
-| 対局の中断 | 済 | CSA: `%CHUDAN`・`#CHUDAN`を受けて終了し、`--loop`で再接続。USI: `stop`、`gameover` |
+| 対局の中断 | 済 | CSA: `%CHUDAN`・`#CHUDAN`を受けて終了し、`--loop`で再接続。サーバが`REJECT`の後に接続を切っても再接続して次の対局を待つ（Floodgateの挙動、[#324](https://github.com/kent-tokyo/sekirei/pull/324)、v0.5.6より後）。USI: `stop`、`gameover` |
 | 局面と残り時間の表示 | 済 | `sekirei-csa`が開始時と毎手、局面図（CSA形式）と先後の残り時間を標準エラーへ出す（#307）。手入力時はGUIが表示 |
 | 指し手と消費時間の記録 | 済 | `--record-dir`のCSA棋譜に`+7776FU,T3`の形で各手の消費時間を残す（#307） |
 | ログ・棋譜の書き込み失敗 | 済 | 標準エラーへの書き込み失敗（ディスク満杯など）では止まらず、失った行数を復旧後に1行で報告する。大会では`--record-failure continue`を付け、棋譜の書き込み失敗でも対局を続ける（失敗は1回だけ報告し、以降その局の棋譜は書かない）。既定の`abort`は学習データ収集用 |
 | 手入力対局 | 済 | USIエンジン`sekirei`をShogiHome・将棋所などのGUIに登録し、相手の手を人が入力する。任意局面・残り時間もGUIで設定する |
 | 入玉宣言 | 済 | `--entering-king-rule csa27`（27点法）。37回の規定で方式を確認する |
+| 時間管理 | 対応中 | `sekirei-csa`は現在、毎手「増分の4/5＋残り時間の1/30（増分の3倍まで）」を使い切り（15分＋5秒で約19秒）、USIエンジンのような早めに指す判断（ソフトリミット）がない。USIと同じ時間管理を使う[#323](https://github.com/kent-tokyo/sekirei/pull/323)は標準SPRT待ち（クラウドでの途中経過は有利だが、環境の再起動で3回中断したため、Macで最初からやり直す）。H1採択でマージする |
 | 最大手数 | 済 | Game_Summaryの`Max_Moves`を読み、残り手数が30手を切ると持ち時間をその手数で配分する（`--time-policy standard`）。512手の内部上限は安全装置として残す。37回の手数制限を確認する |
 
 ## 試験
@@ -128,12 +130,14 @@ pnを合算しないこと、王手だけの生成、評価関数の差分更新
 ## 依存物と評価データ
 
 大会で使う2つの実行ファイルは、Pure Rustで書かれた次のクレートだけに依存します
-（`cargo tree -e normal`、2026-12-03）。
+（`cargo tree -e normal`、2026-12-22）。
 
 | 実行ファイル | 依存クレート | ライセンス |
 |---|---|---|
 | `sekirei`（USI） | `sekirei-core`、rayon（rayon-core、crossbeam-deque/epoch/utils、either）、web-time | MIT OR Apache-2.0 |
 | `sekirei-csa` | 上記に加えて dotenvy、serde_json（itoa、memchr、serde_core、zmij） | dotenvy・zmijはMIT、memchrはUnlicense OR MIT、他はMIT OR Apache-2.0 |
+
+解析用のMCPサーバー`sekirei-mcp`（[MCP](mcp.md)）は大会では使いません。依存は`sekirei-core`とserde_jsonだけで、上の表に新しいクレートは増えません。
 
 ソースはMIT OR Apache-2.0、Sekireiが作った評価関数はCC BY 4.0です（[NNUE-LICENSE.md](../NNUE-LICENSE.md)）。
 外部のエンジン・評価関数・定跡は使いません。Suisho5などの他者の成果物は測定以外に使いません。
@@ -143,7 +147,8 @@ pnを合算しないこと、王手だけの生成、評価関数の差分更新
 | 候補 | 教師データ | 状態 |
 |---|---|---|
 | r6（HalfKP 256） | 1,980万局面の自前学習。系譜は駒得評価の自己対局（gen0）から自前ネットのみで連続（[系譜](nnue_lineage.md)）。原データ32shardは所在不明（[#284](https://github.com/kent-tokyo/sekirei/issues/284)） | 出所は記録で説明できる。nn_gen0の初期値など一部は未記録 |
-| r7（HalfKP 256、開発名 候補A） | r6を使ったSekirei同士の自己対局6,038万局面（2026-11-28〜30、`gensfen`、深さ8・1.2万ノード） | **大会用の重み**。v0.5.6で公開（CC BY 4.0、[カード](../weights/sekirei-halfkp-r7-v0.5.6.json)）。教師データの生成条件と保存先が揃っている。標準SPRTでr6に勝ち（+35.4±13.3）、上の連続稼働試験もこの重みで実施 |
+| r7（HalfKP 256、開発名 候補A） | r6を使ったSekirei同士の自己対局6,038万局面（2026-11-28〜30、`gensfen`、深さ8・1.2万ノード） | **大会用の重み**。v0.5.6で公開（CC BY 4.0、[カード](../weights/sekirei-halfkp-r7-v0.5.6.json)）。教師データの生成条件は記録済み。原データはMacから失われ、学習用に変換したデータが外付けSSDにある（[系譜](nnue_lineage.md)）。標準SPRTでr6に勝ち（+35.4±13.3）、上の連続稼働試験もこの重みで実施 |
+| 候補C（HalfKP 256） | r7を使ったSekirei同士の自己対局（2026-12-08〜、[系譜](nnue_lineage.md)） | **消失**。2026-12-22に、データ・重み・対局記録ともMacから失われているのを確認（原因不明）。判定は出ておらず、大会では使わない |
 
 USIエンジン`sekirei`は`EvalFile`がなければr7を既定の場所（実行ファイルと同じフォルダ、
 `~/.local/share/sekirei/`、環境変数`SEKIREI_EVAL_FILE`）から読み込み、読んだパスを`info string`で出します。
@@ -160,5 +165,5 @@ USIエンジン`sekirei`は`EvalFile`がなければr7を既定の場所（実�
 
 - Gitのタグとコミット（思考部のソース全体）と、`cargo build --release`の実行ファイル
 - 評価関数ファイルと`FV_SCALE`、起動設定（`--run-manifest`の出力）
-- 教師データ（圧縮済みのgensfen出力）と学習ログ
+- 教師データ（圧縮済みのgensfen出力）と学習ログ。r7は原データと学習ログが失われたため、変換済みの学習データを保存する
 - 大会中の棋譜・クライアントログ

@@ -1,7 +1,7 @@
 # NNUE downloads and loading
 
-Weights are separate from the executable. When `EvalFile` is not set, the
-engine looks for the recommended r7 file in fixed places (below) and loads it;
+Weights are separate from the executable. From the change after v0.5.6
+(current `main`), when `EvalFile` is not set, the engine looks for the recommended r7 file in fixed places (below) and loads it;
 if none is there it uses material evaluation. Run the commands below from the repository
 root. Format and release-evidence rules are in [NNUE weights](../docs/nnue_weights.md).
 
@@ -33,7 +33,7 @@ the first file found among:
    on Windows also `%LOCALAPPDATA%\sekirei\…`
 
 The engine reports `info string default EvalFile <path>` and the usual load
-acknowledgement. `FV_SCALE` defaults to 24, r7's scale, from this change on.
+acknowledgement. `FV_SCALE` defaults to 24, r7's scale (v0.5.6 and earlier default to 16).
 `setoption name EvalFile value none` selects material evaluation explicitly.
 `sekirei-match` sets `SEKIREI_EVAL_FILE=none` for the engines it starts, so
 matches use only the evaluator named on their command line.

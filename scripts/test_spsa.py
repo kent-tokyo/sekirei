@@ -1,4 +1,4 @@
-"""Stdlib-only contract tests for the material-only SPSA runner."""
+"""Stdlib-only contract tests for the SPSA runner."""
 
 import contextlib
 import importlib.util
@@ -40,6 +40,17 @@ class ArgumentContractTest(unittest.TestCase):
         self.assert_rejected(
             self.common + ["--baseline", "material", "--eval-file", "network.bin"]
         )
+
+    def test_nnue_baseline_needs_an_existing_weight(self):
+        self.assert_rejected(self.common + ["--baseline", "nnue"])
+        self.assert_rejected(
+            self.common + ["--baseline", "nnue", "--eval-file", "/no/such.bin"]
+        )
+        with tempfile.NamedTemporaryFile() as weight:
+            args = SPSA.parse_args(
+                self.common + ["--baseline", "nnue", "--eval-file", weight.name]
+            )
+        self.assertEqual(args.fv_scale, 24)
 
     def test_colour_swapped_pair_count_is_required(self):
         odd = self.common.copy()
@@ -114,6 +125,45 @@ class RunnerContractTest(unittest.TestCase):
             self.assertTrue(
                 any(item.startswith("T_RFP_MARGIN=") for item in selected)
             )
+
+    def test_nnue_weight_goes_to_both_arms_and_binds_the_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = self.make_args(directory)
+            weight = Path(directory) / "net.bin"
+            weight.write_bytes(b"one")
+            args.baseline = "nnue"
+            args.eval_file = str(weight)
+            args.fv_scale = 24
+            tuner = SPSA.Spsa(args, self.parameters())
+            job = {
+                "plus": {"RFP_MARGIN": 154},
+                "minus": {"RFP_MARGIN": 150},
+                "opening": "startpos",
+            }
+            completed = mock.Mock(
+                returncode=0, stdout="=== Results after 2 games ===\n", stderr=""
+            )
+            with mock.patch.object(
+                SPSA.subprocess, "run", return_value=completed
+            ) as run:
+                tuner.play(job)
+            command = run.call_args.args[0]
+            for side in ("--engine-option1", "--engine-option2"):
+                selected = [
+                    command[index + 1]
+                    for index, item in enumerate(command[:-1])
+                    if item == side
+                ]
+                self.assertIn(f"EvalFile={weight}", selected)
+                self.assertIn("FV_SCALE=24", selected)
+            tuner.apply(
+                {"delta": {"RFP_MARGIN": 1}, "ck": {"RFP_MARGIN": 1.0},
+                 "ak": {"RFP_MARGIN": 0.0}},
+                0, 0, 2,
+            )
+            weight.write_bytes(b"two")
+            with self.assertRaisesRegex(SystemExit, "evaluator contract"):
+                SPSA.Spsa(args, self.parameters())
 
     def test_legacy_state_without_evaluator_contract_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

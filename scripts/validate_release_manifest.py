@@ -9,6 +9,14 @@ RELEASE = re.compile(r"^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 PACKAGES = {"sekirei", "sekirei-core", "sekirei-bench", "sekirei-csa", "sekirei-match-runner", "sekirei-train"}
+# Crates first published in v0.5.7.
+PACKAGES_SINCE_0_5_7 = PACKAGES | {"sekirei-stats", "sekirei-data", "sekirei-book"}
+
+def expected_packages(release_tuple):
+    """Crates a manifest of this version must list."""
+    if release_tuple is not None and release_tuple >= (0, 5, 7):
+        return PACKAGES_SINCE_0_5_7
+    return PACKAGES
 
 def validate(doc, *, allow_planned_publish=False):
     errors = []
@@ -17,16 +25,20 @@ def validate(doc, *, allow_planned_publish=False):
     match = RELEASE.fullmatch(release)
     if not match: errors.append("release")
     version = release[1:] if match else None
+    release_tuple = tuple(int(value) for value in match.groups()) if match else None
+    expected = expected_packages(release_tuple)
     if not HEX40.fullmatch(doc.get("commit", "")): errors.append("commit")
     packages = doc.get("packages")
-    if not isinstance(packages, dict) or set(packages) != PACKAGES or any(v != version for v in packages.values()): errors.append("packages")
-    if not isinstance(doc.get("dependencies"), dict) or not re.fullmatch(r"\d+\.\d+\.\d+", doc["dependencies"].get("lineprior", "")): errors.append("dependencies")
+    if not isinstance(packages, dict) or set(packages) != expected or any(v != version for v in packages.values()): errors.append("packages")
+    dependencies = doc.get("dependencies")
+    # Manifests up to v0.5.6 pin lineprior; later releases no longer use it.
+    if not isinstance(dependencies, dict) or not all(re.fullmatch(r"\d+\.\d+\.\d+", str(version)) for version in dependencies.values()): errors.append("dependencies")
     binary = doc.get("binary", {})
     if not isinstance(binary.get("path"), str) or not HEX64.fullmatch(binary.get("sha256", "")): errors.append("binary")
     publish = doc.get("publish", {})
     publish_common = (
         publish.get("registry") == "crates.io"
-        and set(publish.get("crates", [])) == PACKAGES
+        and set(publish.get("crates", [])) == expected
     )
     verified_publish = (
         publish_common
@@ -42,7 +54,6 @@ def validate(doc, *, allow_planned_publish=False):
     )
     if not (verified_publish or planned_publish): errors.append("publish")
     webassembly = doc.get("webassembly")
-    release_tuple = tuple(int(value) for value in match.groups()) if match else None
     if webassembly is not None or (release_tuple is not None and release_tuple >= (0, 4, 0)):
         webassembly = webassembly if isinstance(webassembly, dict) else {}
         expected_asset = f"sekirei-wasm-{version}.tgz" if version else None

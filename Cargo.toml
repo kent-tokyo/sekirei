@@ -7,6 +7,11 @@ members = [
     "crates/sekirei-csa",
     "crates/sekirei-match-runner",
     "crates/sekirei-wasm",
+    "crates/sekirei-mcp",
+    "crates/sekirei-stats",
+    "crates/sekirei-data",
+    "crates/sekirei-book",
+    "crates/sekirei-selfplay",
 ]
 resolver = "2"
 

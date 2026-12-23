@@ -87,7 +87,7 @@ Lower validation loss alone does not qualify a weight.
 | Training and bounded pilot | `train_halfkp.py`, `run_halfkp_pilot.py` |
 | Checkpoint lineage | `record_resume_run.py`, `attach_resume_manifest.py` |
 | Integer parameters and reference scores | `compare_halfkp_parameters.py`, `check_halfkp_oracle.py` |
-| Raw gate evidence | `export_nnue_gate_evidence.py`, `export_gate_observations.py` |
+| Raw gate evidence | `export_nnue_gate_evidence.py` |
 | Completed paired-match analysis | `analyze_paired_openings.py` |
 
 For JSONL ingestion without training:
@@ -111,7 +111,7 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 | Paired local A/B or SPRT ([standard test](../docs/strength_testing.md)) | `run_ab_match.py` |
 | Parallel colour-reversed pairs, SPRT or fixed-count Elo | `run_parallel_sprt.py` |
 | Offline self-play and replay audit | `run_local_selfplay.py`, `build_selfplay_ledger.py`, `profile_nnue_transcript.py` |
-| Search-parameter tuning (SPSA; material-only for now, r6 support not yet added) | `spsa.py` |
+| Search-parameter tuning (SPSA; `--baseline nnue --eval-file <r6>`, resumable through `--state`) | `spsa.py` |
 | One-shot process observation | `run_observed_process.py` |
 | Host/capacity admission | `nnue_gate_host.py`, `gate_resource_preflight.py`, `guard_halfkp_capacity.py` |
 | Bounded Floodgate operation | `launch_floodgate_once.py`, `floodgate_supervisor.py` |
@@ -121,7 +121,8 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain
 its manifest, status journal, CSA files, and terminal receipt. Pass the weight's
-declared `--fv-scale` (`nn_r6`: 24; client default: 16). Supply credentials only
+declared `--fv-scale` (`nn_r7` and `nn_r6`: 24, the client default since
+the change after v0.5.6; v0.5.6 and earlier clients default to 16). Supply credentials only
 at runtime; never put `FLOODGATE_TRIP` in Git, commands, manifests, or logs.
 
 Observers record what happened and do not retry terminal failures. Verify the
