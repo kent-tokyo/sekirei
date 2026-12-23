@@ -18,7 +18,8 @@ The user approved this order of work:
 3. **Evaluation.** Generate self-play teacher data and train a larger NNUE.
 
 Status (2026-12-09): steps 1 and 2 are done. Step 3's first network, `nn_r7`,
-beat r6 and shipped in v0.5.6; the next one is trained on r7 self-play. The
+beat r6 and shipped in v0.5.6; the next one, trained on
+r7 self-play, was lost with its data before it was judged. The
 user's tournament goal is a top finish in the Denryu-sen; keep
 [WCSC readiness](docs/wcsc_readiness.md) and [NNUE lineage](docs/nnue_lineage.md)
 current with every change.

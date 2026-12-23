@@ -11,6 +11,7 @@ members = [
     "crates/sekirei-stats",
     "crates/sekirei-data",
     "crates/sekirei-book",
+    "crates/sekirei-selfplay",
 ]
 resolver = "2"
 

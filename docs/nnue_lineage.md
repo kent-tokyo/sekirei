@@ -5,6 +5,9 @@ its data recipe and its parent. Every new network or teacher dataset must add
 an entry here before it is used in a tournament or published. Raw data and
 weights stay outside Git; this page records identities and sources.
 
+`gensfen` and `halfkp_pack` were `sekirei-core` examples when the networks below
+were made. They now live in the `sekirei-selfplay` crate with identical output.
+
 ## Summary
 
 Every Sekirei HalfKP network descends from self-play that started with the
@@ -18,7 +21,7 @@ Mac (2026-09-29..10-01): nn_gen0 -> ... -> nn_gen8e -> nn_gen9      (24 nets, te
 cloud: nn_g10_base (init nn_gen9.pt) -> nn_g11 -> nn_g12e1 -> nn_g14 -> nn_pool
        -> nn_r1 -> nn_r2 -> nn_r3 -> nn_r4 -> nn_r6                  (teachers nn_g10_base..nn_r4, data gen11..gen65)
 Mac (2026-11-28..): r6 self-play, 60.4M positions -> candidate A (256x2) = nn_r7 (published v0.5.6), candidate B (512x2, rejected)
-Mac (2026-12-08..): r7 self-play (in progress) -> candidate C (256x2, not trained yet)
+Mac (2026-12-08..12-11): r7 self-play, 60.3M positions -> candidate C (256x2, lost before a verdict)
 ```
 
 ## Sources
@@ -48,25 +51,24 @@ file is installed in one of its search paths ([weights/README.md](../weights/REA
 That changes only how the file is found; its identity is still checked by the
 SHA-256 values above (`scripts/install_default_weights.sh` verifies both).
 
-The raw self-play chunks, training log and checkpoint stay with the owner
-outside Git (`~/sekirei_data/selfplay-r6-d8-20261128/`). The packed training
-bins and the candidate B files were moved to the external SSD
+The raw self-play chunks, training log and checkpoint were kept in
+`~/sekirei_data/selfplay-r6-d8-20261128/` on the owner's Mac. On 2026-12-22 the
+whole `~/sekirei_data` directory was found missing, cause unknown, with no
+backup. What remains is the published `nn_r7` file and the packed training bins
+with the candidate B files, moved earlier to the external SSD
 (`/Volumes/ESD-EPA/Projects/sekirei_data/selfplay-r6-d8-20261128/train-bins-candB.tar.zst`)
-after their hashes were checked. For the
-tournament retention rule they are archived with each tournament build
-([WCSC readiness](wcsc_readiness.md)).
+after their hashes were checked. The bins are what a tournament archive of r7
+can retain ([WCSC readiness](wcsc_readiness.md)).
 
-## Self-play data with r7 as teacher (in progress)
+## Self-play data with r7 as teacher (lost)
 
 | Item | Value |
 |---|---|
 | Teacher | `nn_r7` (SHA-256 `fcecc63b…`), `FV_SCALE=24` |
 | Generator | Same `gensfen` options as the r6 data above, built from commit `d434180` (v0.5.6); seed `1000000 + 10000*w + c` per chunk, so no seed repeats the r6 data |
-| Data | Started 2026-12-08, target about 60M positions, under `~/sekirei_data/selfplay-r7-d8-20261208/main/` (a README there records the run) |
-| Planned network | Candidate C: HalfKP 256x2 from scratch with candidate A's recipe, then the standard SPRT against r7 |
-
-Fill in the final position count, split and hashes here when the data is
-packed, before candidate C is used for anything beyond the SPRT.
+| Data | 59,132,969 training and 1,206,926 validation positions, generated from 2026-12-08 |
+| Candidate C | HalfKP 256x2 with candidate A's recipe, SHA-256 `7051bc3b9c99e85a130fdd52c292fa0ee44265f6d9ca8575e5bfc990b7019315`. Its SPRT against r7 has no recorded verdict (last seen at 8 pairs on 2026-12-11) |
+| Status | Data, weight and match records were in the missing `~/sekirei_data`. Not published, not used in any release. A new attempt starts from new data and is a new test |
 
 ## Known gaps
 

@@ -22,6 +22,9 @@ preserves older per-change notes.
 - `sekirei-mcp`, a stdio Model Context Protocol server. It drives the
   `sekirei` USI engine and offers `analyze_position` (MultiPV), `solve_mate`,
   `legal_moves` and `engine_info` to MCP clients. See `docs/mcp.md`.
+- `sekirei-selfplay`: `gensfen` and `halfkp_pack` moved here from
+  `sekirei-core` examples (`cargo run --release -p sekirei-selfplay --bin
+  gensfen`). Their output is unchanged.
 - `sekirei-book`, the opening book builder and reader that replaces
   `lineprior`, which is no longer a dependency. Books written by `lineprior`
   still load. The gate observation export for `lineprior`
@@ -39,6 +42,9 @@ preserves older per-change notes.
   `verify_pairing` example was removed.
 - `sekirei-stats`, the first step in replacing `veridict`: a Pure Rust paired
   SPRT and Elo, and a command that re-judges a match run from its pair records.
+- `run_parallel_sprt.py --resume` continues a cut-off SPRT when binaries,
+  weights, settings and host are unchanged, and `spsa.py --baseline nnue` tunes
+  search parameters with an NNUE weight.
 - `scripts/install_default_weights.sh` downloads r7, checks both SHA-256
   values and installs it where the engine finds it.
 
