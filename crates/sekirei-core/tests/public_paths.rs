@@ -44,3 +44,80 @@ fn moved_types_keep_their_paths_and_signatures() {
     let _: fn(Move) -> u32 = Move::raw;
     let _: Option<MoveToken> = None;
 }
+
+/// Every free function, constant and type of the modules that moved to
+/// `sekirei-nnue` is still reachable under its `sekirei_core` path.
+#[test]
+fn nnue_items_keep_their_paths() {
+    use sekirei_core::halfkp::{self, HalfKpAcc, HalfKpNetwork};
+    use sekirei_core::nnue::{self, EvalFileFormat, NnueAcc, NnueActivationSummary, NnueWeights};
+
+    let _ = (
+        nnue::BOARD_INPUT,
+        nnue::HAND_THRESHOLDS,
+        nnue::HAND_INPUT,
+        nnue::INPUT,
+        nnue::L1,
+        nnue::L2,
+        nnue::HAND_OFFSETS,
+        nnue::HAND_MAX,
+    );
+    let _ = (
+        nnue::hand_feature_index,
+        nnue::weights,
+        nnue::weights_active,
+        nnue::load_weights,
+        nnue::install_weights,
+        nnue::load_evaluator,
+        nnue::load_evaluator_bytes,
+        nnue::read_weights,
+        nnue::weights_file_len,
+        nnue::read_weights_from_bytes,
+        nnue::save_weights,
+        nnue::weights_to_bytes,
+        nnue::feature_index,
+        nnue::feature_index_with_king,
+    );
+    let _ = (
+        halfkp::FILE_VERSION,
+        halfkp::PIECE_FEATURES,
+        halfkp::INPUT_FEATURES,
+        halfkp::HALF_DIMS,
+        halfkp::HIDDEN,
+        halfkp::DEFAULT_FV_SCALE,
+        halfkp::MAX_EVAL,
+        halfkp::MAX_FILE_BYTES,
+        halfkp::TRANSFORMER_HASH,
+        halfkp::NETWORK_HASH,
+        halfkp::FILE_HASH,
+    );
+    let _ = (
+        halfkp::board_feature,
+        halfkp::hand_feature,
+        halfkp::file_len,
+        halfkp::is_halfkp_file,
+        halfkp::is_halfkp_bytes,
+        halfkp::read_network,
+        halfkp::load_network,
+        halfkp::install_network,
+        halfkp::active_network,
+        halfkp::is_active,
+        halfkp::fv_scale,
+        halfkp::set_fv_scale,
+    );
+    let _: Option<(
+        HalfKpAcc,
+        HalfKpNetwork,
+        NnueAcc,
+        NnueWeights,
+        NnueActivationSummary,
+        EvalFileFormat,
+    )> = None;
+}
+
+#[cfg(feature = "evaluator_suspend")]
+#[test]
+fn evaluator_suspension_keeps_its_path() {
+    use sekirei_core::nnue::{LoadedEvaluatorSuspension, suspend_loaded_evaluator};
+    let _: fn() -> LoadedEvaluatorSuspension = suspend_loaded_evaluator;
+}
