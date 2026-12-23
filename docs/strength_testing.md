@@ -101,6 +101,7 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2026-12-03 | 候補B（HalfKP 512x2、同じデータ）vs 候補A | 上限到達（LLR +2.42）→ 不採用 | 5,000 | +8.6±6.8 | [NNUEの系譜](nnue_lineage.md) |
 | 2026-12-04 | rootの短手数詰み探索 | 上限到達（LLR −0.69）→ 不採用 | 5,000 | −0.1±6.8 | [#314](https://github.com/kent-tokyo/sekirei/pull/314) |
 | 2026-12-08 | 探索内部での3手詰め判定 | H0採択 → 不採用 | 842 | −50.3±16.8 | [#322](https://github.com/kent-tokyo/sekirei/pull/322) |
+| 2026-12-23 | 枝刈り・削減の探索パラメータ14個をSPSAで再調整（r6、100 ms、2万局） | H1採択（LLR +2.95） → 採用 | 4,025 | +12.7±7.6 | [#333](https://github.com/kent-tokyo/sekirei/pull/333)（`66b06e1` vs `3127f36`、クラウドで`--resume`を使い実行） |
 | 実行待ち | `sekirei-csa`の時間管理をUSIと共通化（Standard vs CsaLegacy、フィッシャー180:1） | クラウドでの3回は環境再起動で中断。合算せず、Macで最初から実行する | − | − | [#323](https://github.com/kent-tokyo/sekirei/pull/323) |
 
 ## 未決定の項目
