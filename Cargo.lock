@@ -662,6 +662,8 @@ name = "sekirei-core"
 version = "0.5.7"
 dependencies = [
  "rayon",
+ "sekirei-nnue",
+ "sekirei-types",
  "web-time",
 ]
 
@@ -701,6 +703,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sekirei-nnue"
+version = "0.5.7"
+dependencies = [
+ "sekirei-core",
+ "sekirei-types",
+]
+
+[[package]]
 name = "sekirei-selfplay"
 version = "0.5.7"
 dependencies = [
@@ -728,6 +738,10 @@ dependencies = [
  "sha2",
  "tempfile",
 ]
+
+[[package]]
+name = "sekirei-types"
+version = "0.5.7"
 
 [[package]]
 name = "sekirei-wasm"

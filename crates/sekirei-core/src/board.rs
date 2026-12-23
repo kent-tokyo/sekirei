@@ -572,14 +572,14 @@ impl Board {
     }
 
     /// Board mailbox, for evaluators that rebuild features from scratch.
-    #[cfg(test)]
-    pub(crate) fn mailbox_for_eval(&self) -> &[Option<Piece>; 81] {
+    #[doc(hidden)]
+    pub fn mailbox_for_eval(&self) -> &[Option<Piece>; 81] {
         &self.mailbox
     }
 
     /// Hand counts as `[color][Fu..Hisha]`.
-    #[cfg(test)]
-    pub(crate) fn hand_counts_for_eval(&self) -> [[u8; 7]; 2] {
+    #[doc(hidden)]
+    pub fn hand_counts_for_eval(&self) -> [[u8; 7]; 2] {
         hand_counts_array(&self.hand)
     }
 

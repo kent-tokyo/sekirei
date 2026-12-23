@@ -293,7 +293,7 @@ impl Drop for LoadedEvaluatorSuspension {
     }
 }
 
-/// Make [`crate::eval::evaluate`] use material counting until the returned
+/// Make `sekirei_core::eval::evaluate` use material counting until the returned
 /// guard is dropped, while keeping any installed network for later searches.
 ///
 /// The switch is process-wide. It is meant for single-threaded hosts such as
@@ -699,7 +699,8 @@ impl NnueAcc {
     /// snapshot when a `Board` already owns typed `Piece` values. The public
     /// tuple-based method above remains available for diagnostics and callers
     /// that already have a detached snapshot.
-    pub(crate) fn refresh_from_board_with(
+    #[doc(hidden)]
+    pub fn refresh_from_board_with(
         &mut self,
         weights: &NnueWeights,
         mailbox: &[Option<Piece>; 81],

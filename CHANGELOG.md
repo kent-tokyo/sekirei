@@ -15,6 +15,10 @@ preserves older per-change notes.
 
 ### Changed
 
+- Colors, pieces, squares and `Move` now live in the new `sekirei-types`
+  crate. `sekirei-core` re-exports them, so its paths are unchanged.
+- The `nnue` and `halfkp` modules now live in the new `sekirei-nnue` crate,
+  re-exported by `sekirei-core` under the same paths.
 - `sekirei-csa` uses the USI engine's time policy by default
   (`--time-policy standard`): a hard limit plus a soft limit after which the
   search stops once the best move is stable. Before, every move spent one

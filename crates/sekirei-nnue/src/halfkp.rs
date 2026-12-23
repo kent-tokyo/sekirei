@@ -687,7 +687,8 @@ pub fn install_network(network: HalfKpNetwork) -> io::Result<()> {
 /// Used only by [`crate::nnue::suspend_loaded_evaluator`]; it never installs
 /// or removes the network itself.
 #[cfg(feature = "evaluator_suspend")]
-pub(crate) fn set_active_flag(active: bool) {
+#[doc(hidden)]
+pub fn set_active_flag(active: bool) {
     ACTIVE.store(active && NETWORK.get().is_some(), Ordering::Release);
 }
 
@@ -785,7 +786,7 @@ impl HalfKpAcc {
         }
         let king = self.king[p];
         let acc = &mut self.values[p];
-        if crate::search::params::NNUE_FINNY() != 0 {
+        if crate::tunables::NNUE_FINNY() != 0 {
             refresh_from_cache(net, perspective, king, acc, mailbox, hand);
         } else {
             refresh_full(net, perspective, king, acc, mailbox, hand);
@@ -901,7 +902,8 @@ impl HalfKpAcc {
     /// Apply all four capture deltas in one accumulator traversal. Kings and
     /// absent hand features retain the separate-update behavior.
     #[inline(always)]
-    pub(crate) fn capture_piece(
+    #[doc(hidden)]
+    pub fn capture_piece(
         &mut self,
         net: &HalfKpNetwork,
         moved: (Square, Square, PieceKind, Color),
@@ -949,7 +951,8 @@ impl HalfKpAcc {
 
     /// Reverse a capture, including a promoted mover, in one traversal.
     #[inline(always)]
-    pub(crate) fn undo_capture_piece(
+    #[doc(hidden)]
+    pub fn undo_capture_piece(
         &mut self,
         net: &HalfKpNetwork,
         moved: (Square, Square, PieceKind, PieceKind, Color),
@@ -1027,7 +1030,7 @@ fn refresh_full(
     mailbox: &[Option<Piece>; 81],
     hand: &[[u8; 7]; 2],
 ) {
-    if crate::search::params::NNUE_REFRESH_TILE() != 0 {
+    if crate::tunables::NNUE_REFRESH_TILE() != 0 {
         refresh_full_impl::<true>(net, perspective, king, acc, mailbox, hand);
     } else {
         refresh_full_impl::<false>(net, perspective, king, acc, mailbox, hand);
@@ -1100,7 +1103,7 @@ fn refresh_from_cache(
     mailbox: &[Option<Piece>; 81],
     hand: &[[u8; 7]; 2],
 ) {
-    if crate::search::params::NNUE_REFRESH_TILE() != 0 {
+    if crate::tunables::NNUE_REFRESH_TILE() != 0 {
         refresh_from_cache_impl::<true>(net, perspective, king, acc, mailbox, hand);
     } else {
         refresh_from_cache_impl::<false>(net, perspective, king, acc, mailbox, hand);
@@ -1116,7 +1119,7 @@ fn refresh_from_cache_impl<const TILE: bool>(
     mailbox: &[Option<Piece>; 81],
     hand: &[[u8; 7]; 2],
 ) {
-    if cfg!(feature = "nnue_finny_inplace") || crate::search::params::NNUE_FINNY_INPLACE() != 0 {
+    if cfg!(feature = "nnue_finny_inplace") || crate::tunables::NNUE_FINNY_INPLACE() != 0 {
         refresh_from_cache_mode::<TILE, true>(net, perspective, king, acc, mailbox, hand);
     } else {
         refresh_from_cache_mode::<TILE, false>(net, perspective, king, acc, mailbox, hand);
@@ -1501,7 +1504,7 @@ mod tests {
 
     #[test]
     fn fused_deltas_match_refresh_through_legal_sequences_and_undo() {
-        use crate::{board::Board, movegen::MoveBuffer};
+        use sekirei_core::{board::Board, movegen::MoveBuffer};
 
         let mut seed = 0x4bd9_32e1_f029_c675u64;
         let mut covered = [false; 4]; // capture, promotion, drop, king
@@ -1604,34 +1607,35 @@ mod tests {
                 assert_eq!(acc, refreshed);
             }
             while let Some(token) = tokens.pop() {
-                let color = token.moved.color;
-                if let Some(from) = token.from {
-                    let current = if token.promoted {
-                        token.moved.kind.promoted()
+                let (from, to, piece, taken, promoted) = token.parts();
+                let color = piece.color;
+                if let Some(from) = from {
+                    let current = if promoted {
+                        piece.kind.promoted()
                     } else {
-                        token.moved.kind
+                        piece.kind
                     };
-                    if let Some(cap) = token.captured {
+                    if let Some(cap) = taken {
                         let kind = cap.kind.unpromoted();
-                        let moved = (from, token.to, token.moved.kind, current, color);
-                        let captured = (token.to, cap.kind, cap.color);
+                        let moved = (from, to, piece.kind, current, color);
+                        let captured = (to, cap.kind, cap.color);
                         let hand = (kind, board.hand(color).get(kind), color);
                         let mut separate = acc.clone();
                         acc.undo_capture_piece(&NET, moved, captured, hand);
                         separate_capture_undo(&mut separate, &NET, moved, captured, hand);
                         assert_eq!(acc, separate);
-                    } else if !token.promoted {
-                        acc.move_piece(&NET, token.to, from, current, color);
+                    } else if !promoted {
+                        acc.move_piece(&NET, to, from, current, color);
                     } else {
-                        acc.remove_piece(&NET, token.to, current, color);
-                        acc.add_piece(&NET, from, token.moved.kind, color);
+                        acc.remove_piece(&NET, to, current, color);
+                        acc.add_piece(&NET, from, piece.kind, color);
                     }
                 } else {
-                    acc.remove_piece(&NET, token.to, token.moved.kind, color);
+                    acc.remove_piece(&NET, to, piece.kind, color);
                     acc.add_hand(
                         &NET,
-                        token.moved.kind,
-                        board.hand(color).get(token.moved.kind) + 1,
+                        piece.kind,
+                        board.hand(color).get(piece.kind) + 1,
                         color,
                     );
                 }
@@ -1664,11 +1668,12 @@ mod tests {
         // per-king-square cache equals a rebuild from scratch.
         let mut seed = 0x2545_f491_4f6c_dd1du64;
         for _game in 0..8 {
-            let mut b = crate::board::Board::startpos();
+            let mut b = sekirei_core::board::Board::startpos();
             for _ply in 0..150 {
-                let moves: Vec<crate::mv::Move> = crate::movegen::MoveBuffer::legal(&mut b)
-                    .as_slice()
-                    .to_vec();
+                let moves: Vec<sekirei_core::mv::Move> =
+                    sekirei_core::movegen::MoveBuffer::legal(&mut b)
+                        .as_slice()
+                        .to_vec();
                 if moves.is_empty() {
                     break;
                 }
@@ -1702,7 +1707,7 @@ mod tests {
     #[test]
     fn refresh_tiles_preserve_wrapping_signs_and_short_tails() {
         #[cfg(not(feature = "tune"))]
-        assert_eq!(crate::search::params::NNUE_REFRESH_TILE(), 0);
+        assert_eq!(crate::tunables::NNUE_REFRESH_TILE(), 0);
         let extremes = [i16::MIN, i16::MAX, -1, 0, 1];
         let columns: [[i16; HALF_DIMS]; 9] =
             std::array::from_fn(|c| std::array::from_fn(|i| extremes[(i + c) % extremes.len()]));
@@ -1753,7 +1758,7 @@ mod tests {
     }
 
     fn refresh_fixtures() -> Vec<RefreshFixture> {
-        use crate::{board::Board, movegen::MoveBuffer, sfen::move_from_usi};
+        use sekirei_core::{board::Board, movegen::MoveBuffer, sfen::move_from_usi};
         let mut states = Vec::new();
         let mut record = |board: &Board| {
             let state = RefreshFixture {
@@ -2006,7 +2011,7 @@ mod tests {
     #[test]
     fn finny_inplace_matches_full_and_tiled_through_legal_moves_and_undo() {
         #[cfg(not(feature = "tune"))]
-        assert_eq!(crate::search::params::NNUE_FINNY_INPLACE(), 0);
+        assert_eq!(crate::tunables::NNUE_FINNY_INPLACE(), 0);
         let net = HalfKpNetwork::random(11);
         let states = refresh_fixtures();
         let reference = check_refresh_sequence_mode::<false, false>(&net, &states);
@@ -2217,8 +2222,8 @@ mod tests {
     fn finny_inplace_feature_public_refresh_matches_full_rebuild() {
         // No tune feature or installed global evaluator is needed: this
         // calls the public HalfKpAcc route used by a normal native build.
-        assert_eq!(crate::search::params::NNUE_FINNY(), 1);
-        assert_eq!(crate::search::params::NNUE_FINNY_INPLACE(), 0);
+        assert_eq!(crate::tunables::NNUE_FINNY(), 1);
+        assert_eq!(crate::tunables::NNUE_FINNY_INPLACE(), 0);
         let net = HalfKpNetwork::random(11);
         let states = refresh_fixtures();
         REFRESH_CACHE.with(|cell| *cell.borrow_mut() = None);
@@ -2267,7 +2272,7 @@ mod tests {
     #[test]
     #[ignore = "isolated process: changes NNUE refresh tuning parameters"]
     fn finny_inplace_runtime_flag_keeps_cached_refresh_exact() {
-        use crate::search::params;
+        use crate::tunables as params;
         struct Restore(i32, i32, i32);
         impl Drop for Restore {
             fn drop(&mut self) {
@@ -2318,7 +2323,7 @@ mod tests {
     #[test]
     #[ignore = "isolated process: changes NNUE refresh tuning parameters"]
     fn refresh_tile_runtime_flag_keeps_full_and_finny_exact() {
-        use crate::search::params;
+        use crate::tunables as params;
         struct Restore(i32, i32);
         impl Drop for Restore {
             fn drop(&mut self) {
@@ -2378,7 +2383,7 @@ mod tests {
         assert_eq!(a.kings, small.kings);
         assert_ne!(a.mailbox, b.mailbox);
         assert_ne!(a.mailbox, small.mailbox);
-        let board = crate::board::Board::startpos();
+        let board = sekirei_core::board::Board::startpos();
         let full = RefreshFixture {
             mailbox: *board.mailbox_for_eval(),
             hand: board.hand_counts_for_eval(),
@@ -2697,7 +2702,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    fn acc_for(board: &crate::board::Board) -> HalfKpAcc {
+    fn acc_for(board: &sekirei_core::board::Board) -> HalfKpAcc {
         let mut acc = HalfKpAcc::new();
         acc.refresh(
             &NET,
@@ -2718,8 +2723,8 @@ mod tests {
             "l6nl/5+P1gk/2np1S3/p1p4Pp/3P2Sp1/1PPb2P1P/P5GS1/R8/LN4bKL w RGgsn5p 1",
         ];
         for sfen in sfens {
-            let board = crate::board::Board::from_sfen(sfen).unwrap();
-            let flipped = crate::board::Board::from_sfen(&flip_sfen(sfen)).unwrap();
+            let board = sekirei_core::board::Board::from_sfen(sfen).unwrap();
+            let flipped = sekirei_core::board::Board::from_sfen(&flip_sfen(sfen)).unwrap();
             let a = acc_for(&board).evaluate(&NET, board.side_to_move, 16);
             let b = acc_for(&flipped).evaluate(&NET, flipped.side_to_move, 16);
             assert_eq!(a, b, "{sfen}");

@@ -12,9 +12,14 @@ PACKAGES = {"sekirei", "sekirei-core", "sekirei-bench", "sekirei-csa", "sekirei-
 # Crates first published in v0.5.7.
 PACKAGES_SINCE_0_5_7 = PACKAGES | {"sekirei-stats", "sekirei-data", "sekirei-book"}
 
+# Crates first published after v0.5.7.
+PACKAGES_AFTER_0_5_7 = PACKAGES_SINCE_0_5_7 | {"sekirei-types", "sekirei-nnue"}
+
 def expected_packages(release_tuple):
     """Crates a manifest of this version must list."""
-    if release_tuple is not None and release_tuple >= (0, 5, 7):
+    if release_tuple is not None and release_tuple > (0, 5, 7):
+        return PACKAGES_AFTER_0_5_7
+    if release_tuple == (0, 5, 7):
         return PACKAGES_SINCE_0_5_7
     return PACKAGES
 
