@@ -77,6 +77,22 @@ can retain ([WCSC readiness](wcsc_readiness.md)).
 | Candidate C | HalfKP 256x2 with candidate A's recipe, SHA-256 `7051bc3b9c99e85a130fdd52c292fa0ee44265f6d9ca8575e5bfc990b7019315`. Its SPRT against r7 has no recorded verdict (last seen at 8 pairs on 2026-12-11) |
 | Status | Data, weight and match records were in the missing `~/sekirei_data`. Not published, not used in any release. A new attempt starts from new data and is a new test |
 
+## Candidate D: game results blended into the teacher (rejected)
+
+| Item | Value |
+|---|---|
+| Data | The 2026-11-28 r6 self-play bins above (59,176,084 training, 1,207,534 validation positions), from the private archive |
+| Training | `scripts/train_halfkp.py --fact --lam 0.8 --scale 400 --epochs 4 --lr 5e-4 --seed 1`, CPU (4 vCPU), commit `9c1b9e2` (PR #361) |
+| Network | HalfKP 256x2-32-32, SHA-256 `36e75200e5456ba708678a1f7710579493d01120f45927d146c77bc1d792bef0` |
+| Verdict | Standard SPRT vs `nn_r7` on 2026-12-24: H0 accepted, 694 pairs, −63.0±18.6 Elo (engine `055e36b`). Not published |
+| Archive | `candD-20261225/` on the SSD (`.bin`, training state, log; hashes verified). Not yet in `sekirei-data-archive` |
+
+The cause of the gap is not established. Two 200-pair diagnostic matches
+between nets trained on 10M positions for one epoch showed no difference for
+`--lam 0.8` against 1.0 (+16±35 Elo) or for the faster trainer of PR #361
+against the one before it (+13±34). They do not cover a full-length run, and
+`nn_r7` was trained on a Mac (MPS).
+
 ## Known gaps
 
 - The initial parameters of `nn_gen0` are not recorded. The Mac trainer of that
