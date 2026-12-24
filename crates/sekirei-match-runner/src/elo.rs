@@ -10,33 +10,46 @@ pub fn elo_diff(e1_wins: u32, draws: u32, e2_wins: u32) -> f64 {
     -400.0 * (1.0 / score - 1.0).log10()
 }
 
-/// 95% confidence interval half-width in Elo units.
-/// Propagates SE of score (normal approx) through the Elo derivative.
-pub fn elo_ci(e1_wins: u32, draws: u32, e2_wins: u32) -> f64 {
-    let n = (e1_wins + draws + e2_wins) as f64;
-    if n < 2.0 {
-        return f64::INFINITY;
-    }
-    let score = ((e1_wins as f64) + 0.5 * (draws as f64)) / n;
-    let score = score.clamp(0.001, 0.999);
-    let se_score = (score * (1.0 - score) / n).sqrt();
-    let derivative = 400.0 / (std::f64::consts::LN_10 * score * (1.0 - score));
-    1.96 * derivative * se_score
+/// Standard error of the mean score, from the spread of wins, draws and
+/// losses. Zero when every game ended the same way.
+fn score_error(e1_wins: u32, draws: u32, e2_wins: u32) -> (f64, f64) {
+    let (w, d, l) = (e1_wins as f64, draws as f64, e2_wins as f64);
+    let n = w + d + l;
+    let score = (w + 0.5 * d) / n;
+    let variance = (w * (1.0 - score).powi(2) + d * (0.5 - score).powi(2) + l * score.powi(2)) / n;
+    (score, (variance / n).sqrt())
 }
 
-/// Likelihood of superiority: P(engine1 > engine2).
-/// Uses normal CDF approximation: LOS = Φ(Elo_diff / SE_elo)
+/// 95% confidence interval half-width in Elo units, as `sekirei-stats`
+/// computes it. Infinite when the games so far show no spread.
+pub fn elo_ci(e1_wins: u32, draws: u32, e2_wins: u32) -> f64 {
+    let n = e1_wins + draws + e2_wins;
+    if n < 2 || score_error(e1_wins, draws, e2_wins).1 == 0.0 {
+        return f64::INFINITY;
+    }
+    sekirei_stats::estimate(sekirei_stats::Wdl {
+        wins: e1_wins.into(),
+        draws: draws.into(),
+        losses: e2_wins.into(),
+    })
+    .margin
+}
+
+/// Likelihood of superiority: P(engine1 > engine2), by the normal
+/// approximation of the mean score.
 pub fn los(e1_wins: u32, draws: u32, e2_wins: u32) -> f64 {
-    let n = (e1_wins + draws + e2_wins) as f64;
-    if n < 2.0 {
+    if e1_wins + draws + e2_wins < 2 {
         return 0.5;
     }
-    let score = ((e1_wins as f64) + 0.5 * (draws as f64)) / n;
-    let score = score.clamp(0.001, 0.999);
-    let se_score = (score * (1.0 - score) / n).sqrt();
-    // z = (score - 0.5) / se_score
-    let z = (score - 0.5) / se_score;
-    normal_cdf(z)
+    let (score, error) = score_error(e1_wins, draws, e2_wins);
+    if error == 0.0 {
+        return match e1_wins.cmp(&e2_wins) {
+            std::cmp::Ordering::Greater => 1.0,
+            std::cmp::Ordering::Less => 0.0,
+            std::cmp::Ordering::Equal => 0.5,
+        };
+    }
+    normal_cdf((score - 0.5) / error)
 }
 
 fn normal_cdf(z: f64) -> f64 {
@@ -79,6 +92,17 @@ mod tests {
         let ci10 = elo_ci(6, 0, 4);
         let ci100 = elo_ci(60, 0, 40);
         assert!(ci100 < ci10);
+    }
+
+    #[test]
+    fn draws_narrow_the_interval() {
+        // Same 60% score; draws carry less spread than wins and losses.
+        assert!(elo_ci(20, 80, 0) < elo_ci(60, 0, 40));
+        assert!(los(20, 80, 0) > los(60, 0, 40));
+        // No spread at all says nothing about the error.
+        assert!(elo_ci(0, 10, 0).is_infinite());
+        assert_eq!(los(0, 10, 0), 0.5);
+        assert_eq!(los(0, 0, 10), 0.0);
     }
 
     #[test]

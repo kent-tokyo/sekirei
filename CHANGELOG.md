@@ -19,6 +19,8 @@ preserves older per-change notes.
 
 ### Fixed
 
+- `sekirei-match` counts draws in its Elo error and LOS, which it computed as
+  if every game were a win or a loss. An unbounded error is written as `null`.
 - The opening book now treats positions reached by a different move order as
   one position (book schema 2; books written earlier still load and behave as
   before, and older engines refuse schema 2).

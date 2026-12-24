@@ -606,18 +606,18 @@ pub(crate) fn run_summarize(argv: &[String]) {
   "draws": {draws},
   "engine2_wins": {e2_wins},
   "engine1_score": {:.4},
-  "elo_diff": {:.2},
-  "elo_ci_95": {:.2},
-  "elo_ci_low": {:.2},
-  "elo_ci_high": {:.2},
+  "elo_diff": {},
+  "elo_ci_95": {},
+  "elo_ci_low": {},
+  "elo_ci_high": {},
   "los": {:.4}
 }}
 "#,
         e1_pct / 100.0,
-        elo,
-        ci,
-        elo - ci,
-        elo + ci,
+        json_number_or_null(elo, 2),
+        json_number_or_null(ci, 2),
+        json_number_or_null(elo - ci, 2),
+        json_number_or_null(elo + ci, 2),
         los
     );
     if let Err(e) = fs::write(&out_path, &json) {
