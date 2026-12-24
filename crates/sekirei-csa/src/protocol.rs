@@ -1413,6 +1413,8 @@ impl CsaClient {
         let Some(lazy) = &self.lazy else {
             return self.searcher.search_with_history(board, config, history);
         };
+        // The main worker leaves the group's stop flag set when it finishes.
+        lazy.reset_abort_flag();
         lazy.new_search();
         let group = lazy.search_with_history(board, config, history);
         let mut info = group.result;
