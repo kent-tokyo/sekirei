@@ -8,6 +8,9 @@ preserves older per-change notes.
 
 ### Added
 
+- `gensfen --threads` plays several games in one process, and `--resume`
+  continues a stopped run. Each game's random moves now depend only on the seed
+  and the game number, so a seed no longer gives the same games as before.
 - `scripts/build_pgo.py` builds `sekirei` and `sekirei-csa` with profile-guided
   optimization and fat LTO for match play. Search results are unchanged; an
   Apple M4 prototype searched about 6.6% more nodes per second.

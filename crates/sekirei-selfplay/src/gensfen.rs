@@ -3,7 +3,7 @@
 //! ```text
 //! gensfen --out FILE --games N [--depth D] [--nodes N] [--random-plies R]
 //!         [--seed S] [--eval PATH] [--fv-scale F] [--max-ply P] [--hash-mb M]
-//!         [--stop-file PATH]
+//!         [--stop-file PATH] [--threads T] [--resume]
 //! ```
 //!
 //! Each game starts from the initial position, plays `--random-plies` uniformly
@@ -24,14 +24,26 @@
 //! `--eval` loads a SEKIRW01 or HalfKP file. Games end by mate, fourfold
 //! repetition (perpetual check loses), a decisive search score (|score| >=
 //! 3000 for the side to move), or `--max-ply` (draw). Lines are appended game
-//! by game, so an interrupted run keeps every finished game; the run also
-//! stops between games when `--stop-file` exists.
+//! by game in game order, so an interrupted run keeps every finished game; the
+//! run also stops starting games when `--stop-file` exists.
+//!
+//! `--threads` plays that many games at once. Each game's random moves depend
+//! only on `--seed` and the game number, so the output is the same for any
+//! thread count.
+//!
+//! `--resume` continues a run that stopped: the last game in the file is
+//! dropped and played again, so that a partly written game cannot remain.
+//! A new file gets a `FILE.args` note of the options that shape the games, and
+//! resuming with different ones is refused.
 use sekirei_core::board::Board;
 use sekirei_core::movegen::{generate_legal_moves, is_in_check};
-use sekirei_core::search::{SearchConfig, Searcher};
+use sekirei_core::search::{RECURSIVE_SEARCH_STACK_BYTES, SearchConfig, Searcher};
 use sekirei_core::sfen::{PositionHistory, RepetitionOutcome, board_to_sfen, move_to_usi};
 use sekirei_core::tt::Tt;
-use std::io::Write;
+use std::collections::BTreeMap;
+use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 
 const DECISIVE: i32 = 3000;
 
@@ -42,6 +54,17 @@ fn source_game_id(seed: u64, game: u64) -> String {
 struct Rng(u64);
 
 impl Rng {
+    /// The random stream of one game, independent of the other games.
+    fn for_game(seed: u64, game: u64) -> Self {
+        // splitmix64 of the pair, so neighbouring games do not correlate.
+        let mut z = seed
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(game.wrapping_mul(0xD1B5_4A32_D192_ED03));
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        Self((z ^ (z >> 31)) | 1)
+    }
+
     fn next(&mut self) -> u64 {
         // xorshift64*
         self.0 ^= self.0 >> 12;
@@ -66,6 +89,8 @@ struct Args {
     max_ply: u32,
     hash_mb: usize,
     stop_file: Option<String>,
+    threads: usize,
+    resume: bool,
 }
 
 fn parse_args(argv: &[String]) -> Args {
@@ -81,9 +106,16 @@ fn parse_args(argv: &[String]) -> Args {
         max_ply: 320,
         hash_mb: 16,
         stop_file: None,
+        threads: 1,
+        resume: false,
     };
     let mut i = 0;
     while i < argv.len() {
+        if argv[i] == "--resume" {
+            a.resume = true;
+            i += 1;
+            continue;
+        }
         let v = argv.get(i + 1).cloned().unwrap_or_default();
         match argv[i].as_str() {
             "--out" => a.out = v,
@@ -97,16 +129,21 @@ fn parse_args(argv: &[String]) -> Args {
             "--max-ply" => a.max_ply = v.parse().expect("--max-ply"),
             "--hash-mb" => a.hash_mb = v.parse().expect("--hash-mb"),
             "--stop-file" => a.stop_file = Some(v),
+            "--threads" => a.threads = v.parse().expect("--threads"),
             other => panic!("unknown argument {other}"),
         }
         i += 2;
     }
     assert!(!a.out.is_empty(), "--out is required");
+    assert!(a.threads > 0, "--threads must be at least 1");
     a
 }
 
+/// One searched position of a finished game.
+type Line = (String, i32, bool, u32, String);
+
 /// Result of a finished game from Black's point of view (1, 0, -1).
-fn play_game(args: &Args, rng: &mut Rng, lines: &mut Vec<(String, i32, bool, u32, String)>) -> i32 {
+fn play_game(args: &Args, rng: &mut Rng, lines: &mut Vec<Line>) -> i32 {
     let mut board = Board::startpos();
     let mut history = PositionHistory::initial(board.hash());
     let searcher = Searcher::new(Tt::new(args.hash_mb));
@@ -168,6 +205,87 @@ fn play_game(args: &Args, rng: &mut Rng, lines: &mut Vec<(String, i32, bool, u32
     }
 }
 
+/// The options that decide what the games look like, as noted beside the
+/// output.
+fn game_options(args: &Args) -> String {
+    format!(
+        "depth={} nodes={:?} random_plies={} seed={} eval={:?} fv_scale={} max_ply={} hash_mb={}\n",
+        args.depth,
+        args.nodes,
+        args.random_plies,
+        args.seed,
+        args.eval,
+        args.fv_scale,
+        args.max_ply,
+        args.hash_mb
+    )
+}
+
+/// Cuts the last game (and any partial line) off the output of an earlier run
+/// and returns that game's number, the first one still to play.
+fn resume_point(path: &str, seed: u64) -> std::io::Result<u64> {
+    let mut reader = std::io::BufReader::new(std::fs::File::open(path)?);
+    let prefix = source_game_id(seed, 0);
+    let prefix = &prefix[..17];
+    let (mut offset, mut keep, mut game) = (0u64, 0u64, 0u64);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = reader.read_until(b'\n', &mut line)? as u64;
+        if line.last() != Some(&b'\n') {
+            break;
+        }
+        let number = std::str::from_utf8(&line)
+            .ok()
+            .and_then(|text| text.trim_end().rsplit('\t').next())
+            .and_then(|id| id.strip_prefix(prefix))
+            .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+            .ok_or_else(|| {
+                std::io::Error::other(format!(
+                    "{path}: the line at byte {offset} is not from a run with this --seed"
+                ))
+            })?;
+        if offset == 0 || number != game {
+            game = number;
+            keep = offset;
+        }
+        offset += read;
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .set_len(keep)?;
+    Ok(game)
+}
+
+/// Opens the output, returning the first game to play.
+fn open_output(args: &Args) -> (std::fs::File, u64) {
+    let note = format!("{}.args", args.out);
+    let size = std::fs::metadata(&args.out).map_or(0, |m| m.len());
+    let mut first = 0;
+    if args.resume && size > 0 {
+        let noted = std::fs::read_to_string(&note)
+            .unwrap_or_else(|error| panic!("cannot resume without {note}: {error}"));
+        assert_eq!(
+            noted,
+            game_options(args),
+            "cannot resume: the options differ from {note}"
+        );
+        first = resume_point(&args.out, args.seed).expect("resume");
+    } else if size == 0 {
+        std::fs::write(&note, game_options(args)).expect("options note");
+    } else {
+        // Appending another run: the note would no longer describe the file.
+        let _ = std::fs::remove_file(&note);
+    }
+    let out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&args.out)
+        .expect("output file");
+    (out, first)
+}
+
 /// Plays the games described by `argv` (the options above).
 ///
 /// # Panics
@@ -183,46 +301,73 @@ pub fn run(argv: &[String]) {
     } else {
         eprintln!("eval material");
     }
-    let mut rng = Rng(args.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let mut out = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&args.out)
-        .expect("output file");
+    let (mut out, first) = open_output(&args);
+    if first > 0 {
+        eprintln!("resuming at game {first}");
+    }
     let start = std::time::Instant::now();
     let mut positions = 0u64;
     let mut results = [0u64; 3];
-    for game in 0..args.games {
-        if args
-            .stop_file
-            .as_ref()
-            .is_some_and(|path| std::path::Path::new(path).exists())
-        {
-            eprintln!("stop file found after {game} games");
-            break;
+    let mut done = first;
+    let next = AtomicU64::new(first);
+    std::thread::scope(|scope| {
+        let (send, receive) = mpsc::sync_channel(args.threads);
+        for _ in 0..args.threads {
+            let send = send.clone();
+            let (args, next) = (&args, &next);
+            // Every game taken is finished, so the games written are a prefix.
+            let worker = move || {
+                while !args
+                    .stop_file
+                    .as_ref()
+                    .is_some_and(|path| std::path::Path::new(path).exists())
+                {
+                    let game = next.fetch_add(1, Ordering::Relaxed);
+                    if game >= args.games {
+                        break;
+                    }
+                    let mut lines = Vec::new();
+                    let result = play_game(args, &mut Rng::for_game(args.seed, game), &mut lines);
+                    if send.send((game, result, lines)).is_err() {
+                        break;
+                    }
+                }
+            };
+            std::thread::Builder::new()
+                .stack_size(RECURSIVE_SEARCH_STACK_BYTES)
+                .spawn_scoped(scope, worker)
+                .expect("spawn worker");
         }
-        let mut lines = Vec::new();
-        let black_result = play_game(&args, &mut rng, &mut lines);
-        let game_id = source_game_id(args.seed, game);
-        results[(black_result + 1) as usize] += 1;
-        let mut text = String::new();
-        for (sfen, score, black, ply, best) in &lines {
-            let result = if *black { black_result } else { -black_result };
-            text += &format!("{sfen}\t{score}\t{result}\t{ply}\t{best}\t{game_id}\n");
+        drop(send);
+        let mut waiting = BTreeMap::new();
+        for (game, result, lines) in receive {
+            waiting.insert(game, (result, lines));
+            while let Some((black_result, lines)) = waiting.remove(&done) {
+                let game_id = source_game_id(args.seed, done);
+                done += 1;
+                results[(black_result + 1) as usize] += 1;
+                let mut text = String::new();
+                for (sfen, score, black, ply, best) in &lines {
+                    let result = if *black { black_result } else { -black_result };
+                    text += &format!("{sfen}\t{score}\t{result}\t{ply}\t{best}\t{game_id}\n");
+                }
+                out.write_all(text.as_bytes()).expect("write");
+                positions += lines.len() as u64;
+                if done % 10 == 0 {
+                    let secs = start.elapsed().as_secs_f64();
+                    eprintln!(
+                        "games {done} positions {positions} ({:.0}/s) black {} draw {} white {}",
+                        positions as f64 / secs,
+                        results[2],
+                        results[1],
+                        results[0]
+                    );
+                }
+            }
         }
-        out.write_all(text.as_bytes()).expect("write");
-        positions += lines.len() as u64;
-        if (game + 1) % 10 == 0 {
-            let secs = start.elapsed().as_secs_f64();
-            eprintln!(
-                "games {} positions {positions} ({:.0}/s) black {} draw {} white {}",
-                game + 1,
-                positions as f64 / secs,
-                results[2],
-                results[1],
-                results[0]
-            );
-        }
+    });
+    if done < args.games {
+        eprintln!("stop file found after {done} games");
     }
 }
 
