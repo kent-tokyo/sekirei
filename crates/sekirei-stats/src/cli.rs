@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::Error;
-use crate::elo::estimate;
+use crate::elo::{estimate, estimate_paired};
 use crate::records::PairRecords;
 use crate::verify::verify;
 
@@ -55,6 +55,12 @@ fn verify_dir(dir: &Path, out: &mut dyn Write) -> Result<bool, Error> {
         records.failed
     ))?;
     written(writeln!(out, "pair Elo {:+.2} ±{:.2}", elo.elo, elo.margin))?;
+    let paired = estimate_paired(&records);
+    written(writeln!(
+        out,
+        "game Elo {:+.2} ±{:.2} (error from pair scores)",
+        paired.elo, paired.margin
+    ))?;
     if let Some(sprt) = report.sprt {
         written(writeln!(
             out,

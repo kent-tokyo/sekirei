@@ -110,6 +110,26 @@ impl PairRecords {
         Ok(records)
     }
 
+    /// Pair numbers whose games are not two, or do not add up to the recorded
+    /// outcome.
+    pub fn inconsistent_pairs(&self) -> Vec<u64> {
+        let agrees = |record: &PairRecord| {
+            // Half points: a win is 2, a draw 1.
+            let points = 2 * record.games.wins + record.games.draws;
+            let outcome = match points {
+                0 | 1 => Outcome::Loss,
+                2 => Outcome::Draw,
+                _ => Outcome::Win,
+            };
+            record.games.total() == 2 && outcome == record.outcome
+        };
+        self.pairs
+            .iter()
+            .filter(|record| !agrees(record))
+            .map(|record| record.pair)
+            .collect()
+    }
+
     /// Counts of pair outcomes, the input of the SPRT.
     pub fn pair_counts(&self) -> Wdl {
         let mut counts = Wdl::default();

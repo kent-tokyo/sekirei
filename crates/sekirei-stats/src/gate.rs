@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::Error;
+use crate::elo::{elo_from_score, score_from_elo};
 use crate::records::{Outcome, Wdl};
 use crate::sprt::{Sprt, log_likelihood_ratio};
 
@@ -119,11 +120,6 @@ pub struct EloReport {
     pub warnings: Vec<String>,
 }
 
-fn elo_from_score(score: f64) -> f64 {
-    let score = score.clamp(SCORE_EPSILON, 1.0 - SCORE_EPSILON);
-    -400.0 * (1.0 / score - 1.0).log10()
-}
-
 /// Wilson interval, treating every game as one Bernoulli trial. This is wider
 /// than the true trinomial interval, so it errs towards inconclusive.
 fn wilson(score: f64, n: f64) -> (f64, f64) {
@@ -166,9 +162,9 @@ pub fn elo_gate(games: &[Game], pass_above: f64, fail_below: f64) -> Result<EloR
         let score = (counts.wins as f64 + 0.5 * counts.draws as f64) / n as f64;
         let (low, high) = wilson(score, n as f64);
         (
-            elo_from_score(score),
-            elo_from_score(low),
-            elo_from_score(high),
+            elo_from_score(score, SCORE_EPSILON),
+            elo_from_score(low, SCORE_EPSILON),
+            elo_from_score(high, SCORE_EPSILON),
         )
     };
     let (verdict, reason) = if n == 0 {
@@ -352,8 +348,7 @@ pub fn sprt_gate(
     let ratio = |counts: Wdl| match model {
         Model::Trinomial => log_likelihood_ratio(counts, test.elo0, test.elo1),
         Model::Wald => {
-            let score = |elo: f64| 1.0 / (1.0 + 10f64.powf(-elo / 400.0));
-            let (p0, p1) = (score(test.elo0), score(test.elo1));
+            let (p0, p1) = (score_from_elo(test.elo0), score_from_elo(test.elo1));
             counts.wins as f64 * (p1 / p0).ln()
                 + counts.losses as f64 * ((1.0 - p1) / (1.0 - p0)).ln()
         }

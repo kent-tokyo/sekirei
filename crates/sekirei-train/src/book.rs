@@ -1,6 +1,6 @@
 //! Statistical opening book built from real game records, via `sekirei-book`.
 //! This module walks CSA games into one record per ply (position = SFEN, move
-//! = USI) and lets `sekirei-book` smooth and rank them.
+//! = USI) and lets `sekirei-book` count, smooth and rank them.
 //!
 //! Unlike the NNUE eval (which never saw an opening-phase position until
 //! this session's fix — see the ply<20 gap documented in the training
@@ -13,7 +13,7 @@
 
 use std::io::{self, Write};
 
-use sekirei_book::{BuildConfig, Outcome, Record};
+use sekirei_book::{BuildConfig, Builder, Outcome};
 use sekirei_core::color::Color;
 use sekirei_core::sfen::{board_to_sfen, move_to_usi};
 
@@ -28,7 +28,7 @@ pub struct BookBuildReport {
     pub config_fingerprint: u64,
 }
 
-/// Replays every game up to `max_ply`, one record per ply. Games are assumed
+/// Replays every game up to `max_ply`, one observation per ply. Games are assumed
 /// already rating-filtered by the caller (`--min-rate`).
 pub fn build_book(
     games: &[CsaGame],
@@ -36,17 +36,13 @@ pub fn build_book(
     min_count: u64,
     out: &mut impl Write,
 ) -> io::Result<BookBuildReport> {
-    let mut records = Vec::new();
+    let mut builder = Builder::default();
 
     for game in games {
         let mut board = game.initial_board.clone();
-        for (ply, &mv) in game.moves.iter().take(max_ply).enumerate() {
-            let mover = if ply % 2 == 0 {
-                Color::Black
-            } else {
-                Color::White
-            };
-            let (outcome, score) = match (mover, game.result) {
+        for &mv in game.moves.iter().take(max_ply) {
+            // From the board, not the ply: a game may start with White to move.
+            let (outcome, score) = match (board.side_to_move, game.result) {
                 (Color::Black, GameResult::BlackWin) | (Color::White, GameResult::WhiteWin) => {
                     (Outcome::Success, Some(1.0))
                 }
@@ -57,24 +53,19 @@ pub fn build_book(
                 (_, GameResult::Unknown) => (Outcome::Unknown, None),
             };
 
-            records.push(Record {
-                state: board_to_sfen(&board),
-                action: move_to_usi(mv),
-                outcome,
-                score,
-            });
+            builder.add(&board_to_sfen(&board), &move_to_usi(mv), outcome, score);
 
             board.do_move(mv);
         }
     }
 
-    let seen = records.len();
+    let seen = builder.observations();
     let config = BuildConfig {
         min_count,
         max_actions_per_state: 6,
         smoothing_alpha: 5.0,
     };
-    let book = sekirei_book::build(&records, &config);
+    let book = builder.finish(&config);
     if book.is_empty() {
         return Err(io::Error::other("book: no positions to keep"));
     }
@@ -119,7 +110,7 @@ mod tests {
         let header: serde_json::Value =
             serde_json::from_str(text.lines().next().expect("metadata header"))
                 .expect("valid metadata JSON");
-        assert_eq!(header["prior_book_schema_version"], 1);
+        assert_eq!(header["prior_book_schema_version"], 2);
         assert_eq!(header["producer_version"], sekirei_book::VERSION);
         assert_eq!(header["build_config"]["min_count"], 1);
 
@@ -154,6 +145,18 @@ mod tests {
         let report = build_book(&games, 2, 1, &mut output).unwrap();
         assert_eq!(report.observation_count, 8);
         assert!(!output.is_empty());
+    }
+
+    #[test]
+    fn a_game_starting_with_white_credits_white() {
+        let start = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL w - 1";
+        let text = format!("V2.2\n'sekirei_initial_sfen:{start}\n-3334FU\n%TORYO\n");
+        let game = parse_csa(&text).expect("valid CSA");
+        assert_eq!(game.result, GameResult::WhiteWin);
+        let mut output = Vec::new();
+        build_book(&[game], 1, 1, &mut output).unwrap();
+        let book = sekirei_book::load(output.as_slice()).unwrap();
+        assert_eq!(book.actions(start)[0].success_rate, Some(1.0));
     }
 
     #[test]

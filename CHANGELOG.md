@@ -11,9 +11,16 @@ preserves older per-change notes.
 - `scripts/build_pgo.py` builds `sekirei` and `sekirei-csa` with profile-guided
   optimization and fat LTO for match play. Search results are unchanged; an
   Apple M4 prototype searched about 6.6% more nodes per second.
+- `sekirei-stats verify` also checks each pair's outcome against its two games,
+  and prints the game Elo with an error taken from pair scores.
 
 ### Fixed
 
+- The opening book now treats positions reached by a different move order as
+  one position (book schema 2; books written earlier still load and behave as
+  before, and older engines refuse schema 2).
+- `sekirei-train --build-book` no longer swaps wins and losses for games that
+  start with White to move.
 - `sekirei-csa` now searches the game move with Lazy SMP when it has more than
   one Rayon worker (the default). It previously read the tree below the root on
   one thread. In a 4-thread match of the two USI search modes, Lazy SMP scored
