@@ -66,7 +66,6 @@ const LOW_PLIES: usize = 4;
 
 /// At the parent move-ordering boundary, correction keys are still valid
 /// after ProbCut has undone its children. In-check nodes have no such keys.
-#[cfg(any(feature = "pawn_key_reuse", test))]
 #[inline]
 fn parent_pawn_history_bucket(board: &Board, corr: Option<&(CorrKeys, i32)>) -> usize {
     corr.map_or_else(
@@ -2142,10 +2141,7 @@ fn node(
     // Preserve eager losing-sort experiments and every other TT path. A
     // quiet hint exists only for the enabled non-PV staged path.
     let mut pending_tacticals = quiet_tt.is_some() && p::V2_EAGER_LOSING_SORT() == 0;
-    #[cfg(feature = "pawn_key_reuse")]
     let pawn_bucket = parent_pawn_history_bucket(board, corr.as_ref());
-    #[cfg(not(feature = "pawn_key_reuse"))]
-    let pawn_bucket = HistoryTable::pawn_bucket(board);
     let low_ply = (ply as usize) < LOW_PLIES;
     let mut first_sorted = 0;
     if let Some(t) = tt_move {

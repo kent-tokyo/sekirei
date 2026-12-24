@@ -44,6 +44,9 @@ preserves older per-change notes.
 - Searching with a HalfKP network is slightly faster: undoing a move copies the
   saved accumulator back instead of recomputing it (about +1.4% nodes per
   second on an Apple M4, identical search results).
+- The evaluation-correction keys are computed faster (about +0.9% nodes per
+  second on an Apple M4, identical search results). The Cargo features
+  `correction_key_unroll` and `pawn_key_reuse` now have no effect.
 - Sixteen more `SEARCH_V2` parameters (reductions, ProbCut margin, capture
   futility, history bonus and malus) were tuned by SPSA: +22.7±10.6 Elo in the
   standard SPRT.
