@@ -72,6 +72,54 @@ fn same_seed_same_positions() {
 }
 
 #[test]
+fn threads_and_resume_give_the_same_file() {
+    let dir = scratch("resume");
+    let options = [
+        "--games", "6", "--depth", "2", "--nodes", "2000", "--seed", "9",
+    ];
+    let (whole, _) = gensfen(&dir.join("one.txt"), &options);
+    let mut parallel = options.to_vec();
+    parallel.extend(["--threads", "3"]);
+    let (text, _) = gensfen(&dir.join("three.txt"), &parallel);
+    assert_eq!(text, whole);
+
+    // A run cut off in the middle of a line.
+    let cut = dir.join("cut.txt");
+    std::fs::write(&cut, &whole[..whole.len() / 2]).unwrap();
+    std::fs::copy(dir.join("one.txt.args"), dir.join("cut.txt.args")).unwrap();
+    parallel.push("--resume");
+    let (text, log) = gensfen(&cut, &parallel);
+    assert_eq!(text, whole);
+    assert!(log.contains("resuming at game"), "{log}");
+
+    let fails = |out: &Path, extra: &[&str]| {
+        let mut args = vec!["--out", out.to_str().unwrap(), "--resume"];
+        args.extend_from_slice(extra);
+        !Command::new(GENSFEN)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    // Other options, another seed's lines, and a file without its note.
+    assert!(fails(
+        &cut,
+        &["--games", "6", "--depth", "3", "--seed", "9"]
+    ));
+    std::fs::write(&cut, "x\ty\n").unwrap();
+    assert!(fails(&cut, &options));
+    std::fs::remove_file(dir.join("cut.txt.args")).unwrap();
+    assert!(fails(&cut, &options));
+    assert_eq!(std::fs::read_to_string(&cut).unwrap(), "x\ty\n");
+
+    // Appending a second run drops the note.
+    let (_, _) = gensfen(&dir.join("one.txt"), &options);
+    assert!(!dir.join("one.txt.args").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn packs_and_checks_with_a_network() {
     let dir = scratch("pack");
     let weights = dir.join("nn.bin");
@@ -80,7 +128,7 @@ fn packs_and_checks_with_a_network() {
     let text = dir.join("games.txt");
     let options = [
         "--games",
-        "1",
+        "4",
         "--depth",
         "1",
         "--max-ply",
