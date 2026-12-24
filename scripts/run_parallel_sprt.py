@@ -17,7 +17,7 @@ Self-play SPRT with the shared r6 weight::
         --option1 EvalFile=/abs/nn_r6.bin --option1 FV_SCALE=24 \\
         --option2 EvalFile=/abs/nn_r6.bin --option2 FV_SCALE=24 \\
         --positions openings.sfen --byoyomi 200 \\
-        --sprt 0,5 --pairs 5000 --out-dir runs/sprt-example
+        --sprt 0,10 --pairs 10000 --out-dir runs/sprt-example
 
 Options given with ``--option-both`` go to both engines. ``Threads=1`` and
 ``Hash=64`` are sent to both engines unless overridden; ``Hash`` is

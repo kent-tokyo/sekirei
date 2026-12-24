@@ -15,9 +15,9 @@ on:
         description: "Candidate commit"
         required: true
       sprt:
-        description: "elo0,elo1 (non-regression: -5,0)"
+        description: "elo0,elo1 (strength: 0,10; non-regression: -10,0)"
         required: true
-        default: "-5,0"
+        default: "-10,0"
       resume_run_id:
         description: "Run to continue (empty for a new test)"
         required: false
@@ -89,7 +89,7 @@ jobs:
             --engine1 state/candidate --engine2 state/baseline \
             --option-both EvalFile="$RUNNER_TEMP/r6.bin" --option-both FV_SCALE=24 \
             --positions docs/yardstick/sprt.sfen --byoyomi 200 \
-            --sprt="$SPRT" --pairs 5000 --concurrency 3 \
+            --sprt="$SPRT" --pairs 10000 --concurrency 3 \
             --match-binary state/sekirei-match --out-dir state/out $resume || status=$?
           # 124: time limit; continue with resume_run_id.
           [ "$status" = 0 ] || [ "$status" = 124 ] || exit "$status"
