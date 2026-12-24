@@ -778,6 +778,21 @@ fn several_workers_search_the_game_move_in_parallel() {
     assert_eq!(result.depth, 2);
     assert!(result.nodes > 0);
 
+    // The next turn must search again: a finished group leaves its stop flag set.
+    let info = client.search_move(
+        &mut board,
+        sekirei_core::search::SearchConfig {
+            max_depth: 3,
+            time_limit: None,
+            node_limit: None,
+            soft_limit: None,
+            multi_pv: 1,
+        },
+        &history,
+    );
+    assert!(info.depth >= 1, "second search did not run");
+    assert_ne!(info.abort_reason, "external_stop");
+
     drop(client);
     let mut received = String::new();
     BufReader::new(server_stream)

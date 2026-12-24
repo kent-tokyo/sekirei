@@ -33,6 +33,9 @@ preserves older per-change notes.
   one Rayon worker (the default). It previously read the tree below the root on
   one thread. In a 4-thread match of the two USI search modes, Lazy SMP scored
   +246±41 Elo (SPRT H1 after 205 pairs).
+  As first merged it never cleared the stop flag between turns, so every move
+  after the first one was searched for a few nodes only; that is fixed too
+  (no release contained it).
 
 ### Changed
 
