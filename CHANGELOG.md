@@ -36,6 +36,9 @@ preserves older per-change notes.
 
 ### Changed
 
+- Sixteen more `SEARCH_V2` parameters (reductions, ProbCut margin, capture
+  futility, history bonus and malus) were tuned by SPSA: +22.7±10.6 Elo in the
+  standard SPRT.
 - Colors, pieces, squares and `Move` now live in the new `sekirei-types`
   crate. `sekirei-core` re-exports them, so its paths are unchanged.
 - The `nnue` and `halfkp` modules now live in the new `sekirei-nnue` crate,
