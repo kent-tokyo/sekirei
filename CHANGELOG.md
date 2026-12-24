@@ -25,6 +25,9 @@ preserves older per-change notes.
   one Rayon worker (the default). It previously read the tree below the root on
   one thread. In a 4-thread match of the two USI search modes, Lazy SMP scored
   +246±41 Elo (SPRT H1 after 205 pairs).
+- Searching with a HalfKP network is slightly faster: undoing a move copies the
+  saved accumulator back instead of recomputing it (about +1.4% nodes per
+  second on an Apple M4, identical search results).
 
 ### Changed
 
