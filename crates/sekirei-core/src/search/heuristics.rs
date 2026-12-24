@@ -206,7 +206,6 @@ pub(super) struct CorrKeys {
 impl CorrKeys {
     /// The pawn history uses the same hash's top nine bits, without the
     /// correction table's side-to-move offset.
-    #[cfg(any(feature = "pawn_key_reuse", test))]
     #[inline]
     pub(super) fn pawn_history_bucket(self) -> usize {
         (self.pawn & (CORR_BUCKETS - 1)) >> 5
@@ -230,34 +229,19 @@ impl CorrKeys {
         if p::CORR_W_NP() != 0 {
             for (owner, c) in [Color::Black, Color::White].into_iter().enumerate() {
                 let mut key = 0x2545_f491_4f6c_dd1du64 ^ owner as u64;
-                // Keep the historical kind order: this hash is not commutative.
-                #[cfg(feature = "correction_key_unroll")]
-                {
-                    macro_rules! mix {
-                        ($($kind:ident),+ $(,)?) => {$(
-                            let bb = board.pieces(c, PieceKind::$kind).0;
-                            if bb != 0 {
-                                key = (key ^ fold(bb)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                                    ^ PieceKind::$kind.index() as u64;
-                            }
-                        )+};
-                    }
-                    mix!(
-                        Kyou, Kei, Gin, Kin, Kaku, Hisha, Tokin, Narikyo, Narikei, Narigin, Uma,
-                        Ryu
-                    );
+                // Unrolled for speed. The kind order matters: the hash is not commutative.
+                macro_rules! mix {
+                    ($($kind:ident),+ $(,)?) => {$(
+                        let bb = board.pieces(c, PieceKind::$kind).0;
+                        if bb != 0 {
+                            key = (key ^ fold(bb)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                                ^ PieceKind::$kind.index() as u64;
+                        }
+                    )+};
                 }
-                #[cfg(not(feature = "correction_key_unroll"))]
-                for kind in (0..PieceKind::COUNT as u8).filter_map(PieceKind::from_u8) {
-                    if kind == PieceKind::Fu || kind == PieceKind::Ou {
-                        continue;
-                    }
-                    let bb = board.pieces(c, kind).0;
-                    if bb != 0 {
-                        key = (key ^ fold(bb)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                            ^ kind.index() as u64;
-                    }
-                }
+                mix!(
+                    Kyou, Kei, Gin, Kin, Kaku, Hisha, Tokin, Narikyo, Narikei, Narigin, Uma, Ryu
+                );
                 np[owner] = (side * 2 + owner) * CORR_BUCKETS + bucket(key);
             }
         }
