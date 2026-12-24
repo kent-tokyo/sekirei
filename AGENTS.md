@@ -42,16 +42,19 @@ are history. Do not resume a "next step" from them unless the user asks.
 
 - A change that may affect playing strength is accepted or rejected only by the
   [standard SPRT](docs/strength_testing.md): Sekirei vs Sekirei, both using the
-  r6 NNUE, paired SPRT with elo0=0, elo1=5, α=β=0.05, at most 10,000 games.
+  r6 NNUE, paired SPRT with elo0=0, elo1=10, α=β=0.05, at most 20,000 games.
 - H1 accepted: the change may be merged. H0 accepted or cap reached: reject it.
   Do not re-run the same change hoping for a pass; a revised change is a new test.
 - Changes meant to be strength-neutral (refactors, simplifications, speed-ups)
-  use the non-regression SPRT in the same document.
+  use the non-regression SPRT (elo0=-10, elo1=0) in the same document.
+- Exception: a speed-up whose fixed-node searches are identical is accepted
+  without an SPRT once `scripts/compare_engine_speed.py` shows identical searches
+  and a faster engine, as described in the same document.
 - Tune and test search with the r6 NNUE, not material evaluation.
 - Track version-to-version progress with the fixed YaneuraOu gauge in the same
   document. Do not compare numbers measured under different settings.
 - Node counts, NPS, validation loss and single-position results are diagnostics.
-  They can motivate a change but cannot accept one.
+  They can motivate a change but cannot accept one, except as stated above.
 - Suisho5 binaries, weights, evaluations and anything derived from them must not
   be used for training, tuning, candidate selection, defaults or published
   files. They may only be used to measure Sekirei.

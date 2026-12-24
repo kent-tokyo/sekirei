@@ -46,6 +46,7 @@ move quality, and playing strength require different evidence.
 | Question | Tools |
 |---|---|
 | Does a search change alter deterministic results or timing? | `paired_search_diagnostics.py`, `run_fixed_depth_ab.py` |
+| Is a speed-up search-identical and faster? | `compare_engine_speed.py` |
 | How does search scale across threads? | `nps_threads.py` |
 | How does a pinned YaneuraOu build compare? | `compare_yaneura_speed.py`, `run_ab_match.py` |
 | Which component costs time? | `run_component_benchmark.py`, `component_benchmark_preflight.py`, `run_component_aa_batch.py`, `compare_component_benchmarks.py` |

@@ -219,7 +219,7 @@ jobs:
           python3 scripts/test_managed_child.py
           python3 scripts/test_analyze_paired_openings.py
       - name: material-only SPSA contract
-        run: python3 -m unittest scripts/test_spsa.py scripts/test_run_parallel_sprt.py
+        run: python3 -m unittest scripts/test_spsa.py scripts/test_run_parallel_sprt.py scripts/test_compare_engine_speed.py
       - name: teacher comparison tests
         run: |
           python3 scripts/test_compare_teacher_evals.py
