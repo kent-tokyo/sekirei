@@ -139,8 +139,14 @@ class Net(nn.Module):
         # exported file evaluates like this model.
         q = lambda t, scale: t + (torch.round(t * scale) / scale - t).detach()
         bias = q(self.ft_bias, 127)
-        a = q(self.rows(us), 127).sum(1) + bias
-        b = q(self.rows(them), 127).sum(1) + bias
+        # A batch uses the same feature rows over and over, so quantize each
+        # distinct row once and sum from that table: same values and gradients
+        # as quantizing every looked-up copy, at a fraction of the cost.
+        used, slot = torch.unique(torch.stack([us, them]), return_inverse=True)
+        table = q(self.rows(used), 127)
+        bag = lambda i: torch.nn.functional.embedding_bag(i, table, mode="sum")
+        a = bag(slot[0]) + bias
+        b = bag(slot[1]) + bias
         x = torch.cat([a, b], 1).clamp(0, 1)
         for layer in (self.l1, self.l2):
             w = q(layer.weight, 64)

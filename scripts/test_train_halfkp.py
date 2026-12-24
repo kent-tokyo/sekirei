@@ -47,6 +47,20 @@ class FactorizerTest(unittest.TestCase):
         self.assertTrue(torch.allclose(rows[0, 0], expect))
         self.assertTrue(torch.equal(rows[0, 1], torch.zeros(th.HALF)))
 
+    def test_forward_sums_the_same_rows_as_a_per_copy_quantization(self):
+        torch.manual_seed(3)
+        net = train.Net(24, fact=True)
+        us = torch.randint(0, train.N_IN, (16, train.SLOTS))
+        them = torch.randint(0, train.N_IN, (16, train.SLOTS))
+        us[:, -5:] = them[:, -5:] = train.PAD
+        q = lambda t: torch.round(t * 127) / 127
+        table = torch.cat([us, them], 1).unique()
+        direct = q(net.rows(us)).sum(1)
+        shared = torch.nn.functional.embedding_bag(
+            torch.searchsorted(table, us), q(net.rows(table)), mode="sum")
+        torch.testing.assert_close(shared, direct)
+        self.assertEqual(net(us, them).shape, (16,))
+
     def test_export_folds_the_piece_rows_into_every_king(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "net.bin")
