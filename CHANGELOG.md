@@ -21,6 +21,9 @@ preserves older per-change notes.
 
 - `sekirei-match` counts draws in its Elo error and LOS, which it computed as
   if every game were a win or a loss. An unbounded error is written as `null`.
+- `sekirei-train` skips CSA games it would replay wrongly: handicap or custom
+  setups without an SFEN comment, and move lines that are garbled or name the
+  wrong side (some of which crashed it).
 - The opening book now treats positions reached by a different move order as
   one position (book schema 2; books written earlier still load and behave as
   before, and older engines refuse schema 2).
