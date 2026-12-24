@@ -538,11 +538,11 @@ search_params! {
     /// without a good move and per depth, singular margin per 60 depth, less
     /// reduction on PV-like nodes and more at cut nodes (1/1024 ply), and the
     /// history weight of reductions (per 8192).
-    V2_BONUS_LIN = 190, 50, 400;
+    V2_BONUS_LIN = 245, 50, 400;
     /// SEARCH_V2 history bonus cap.
     V2_BONUS_MAX = 1655, 500, 3000;
     /// SEARCH_V2 history penalty per depth.
-    V2_MALUS_LIN = 649, 100, 1200;
+    V2_MALUS_LIN = 635, 100, 1200;
     /// SEARCH_V2 history penalty cap.
     V2_MALUS_MAX = 1223, 500, 4000;
     /// SEARCH_V2 move-count pruning base.
@@ -568,9 +568,9 @@ search_params! {
     /// SEARCH_V2 singular margin per 60 depth.
     V2_SE_MARGIN = 51, 10, 200;
     /// SEARCH_V2 reduction relief on PV-like nodes (1/1024 ply).
-    V2_TTPV_R = 2819, 0, 5000;
+    V2_TTPV_R = 2884, 0, 5000;
     /// SEARCH_V2 extra reduction at cut nodes (1/1024 ply).
-    V2_CUT_R = 3028, 0, 5000;
+    V2_CUT_R = 2991, 0, 5000;
     /// SEARCH_V2 history weight of reductions (per 8192).
     V2_STAT_R = 1151, 200, 3000;
     /// Skip the pre-move history score when this move cannot consume it in LMR.
@@ -674,15 +674,15 @@ search_params! {
     /// comparison threshold. Default off; the comparison result is unchanged.
     V2_PC_SEE_BOUND = 0, 0, 1;
     /// SEARCH_V2 ProbCut margin over beta.
-    V2_PC_MARGIN = 190, 50, 500;
+    V2_PC_MARGIN = 161, 50, 500;
     /// SEARCH_V2 ProbCut margin reduction at improving nodes.
     V2_PC_IMP = 60, 0, 200;
     /// SEARCH_V2 small ProbCut margin over beta for a TT lower bound.
     V2_PC2_MARGIN = 400, 100, 1200;
     /// SEARCH_V2 futility of tactical moves: constant part.
-    V2_CFUT_BASE = 250, 50, 800;
+    V2_CFUT_BASE = 245, 50, 800;
     /// SEARCH_V2 futility of tactical moves per ply of reduced depth.
-    V2_CFUT_PER = 230, 50, 600;
+    V2_CFUT_PER = 239, 50, 600;
     /// SEARCH_V2 futility of tactical moves: capture-history weight (/1024).
     V2_CFUT_HIST = 100, 0, 400;
     /// SEARCH_V2 double extension margin at PV nodes.
@@ -690,11 +690,11 @@ search_params! {
     /// SEARCH_V2 double extension margin reduction for a quiet TT move.
     V2_SE_DBL_QUIET = 200, 0, 600;
     /// SEARCH_V2 late-move reduction offset (1/1024 ply), less this per move.
-    V2_LMR_MC_BASE = 540, -1000, 2000;
+    V2_LMR_MC_BASE = 525, -1000, 2000;
     /// SEARCH_V2 late-move reduction decrease per move number.
-    V2_LMR_MC_PER = 66, 0, 200;
+    V2_LMR_MC_PER = 49, 0, 200;
     /// SEARCH_V2 reduction decrease of the TT move (1/1024 ply).
-    V2_LMR_TTMOVE = 2000, 0, 5000;
+    V2_LMR_TTMOVE = 2124, 0, 5000;
     /// SEARCH_V2 margin over the best value for a deeper re-search.
     V2_DEEPER_BASE = 45, 0, 200;
     /// SEARCH_V2 margin over the best value below which the re-search is
@@ -709,21 +709,21 @@ search_params! {
     V2_MALUS_OFF = 120, 0, 400;
     /// SEARCH_V2 reduction decrease (1/1024 ply) of a PV node on a principal
     /// variation, on top of V2_TTPV_R.
-    V2_R_PV = 1000, 0, 3000;
+    V2_R_PV = 1052, 0, 3000;
     /// SEARCH_V2 reduction decrease at a PV-like node whose TT score beats
     /// alpha.
-    V2_R_TTALPHA = 900, 0, 3000;
+    V2_R_TTALPHA = 1106, 0, 3000;
     /// SEARCH_V2 reduction decrease at a PV-like node whose TT entry is as
     /// deep as the node.
-    V2_R_TTDEPTH = 980, 0, 3000;
+    V2_R_TTDEPTH = 952, 0, 3000;
     /// SEARCH_V2 further decrease of V2_R_TTDEPTH at an expected cut node.
     V2_R_TTDEPTH_CUT = 1050, 0, 3000;
     /// SEARCH_V2 extra reduction at an expected cut node without a TT move.
-    V2_R_CUT_NOTT = 1050, 0, 3000;
+    V2_R_CUT_NOTT = 1072, 0, 3000;
     /// SEARCH_V2 extra reduction of quiet moves after a tactical TT move.
-    V2_R_TTCAPT = 1400, 0, 3000;
+    V2_R_TTCAPT = 1395, 0, 3000;
     /// SEARCH_V2 extra reduction once the children have cut more than twice.
-    V2_R_CUTOFFS = 1050, 0, 3000;
+    V2_R_CUTOFFS = 1031, 0, 3000;
     /// SEARCH_V2 further extra reduction of V2_R_CUTOFFS at all-nodes.
     V2_R_CUTOFFS_ALL = 800, 0, 3000;
     /// SEARCH_V2 offset of a tactical move's statistic for its reduction.
