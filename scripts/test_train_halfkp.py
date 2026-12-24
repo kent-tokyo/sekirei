@@ -49,10 +49,10 @@ class FactorizerTest(unittest.TestCase):
 
     def test_forward_sums_the_same_rows_as_a_per_copy_quantization(self):
         torch.manual_seed(3)
-        net = train.Net(24, fact=True)
-        us = torch.randint(0, train.N_IN, (16, train.SLOTS))
-        them = torch.randint(0, train.N_IN, (16, train.SLOTS))
-        us[:, -5:] = them[:, -5:] = train.PAD
+        net = th.Net(24, fact=True)
+        us = torch.randint(0, th.N_IN, (16, th.SLOTS))
+        them = torch.randint(0, th.N_IN, (16, th.SLOTS))
+        us[:, -5:] = them[:, -5:] = th.PAD
         q = lambda t: torch.round(t * 127) / 127
         table = torch.cat([us, them], 1).unique()
         direct = q(net.rows(us)).sum(1)
