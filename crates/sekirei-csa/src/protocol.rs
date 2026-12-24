@@ -38,6 +38,7 @@ use crate::moves::{
 
 mod config;
 mod framing;
+mod ponder;
 mod records;
 mod server;
 mod status;
@@ -171,6 +172,29 @@ fn advance_tournament_ply(ply_count: &mut usize) -> io::Result<()> {
 
 // ---- Public config ----
 
+struct Ponderer {
+    searcher: Arc<LazySmpSearcher>,
+    /// The opponent's reply expected by the last search.
+    predicted: Option<sekirei_core::mv::Move>,
+}
+
+/// The pondering searcher: the game move's one when there is one, so that both
+/// share move-ordering history, else a single worker on the same table.
+fn ponderer(tt: &Arc<Tt>, lazy: Option<&Arc<LazySmpSearcher>>, hash_mb: usize) -> Ponderer {
+    let searcher = lazy.map(Arc::clone).unwrap_or_else(|| {
+        Arc::new(LazySmpSearcher::with_flags_and_hash_mb(
+            tt.clone(),
+            1,
+            LAZY_DEFAULT_FLAGS,
+            hash_mb,
+        ))
+    });
+    Ponderer {
+        searcher,
+        predicted: None,
+    }
+}
+
 /// Lazy SMP over `tt` when there is more than one worker, else `None`.
 fn lazy_searcher(tt: &Arc<Tt>, workers: usize, hash_mb: usize) -> Option<LazySmpSearcher> {
     (workers > 1).then(|| {
@@ -185,7 +209,9 @@ pub struct CsaClient {
     /// Parallel search used for the game move when more than one Rayon worker
     /// is configured. `Searcher` alone reads the tree below the root on one
     /// thread.
-    lazy: Option<LazySmpSearcher>,
+    lazy: Option<Arc<LazySmpSearcher>>,
+    /// Present with `--ponder`: the searcher used on the opponent's time.
+    ponderer: Option<Ponderer>,
     config: Config,
     status_state: &'static str,
     status_event: Option<String>,
@@ -215,7 +241,10 @@ impl CsaClient {
         let writer = stream.try_clone()?;
         let reader = CsaLineReader::new(stream);
         let tt = Tt::new_for_evaluation(config.hash_mb, config.evaluation == EvaluationMode::Nnue);
-        let lazy = lazy_searcher(&tt, rayon::current_num_threads(), config.hash_mb);
+        let lazy = lazy_searcher(&tt, rayon::current_num_threads(), config.hash_mb).map(Arc::new);
+        let ponderer = config
+            .ponder
+            .then(|| ponderer(&tt, lazy.as_ref(), config.hash_mb));
         let searcher = Searcher::new(tt);
 
         let mut client = CsaClient {
@@ -223,6 +252,7 @@ impl CsaClient {
             writer,
             searcher,
             lazy,
+            ponderer,
             config,
             status_state: "connected",
             status_event: None,
@@ -1184,6 +1214,20 @@ impl CsaClient {
                 }
             } else {
                 // Opponent's turn (or post-resign drain) — wait for move or result
+                // Stopped and joined when this turn's scope ends.
+                let _ponder = self
+                    .ponderer
+                    .as_ref()
+                    .filter(|_| !resigned && !declared)
+                    .map(|p| {
+                        ponder::Ponder::start(
+                            &p.searcher,
+                            &board,
+                            &position_history,
+                            p.predicted,
+                            self.config.max_depth,
+                        )
+                    });
                 let mut awaiting_opponent_adjudication = None;
                 let opponent_window = self.active_receive_window(opponent_receive_deadline(
                     opponent_time_left_ms,
@@ -1487,6 +1531,9 @@ impl CsaClient {
             },
             position_history,
         );
+        if let Some(ponderer) = &mut self.ponderer {
+            ponderer.predicted = info.pv.get(1).copied();
+        }
         let root_candidates = self.collect_root_candidates(board, position_history);
 
         // A budget-aborted iteration reports an unknown current bound. Its
