@@ -8,6 +8,9 @@ preserves older per-change notes.
 
 ### Added
 
+- `gensfen --threads` plays several games in one process, and `--resume`
+  continues a stopped run. Each game's random moves now depend only on the seed
+  and the game number, so a seed no longer gives the same games as before.
 - `scripts/build_pgo.py` builds `sekirei` and `sekirei-csa` with profile-guided
   optimization and fat LTO for match play. Search results are unchanged; an
   Apple M4 prototype searched about 6.6% more nodes per second.
@@ -16,6 +19,11 @@ preserves older per-change notes.
 
 ### Fixed
 
+- `sekirei-match` counts draws in its Elo error and LOS, which it computed as
+  if every game were a win or a loss. An unbounded error is written as `null`.
+- `sekirei-train` skips CSA games it would replay wrongly: handicap or custom
+  setups without an SFEN comment, and move lines that are garbled or name the
+  wrong side (some of which crashed it).
 - The opening book now treats positions reached by a different move order as
   one position (book schema 2; books written earlier still load and behave as
   before, and older engines refuse schema 2).
