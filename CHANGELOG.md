@@ -8,6 +8,9 @@ preserves older per-change notes.
 
 ### Added
 
+- `scripts/build_pgo.py` builds `sekirei` and `sekirei-csa` with profile-guided
+  optimization and fat LTO for match play. Search results are unchanged; an
+  Apple M4 prototype searched about 6.6% more nodes per second.
 - `sekirei-stats verify` also checks each pair's outcome against its two games,
   and prints the game Elo with an error taken from pair scores.
 

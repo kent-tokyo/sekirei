@@ -39,6 +39,21 @@ bash scripts/check_rust_coverage.sh
 CIでは`sekirei-core`の公開APIをv0.3.73と比較します。
 WASM固有の検証は[WASM README](../crates/sekirei-wasm/README.md)を参照してください。
 
+## 対局用の高速ビルド
+
+対局・大会用の実行ファイルは、PGO（実行記録を使った最適化）とFat LTOで作れます。
+探索結果（ノード数・指し手・評価値）は通常のreleaseビルドと同じで、速度だけが変わります。
+Apple M4では約6.6%のNPS向上を確認しました（Linux上の試作。macOSでの確認は未実施です）。
+x86ではFat LTOで遅くなったため、通常の`cargo build --release`の設定は変えません。
+
+```bash
+rustup component add llvm-tools
+python3 scripts/build_pgo.py --evalfile /absolute/path/sekirei-halfkp-r7-v0.5.6.bin
+```
+
+出力は`target/pgo/<ホストのtriple>/release/`の`sekirei`と`sekirei-csa`です。
+ソースを変えたら作り直してください。棋力テスト（SPRT）の比較には使いません。
+
 ## 対局結果を照合する
 
 `sekirei-stats`は、`run_parallel_sprt.py`の出力ディレクトリを読み直して、
