@@ -8,6 +8,11 @@ preserves older per-change notes.
 
 ### Added
 
+- `sekirei-csa --ponder` searches on the opponent's time to fill the
+  transposition table. It is off by default; its effect is not yet measured.
+- `gensfen --threads` plays several games in one process, and `--resume`
+  continues a stopped run. Each game's random moves now depend only on the seed
+  and the game number, so a seed no longer gives the same games as before.
 - `scripts/build_pgo.py` builds `sekirei` and `sekirei-csa` with profile-guided
   optimization and fat LTO for match play. Search results are unchanged; an
   Apple M4 prototype searched about 6.6% more nodes per second.
@@ -16,6 +21,11 @@ preserves older per-change notes.
 
 ### Fixed
 
+- `sekirei-match` counts draws in its Elo error and LOS, which it computed as
+  if every game were a win or a loss. An unbounded error is written as `null`.
+- `sekirei-train` skips CSA games it would replay wrongly: handicap or custom
+  setups without an SFEN comment, and move lines that are garbled or name the
+  wrong side (some of which crashed it).
 - The opening book now treats positions reached by a different move order as
   one position (book schema 2; books written earlier still load and behave as
   before, and older engines refuse schema 2).
@@ -25,12 +35,18 @@ preserves older per-change notes.
   one Rayon worker (the default). It previously read the tree below the root on
   one thread. In a 4-thread match of the two USI search modes, Lazy SMP scored
   +246±41 Elo (SPRT H1 after 205 pairs).
-- Searching with a HalfKP network is slightly faster: undoing a move copies the
-  saved accumulator back instead of recomputing it (about +1.4% nodes per
-  second on an Apple M4, identical search results).
+  As first merged it never cleared the stop flag between turns, so every move
+  after the first one was searched for a few nodes only; that is fixed too
+  (no release contained it).
 
 ### Changed
 
+- Searching with a HalfKP network is slightly faster: undoing a move copies the
+  saved accumulator back instead of recomputing it (about +1.4% nodes per
+  second on an Apple M4, identical search results).
+- Sixteen more `SEARCH_V2` parameters (reductions, ProbCut margin, capture
+  futility, history bonus and malus) were tuned by SPSA: +22.7±10.6 Elo in the
+  standard SPRT.
 - Colors, pieces, squares and `Move` now live in the new `sekirei-types`
   crate. `sekirei-core` re-exports them, so its paths are unchanged.
 - The `nnue` and `halfkp` modules now live in the new `sekirei-nnue` crate,

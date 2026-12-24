@@ -6,7 +6,10 @@ an entry here before it is used in a tournament or published. Raw data and
 weights stay outside Git; this page records identities and sources.
 
 `gensfen` and `halfkp_pack` were `sekirei-core` examples when the networks below
-were made. They now live in the `sekirei-selfplay` crate with identical output.
+were made. They now live in the `sekirei-selfplay` crate, which wrote identical
+output when moved. Later, each game got its own random stream (so that games can
+be played in parallel and resumed): the same seed no longer reproduces the games
+below, which need the commit given with each dataset.
 
 ## Summary
 

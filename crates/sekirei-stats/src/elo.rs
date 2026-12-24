@@ -39,7 +39,7 @@ pub fn estimate_paired(records: &PairRecords) -> Elo {
     let scores = || {
         records.pairs.iter().filter_map(|record| {
             let games = record.games.total();
-            (games > 0).then(|| {
+            (games > 0).then_some({
                 (record.games.wins as f64 + 0.5 * record.games.draws as f64) / games as f64
             })
         })

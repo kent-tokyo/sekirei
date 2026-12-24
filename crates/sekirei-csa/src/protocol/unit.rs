@@ -287,6 +287,7 @@ fn entering_king_server_result_records_the_declaring_side_for_both_colors() {
                 writer: stream,
                 searcher: Searcher::new(Tt::new(1)),
                 lazy: None,
+                ponderer: None,
                 config: Config {
                     entering_king_rule: EnteringKingRule::CsaRule27,
                     record_dir: root.clone(),
@@ -676,6 +677,7 @@ fn direct_think_paths_cover_ordinary_and_no_legal_move_resignation() {
         writer: client_stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config {
             max_depth: 1,
             resign_score: sekirei_core::search::MATE_SCORE,
@@ -748,7 +750,8 @@ fn several_workers_search_the_game_move_in_parallel() {
         reader: CsaLineReader::new(client_stream.try_clone().unwrap()),
         writer: client_stream,
         searcher: Searcher::new(tt.clone()),
-        lazy: super::lazy_searcher(&tt, 2, 1),
+        lazy: super::lazy_searcher(&tt, 2, 1).map(std::sync::Arc::new),
+        ponderer: None,
         config: Config {
             max_depth: 2,
             ..Config::default()
@@ -778,6 +781,21 @@ fn several_workers_search_the_game_move_in_parallel() {
     assert_eq!(result.depth, 2);
     assert!(result.nodes > 0);
 
+    // The next turn must search again: a finished group leaves its stop flag set.
+    let info = client.search_move(
+        &mut board,
+        sekirei_core::search::SearchConfig {
+            max_depth: 3,
+            time_limit: None,
+            node_limit: None,
+            soft_limit: None,
+            multi_pv: 1,
+        },
+        &history,
+    );
+    assert!(info.depth >= 1, "second search did not run");
+    assert_ne!(info.abort_reason, "external_stop");
+
     drop(client);
     let mut received = String::new();
     BufReader::new(server_stream)
@@ -802,6 +820,7 @@ fn direct_think_move_updates_game_history_once() {
         writer: client_stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config {
             max_depth: 1,
             ..Config::default()
@@ -862,6 +881,7 @@ fn direct_client_helpers_cover_limits_login_and_transport_errors() {
         writer: stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config {
             user: "test".into(),
             password: "secret".into(),
@@ -973,6 +993,7 @@ fn between_game_receive_timeout_preserves_kind_errno_and_progress() {
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
             lazy: None,
+            ponderer: None,
             config: Config {
                 keep_alive: true,
                 max_games: Some(10),
@@ -1045,6 +1066,7 @@ fn silent_socket_between_games_reports_timeout_without_reconnect() {
         writer: stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config {
             keep_alive: true,
             max_games: Some(10),
@@ -1106,6 +1128,7 @@ fn waiting_heartbeat_and_partial_line_keep_an_absolute_deadline() {
         writer: stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config {
             keep_alive: true,
             max_games: Some(10),
@@ -1211,6 +1234,7 @@ fn malformed_summary_fields_fail_closed_before_game_start() {
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
             lazy: None,
+            ponderer: None,
             config: Config::default(),
             status_state: "connected",
             status_event: None,
@@ -1270,6 +1294,7 @@ fn unusable_game_summaries_abort_the_game() {
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
             lazy: None,
+            ponderer: None,
             config: Config::default(),
             status_state: "connected",
             status_event: None,
@@ -1302,6 +1327,7 @@ fn oversized_position_block_aborts_the_game() {
         writer: stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config::default(),
         status_state: "connected",
         status_event: None,
@@ -1336,6 +1362,7 @@ fn accepted_summary_rejects_invalid_position_and_manifest_destination() {
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
             lazy: None,
+            ponderer: None,
             config: Config {
                 record_dir: root.join("records"),
                 run_manifest: manifest,
@@ -1394,6 +1421,7 @@ fn accepted_game_waits_for_server_adjudication_markers() {
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
             lazy: None,
+            ponderer: None,
             config: Config {
                 record_dir: root.clone(),
                 ..Config::default()
@@ -1439,6 +1467,7 @@ fn overflowing_time_echo_aborts_the_game_fail_closed() {
         writer: stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config {
             max_depth: 1,
             resign_score: -sekirei_core::search::MATE_SCORE,
@@ -1479,6 +1508,7 @@ fn own_move_drain_accepts_resign_event_and_fischer_time_before_result() {
         writer: stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config {
             max_depth: 1,
             resign_score: -sekirei_core::search::MATE_SCORE,
@@ -1534,6 +1564,7 @@ fn own_move_reason_marker_precedes_final_result_without_time_echo() {
         writer: stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config {
             max_depth: 1,
             resign_score: -sekirei_core::search::MATE_SCORE,
@@ -1593,6 +1624,7 @@ fn best_effort_record_failure_keeps_playing() {
         writer: stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config {
             max_depth: 1,
             resign_score: -sekirei_core::search::MATE_SCORE,
@@ -1680,6 +1712,7 @@ fn summary_overflow_and_record_initialization_fail_before_play() {
             writer: stream,
             searcher: Searcher::new(Tt::new(1)),
             lazy: None,
+            ponderer: None,
             config: Config {
                 record_dir,
                 ..Config::default()
@@ -1769,6 +1802,7 @@ fn game_id_clock_fallbacks_cover_valid_suffixes_overflow_and_defaults() {
         writer: client_stream,
         searcher: Searcher::new(Tt::new(1)),
         lazy: None,
+        ponderer: None,
         config: Config::default(),
         status_state: "connected",
         status_event: None,
@@ -3508,4 +3542,29 @@ fn best_effort_recording_continues_without_an_analysis_log() {
     assert!(record.analysis.is_none() && record.healthy());
     drop(record);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn pondering_fills_the_table_for_the_predicted_reply_and_stops() {
+    use sekirei_core::tt::Tt;
+
+    let tt = Tt::new(1);
+    let ponderer = super::ponderer(&tt, None, 1);
+    let board = Board::startpos();
+    let history = PositionHistory::initial(board.hash());
+    let predicted = sekirei_core::sfen::move_from_usi("7g7f", &board).unwrap();
+    let ponder =
+        super::ponder::Ponder::start(&ponderer.searcher, &board, &history, Some(predicted), 50);
+    let mut after = board.clone();
+    after.do_move(predicted);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while ponderer.searcher.probe_tt(after.hash()).is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "ponder search stored nothing"
+        );
+        std::thread::yield_now();
+    }
+    // Returns only after the unlimited search has stopped.
+    drop(ponder);
 }

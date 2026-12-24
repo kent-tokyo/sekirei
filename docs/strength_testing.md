@@ -113,6 +113,7 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2026-12-23 | 枝刈り・削減の探索パラメータ14個をSPSAで再調整（r6、100 ms、2万局） | H1採択（LLR +2.95） → 採用 | 4,025 | +12.7±7.6 | [#333](https://github.com/kent-tokyo/sekirei/pull/333)（`66b06e1` vs `3127f36`、クラウドで`--resume`を使い実行） |
 | 2026-12-23 | `sekirei-csa`の時間管理をUSIと共通化し、`Max_Moves`を読む（`TimePolicy` Standard vs CsaLegacy、r6、フィッシャー9秒+0.05秒＝180:1） | H1採択（LLR +2.97） → 採用 | 2,356 | +19.7±9.9 | [#323](https://github.com/kent-tokyo/sekirei/pull/323)（`715c950`、クラウドで`--resume`を使い最初から実行。過去に中断した3回は合算していない） |
 | 2026-12-23 | 4スレッドのLazy SMP vs `Searcher`単体（`sekirei-csa`の従来の探索。両者USI、`Threads=4`、200 ms、同時1組。1スレッドの標準テストでは測れないための特例） | H1採択（LLR +2.96） → `sekirei-csa`をLazy SMPへ | 205 | +246±41 | `f002e46`のバイナリ、クラウド4 vCPU |
+| 2026-12-24 | 未調整の探索パラメータ16個（削減量、ProbCut、捕獲のfutility、history）をSPSAで調整（r6、100 ms、2万局） | H1採択（LLR +2.95） → 採用 | 2,073 | +22.7±10.6 | [#356](https://github.com/kent-tokyo/sekirei/pull/356)（`84e754b` vs `a66620e`、GitHub Actions run 51507119444） |
 
 ## 未決定の項目
 

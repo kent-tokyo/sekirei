@@ -1,8 +1,9 @@
 //! CSA v2.2 game-file parser.
 //!
 //! Supports the subset used on floodgate:
-//!   - Startpos-based games (P1...P9 / PI headers are accepted but not parsed;
-//!     full board setup lines are skipped gracefully)
+//!   - Startpos-based games. `PI` and `P1`..`P9` headers are only checked: any
+//!     other setup (handicap, custom position, White to move) is rejected
+//!     unless a `'sekirei_initial_sfen:` comment gives the position
 //!   - Move lines: `+7776FU` / `-3334FU` / `+0076FU` (drop)
 //!   - Result lines: `%TORYO`/`%TSUMI`/`%KACHI` (decisive), `%JISHOGI`/
 //!     `%SENNICHITE` (drawn; or a Sekirei continuous-check result comment)
@@ -48,6 +49,24 @@ pub struct CsaGame {
     pub white_rate: Option<f32>,
 }
 
+/// Whether a `P` line agrees with the even-game starting position.
+fn is_startpos_setup(line: &str) -> bool {
+    const ROWS: [&str; 9] = [
+        "P1-KY-KE-GI-KI-OU-KI-GI-KE-KY",
+        "P2*-HI*****-KA*",
+        "P3-FU-FU-FU-FU-FU-FU-FU-FU-FU",
+        "P4*********",
+        "P5*********",
+        "P6*********",
+        "P7+FU+FU+FU+FU+FU+FU+FU+FU+FU",
+        "P8*+KA*****+HI*",
+        "P9+KY+KE+GI+KI+OU+KI+GI+KE+KY",
+    ];
+    let compact: String = line.split_whitespace().collect();
+    // Bare `P+` / `P-` lines put no pieces in hand.
+    matches!(compact.as_str(), "PI" | "P+" | "P-") || ROWS.contains(&compact.as_str())
+}
+
 // ---- Public entry point ----
 
 /// Parse a CSA text string.  Returns `None` if the game is unplayable
@@ -61,6 +80,8 @@ pub fn parse_csa(text: &str) -> Option<CsaGame> {
     let mut white_rate: Option<f32> = None;
     let mut perpetual_check_loser = None;
     let mut kachi_turn = None;
+    let mut explicit_sfen = false;
+    let mut other_setup = false;
 
     for line in text.lines() {
         let line = line.trim();
@@ -79,6 +100,7 @@ pub fn parse_csa(text: &str) -> Option<CsaGame> {
             // keep this a comment so ordinary CSA readers can ignore it.
             board = Board::from_sfen(sfen.trim()).ok()?;
             initial_board = board.clone();
+            explicit_sfen = true;
             continue;
         }
         if line.starts_with("'black_rate:") {
@@ -112,13 +134,14 @@ pub fn parse_csa(text: &str) -> Option<CsaGame> {
             continue;
         }
 
-        // Board setup lines — only startpos is supported; skip silently
         if line.starts_with('P') {
+            other_setup |= !is_startpos_setup(line);
             continue;
         }
 
         // Side-to-move declarations (`+` or `-` alone)
         if line == "+" || line == "-" {
+            other_setup |= line == "-";
             continue;
         }
 
@@ -182,13 +205,18 @@ pub fn parse_csa(text: &str) -> Option<CsaGame> {
         }
 
         // Move line: `+7776FU` or `-3334FU`
-        if (line.starts_with('+') || line.starts_with('-')) && line.len() >= 7 {
-            let bytes = line.as_bytes();
-            let from_file = bytes[1] - b'0';
-            let from_rank = bytes[2] - b'0';
-            let to_file = bytes[3] - b'0';
-            let to_rank = bytes[4] - b'0';
-            let piece_str = &line[5..7];
+        if line.starts_with('+') || line.starts_with('-') {
+            let Some(&[sign, a, b, c, d, e, f]) = line.as_bytes().get(..7) else {
+                return None;
+            };
+            if (sign == b'+') != (board.side_to_move == Color::Black)
+                || ![a, b, c, d].iter().all(u8::is_ascii_digit)
+            {
+                return None;
+            }
+            let [from_file, from_rank, to_file, to_rank] = [a, b, c, d].map(|x| x - b'0');
+            let name = [e, f];
+            let piece_str = std::str::from_utf8(&name).ok()?;
 
             let to_sq = csa_square(to_file, to_rank)?;
             let kind = csa_piece(piece_str)?;
@@ -215,7 +243,7 @@ pub fn parse_csa(text: &str) -> Option<CsaGame> {
         }
     }
 
-    if moves.is_empty() {
+    if moves.is_empty() || (other_setup && !explicit_sfen) {
         return None;
     }
     // Moves are stored independently of the temporary board used while
@@ -470,5 +498,32 @@ T1
             parse_csa(&two_moves("%KACHI")).unwrap().result,
             GameResult::WhiteWin
         );
+    }
+
+    #[test]
+    fn rejects_setups_and_moves_it_cannot_replay_faithfully() {
+        let rows = "PI\nP+\nP-\n\
+            P1-KY-KE-GI-KI-OU-KI-GI-KE-KY\nP2 * -HI *  *  *  *  * -KA * \n\
+            P3-FU-FU-FU-FU-FU-FU-FU-FU-FU\nP4 *  *  *  *  *  *  *  *  * \n\
+            P5 *  *  *  *  *  *  *  *  * \nP6 *  *  *  *  *  *  *  *  * \n\
+            P7+FU+FU+FU+FU+FU+FU+FU+FU+FU\nP8 * +KA *  *  *  *  * +HI * \n\
+            P9+KY+KE+GI+KI+OU+KI+GI+KE+KY\n+\n";
+        assert!(parse_csa(&format!("{rows}+7776FU,T3\n")).is_some());
+        for bad in [
+            // Handicap, hand pieces, a different row, White to move.
+            "PI82HI\n+7776FU\n",
+            "P+00FU\n+7776FU\n",
+            "P1 *  *  *  * -OU *  *  *  * \n+7776FU\n",
+            "PI\n-\n+7776FU\n",
+            // Wrong mover, short line, and non-ASCII or non-digit text.
+            "-7776FU\n",
+            "+7776FU\n+3334FU\n",
+            "+77\n",
+            "+a776FU\n",
+            "+7776Fあ\n",
+            "+777あFU\n",
+        ] {
+            assert!(parse_csa(bad).is_none(), "{bad:?}");
+        }
     }
 }

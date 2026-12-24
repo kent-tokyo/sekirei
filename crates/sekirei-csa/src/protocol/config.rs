@@ -36,6 +36,8 @@ pub struct Config {
     pub fv_scale: i32,
     /// Explicit Rayon worker count for a reproducible CSA search profile.
     pub threads: Option<usize>,
+    /// Search on the opponent's time (off by default).
+    pub ponder: bool,
     /// Optional startup manifest containing the active run contract.
     pub run_manifest: Option<PathBuf>,
     /// Optional atomic runtime status snapshot for an external supervisor.
@@ -131,6 +133,7 @@ impl Default for Config {
             weights_path: None,
             fv_scale: sekirei_core::halfkp::DEFAULT_FV_SCALE,
             threads: None,
+            ponder: false,
             run_manifest: None,
             status_file: None,
             status_journal: None,
