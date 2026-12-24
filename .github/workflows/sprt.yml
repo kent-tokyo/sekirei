@@ -1,0 +1,103 @@
+# Standard SPRT (docs/strength_testing.md) on a hosted runner, for runs that
+# take hours. Results and the two binaries are kept as the `sprt-state`
+# artifact. A run that reached the time limit without a verdict is continued by
+# dispatching again with `resume_run_id`. The runner refuses to resume on a
+# different CPU model; dispatch the same resume again in that case.
+name: SPRT
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: "Baseline commit"
+        required: true
+      candidate_sha:
+        description: "Candidate commit"
+        required: true
+      sprt:
+        description: "elo0,elo1 (non-regression: -5,0)"
+        required: true
+        default: "-5,0"
+      resume_run_id:
+        description: "Run to continue (empty for a new test)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: sprt
+  cancel-in-progress: false
+
+jobs:
+  sprt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      BASE_SHA: ${{ inputs.base_sha }}
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      SPRT: ${{ inputs.sprt }}
+      RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+      # Portable code, so that a resumed run can use the same binaries.
+      RUSTFLAGS: "-C target-cpu=x86-64-v3"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Restore the run to continue
+        if: inputs.resume_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$RESUME_RUN_ID" --name sprt-state --dir state
+          chmod +x state/baseline state/candidate state/sekirei-match
+          test "$(cat state/commits)" = "$BASE_SHA $CANDIDATE_SHA $SPRT"
+
+      - name: Build both engines and the match runner
+        if: inputs.resume_run_id == ''
+        run: |
+          set -euo pipefail
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+          mkdir state
+          for side in baseline:"$BASE_SHA" candidate:"$CANDIDATE_SHA"; do
+            git worktree add --detach "$RUNNER_TEMP/${side%%:*}" "${side#*:}"
+            (cd "$RUNNER_TEMP/${side%%:*}" && cargo build --release --locked -p sekirei)
+            cp "$RUNNER_TEMP/${side%%:*}/target/release/sekirei" "state/${side%%:*}"
+          done
+          cargo build --release --locked -p sekirei-match-runner
+          cp target/release/sekirei-match state/
+          echo "$BASE_SHA $CANDIDATE_SHA $SPRT" > state/commits
+
+      - name: Fetch the r6 weight
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/r6.bin.xz" \
+            https://github.com/kent-tokyo/sekirei/releases/download/v0.5.0/sekirei-halfkp-r6-v0.5.0.bin.xz
+          xz -d "$RUNNER_TEMP/r6.bin.xz"
+          sha=$(python3 -c 'import json; print(json.load(open("weights/sekirei-halfkp-r6-v0.5.0.json"))["artifact"]["sha256"])')
+          echo "$sha  $RUNNER_TEMP/r6.bin" | sha256sum -c
+
+      - name: Play until a verdict or the time limit
+        run: |
+          resume=""
+          [ -f state/out/summary.json ] && resume=--resume
+          status=0
+          timeout -s INT 320m python3 scripts/run_parallel_sprt.py \
+            --engine1 state/candidate --engine2 state/baseline \
+            --option-both EvalFile="$RUNNER_TEMP/r6.bin" --option-both FV_SCALE=24 \
+            --positions docs/yardstick/sprt.sfen --byoyomi 200 \
+            --sprt="$SPRT" --pairs 5000 --concurrency 3 \
+            --match-binary state/sekirei-match --out-dir state/out $resume || status=$?
+          # 124: time limit; continue with resume_run_id.
+          [ "$status" = 0 ] || [ "$status" = 124 ] || exit "$status"
+          cat state/out/summary.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sprt-state
+          path: state
+          retention-days: 30
