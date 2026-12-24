@@ -115,6 +115,7 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2026-12-23 | 4スレッドのLazy SMP vs `Searcher`単体（`sekirei-csa`の従来の探索。両者USI、`Threads=4`、200 ms、同時1組。1スレッドの標準テストでは測れないための特例） | H1採択（LLR +2.96） → `sekirei-csa`をLazy SMPへ | 205 | +246±41 | `f002e46`のバイナリ、クラウド4 vCPU |
 | 2026-12-24 | 候補D（HalfKP 256x2、r7と同じデータで教師に勝敗を20%混ぜて学習、`--lam 0.8`）vs r7 | H0採択（LLR −2.95） → 不採用 | 694 | −63.0±18.6 | [NNUEの系譜](nnue_lineage.md) |
 | 2026-12-24 | 未調整の探索パラメータ16個（削減量、ProbCut、捕獲のfutility、history）をSPSAで調整（r6、100 ms、2万局） | H1採択（LLR +2.95） → 採用 | 2,073 | +22.7±10.6 | [#356](https://github.com/kent-tokyo/sekirei/pull/356)（`84e754b` vs `a66620e`、GitHub Actions run 51507119444） |
+| 2026-12-24 | 探索で手を戻すとき、HalfKPアキュムレータを再計算せず書き戻す高速化（r6、非退行`-5,0`。固定ノード探索の結果は一致、M4で+1.4% NPS） | 上限到達（LLR +1.12） → 規則上は不採用。ユーザー判断で今回だけ採用 | 5,000 | +1.8±6.8 | [#355](https://github.com/kent-tokyo/sekirei/pull/355)（`2cea932` vs `a66620e`、GitHub Actions run 51481586707 → 51587575328 → 51643182825） |
 
 ## 未決定の項目
 
