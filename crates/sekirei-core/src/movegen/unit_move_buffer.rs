@@ -247,14 +247,14 @@ fn legal_move_cache_survives_nested_do_undo() {
         "lnsg1gsnl/5k3/p1pppp1pp/6p2/9/1P4P2/P1PPPP1PP/2G1KG1S1/L+rS4NL w Brbnp 22",
     ] {
         let mut board = Board::from_sfen(sfen).expect("fixture must parse");
-        let original = generate_legal_moves(&mut board).as_slice().to_vec();
+        let original = generate_legal_moves(&mut board).to_vec();
         let first = original[0];
         let first_token = board.do_move_for_search(first);
 
-        let after_first = generate_legal_moves(&mut board).as_slice().to_vec();
+        let after_first = generate_legal_moves(&mut board).to_vec();
         let second = after_first.first().copied();
         let second_token = second.map(|mv| board.do_move_for_search(mv));
-        let _after_second = generate_legal_moves(&mut board).as_slice().to_vec();
+        let _after_second = generate_legal_moves(&mut board).to_vec();
 
         if let Some(token) = second_token {
             board.undo_move_for_search(token);

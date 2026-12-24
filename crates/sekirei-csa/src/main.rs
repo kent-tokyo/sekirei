@@ -415,6 +415,9 @@ fn parse_args_with_args(argv: Vec<String>) -> Result<Config, String> {
                     return Err("--root-candidates requires at least one USI move".into());
                 }
             }
+            "--ponder" => {
+                cfg.ponder = true;
+            }
             "--loop" => {
                 cfg.keep_alive = true;
             }
@@ -541,7 +544,7 @@ impl RunManifest<'_> {
             },
             "max_depth": config.max_depth,
             "resign_score_cp": config.resign_score,
-            "ponder": "disabled",
+            "ponder": if config.ponder { "enabled" } else { "disabled" },
             "analysis_record_schema": "sekirei.analysis-record.v3",
             "keep_alive": config.keep_alive,
             "max_games": config.max_games,
@@ -619,6 +622,7 @@ fn print_usage() {
     sekirei_core::elog!("  --weights <file>   NNUE weight file");
     sekirei_core::elog!("  --fv-scale <n>     HalfKP output divisor (1..=128, default: 24)");
     sekirei_core::elog!("  --threads <n>      Rayon workers (1..=64, default: automatic)");
+    sekirei_core::elog!("  --ponder           search on the opponent's time (default: off)");
     sekirei_core::elog!("  --eval <mode>      material or nnue (default: material)");
     sekirei_core::elog!(
         "  --record-dir <dir> local CSA record directory (default: data/floodgate)"
@@ -841,6 +845,12 @@ mod tests {
             assert!(matches!(error, Err(message) if message.contains("1..=128")));
         }
         assert!(parse_args_from(["--fv-scale"]).is_err());
+    }
+
+    #[test]
+    fn pondering_is_off_by_default() {
+        assert!(!parse_args_from([]).unwrap().ponder);
+        assert!(parse_args_from(["--ponder"]).unwrap().ponder);
     }
 
     #[test]

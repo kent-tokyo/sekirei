@@ -74,7 +74,7 @@ impl Totals {
 }
 
 fn ratio(numerator: f64, denominator: f64) -> Option<f64> {
-    (denominator > 0.0).then(|| numerator / denominator)
+    (denominator > 0.0).then_some(numerator / denominator)
 }
 
 /// Aggregates plays one at a time, so a corpus need not be held in memory.
