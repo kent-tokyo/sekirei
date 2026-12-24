@@ -39,6 +39,14 @@ pub fn verify(summary: &str, records: &PairRecords) -> Result<Verification, Erro
     let games = records.game_counts();
     let mut mismatches = Vec::new();
 
+    let inconsistent = records.inconsistent_pairs();
+    if let Some(first) = inconsistent.first() {
+        mismatches.push(format!(
+            "pairs.jsonl: games do not give the recorded outcome in {} pair(s), first is pair {first}",
+            inconsistent.len()
+        ));
+    }
+
     let stated_pairs = counts(&summary, "pair_counts", ["win", "draw", "loss"])?;
     if stated_pairs != pairs {
         mismatches.push(format!(

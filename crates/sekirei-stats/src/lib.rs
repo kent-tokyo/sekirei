@@ -12,7 +12,7 @@ pub mod records;
 pub mod sprt;
 pub mod verify;
 
-pub use elo::{Elo, estimate};
+pub use elo::{Elo, estimate, estimate_paired};
 pub use records::{Outcome, PairRecord, PairRecords, Wdl};
 pub use sprt::{Sprt, SprtResult, Verdict};
 
