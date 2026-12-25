@@ -112,6 +112,26 @@ class FactorizerTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_DEPS, "torch and numpy are required")
+class MirrorTest(unittest.TestCase):
+    def test_mirrors_kings_and_board_pieces_but_not_hands_or_padding(self):
+        rec = np.zeros(2, dtype=th.REC)
+        rec["fus"] = rec["fthem"] = th.PIECE
+        # King on file index 1, rank 2; a board piece in the last group on
+        # file index 0, rank 8; a hand piece.
+        rec["kus"] = rec["kthem"] = 1 * 9 + 2
+        rec["fus"][:, 0] = 90 + 17 * 81 + 8
+        rec["fus"][:, 1] = 89
+        rec["score"] = 123
+        out = th.mirror_records(rec, np.array([True, False]))
+        self.assertEqual(out["kus"].tolist(), [7 * 9 + 2, 1 * 9 + 2])
+        self.assertEqual(out["kthem"].tolist(), [7 * 9 + 2, 1 * 9 + 2])
+        self.assertEqual(out["fus"][0, :3].tolist(), [90 + 17 * 81 + 8 * 9 + 8, 89, th.PIECE])
+        self.assertEqual(out[1], rec[1])
+        self.assertEqual(out["score"].tolist(), [123, 123])
+        self.assertEqual(th.mirror_records(out, np.array([True, False])).tobytes(), rec.tobytes())
+
+
+@unittest.skipUnless(HAVE_DEPS, "torch and numpy are required")
 class MappedDatasetTest(unittest.TestCase):
     @staticmethod
     def write_records(path, scores):

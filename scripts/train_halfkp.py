@@ -179,6 +179,32 @@ def indices(rec):
     return us, them
 
 
+HAND_FEATURES = 90             # king-relative indices below this are hand pieces
+
+
+def _mirror_square(sq):
+    """Left-right mirror of a square index (file * 9 + rank), either perspective."""
+    return (8 - sq // 9) * 9 + sq % 9
+
+
+def mirror_records(rec, flags):
+    """A copy of `rec` with the flagged positions mirrored left to right.
+
+    Shogi's rules are left-right symmetric, so score and result are unchanged.
+    Both kings and every board feature move to the mirrored file; hand features
+    and padding stay.
+    """
+    out = np.array(rec)
+    rows = np.flatnonzero(flags)
+    for king, pieces in (("kus", "fus"), ("kthem", "fthem")):
+        out[king][rows] = _mirror_square(out[king][rows].astype(np.int64))
+        f = out[pieces][rows].astype(np.int64)
+        block, sq = np.divmod(f - HAND_FEATURES, 81)
+        mirrored = HAND_FEATURES + block * 81 + _mirror_square(sq)
+        out[pieces][rows] = np.where((f >= HAND_FEATURES) & (f < PIECE), mirrored, f)
+    return out
+
+
 class MappedRecords:
     """A logical record array backed by separate read-only mmap shards."""
 
@@ -518,6 +544,8 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--ckpt", help="resumable checkpoint (model, optimizer, position in the run)")
     ap.add_argument("--fact", action="store_true", help="train with the king-independent factorizer")
+    ap.add_argument("--mirror", action="store_true",
+                    help="mirror a random half of the training positions left to right (validation is unchanged)")
     ap.add_argument("--val-data", nargs="+", help="separate validation files (game-split); --val is then unused")
     ap.add_argument("--max-train", type=int, default=0, help="use at most this many training positions")
     ap.add_argument("--ckpt-every", type=int, default=200, help="steps between checkpoints")
@@ -585,10 +613,16 @@ def main():
     steps_per_epoch = max(1, train_count // args.batch)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch, eta_min=args.lr * 0.05)
     order_contract = data_order_contract(args.seed, args.batch, train_count)
+    if args.mirror:
+        order_contract["mirror"] = True
 
-    def batch_tensors(dataset, selection, ranks):
+    def batch_tensors(dataset, selection, ranks, mirror_seed=None):
         idx = np.sort(selection.take(ranks))
         rec = dataset.take(idx)
+        if mirror_seed is not None:
+            # Seeded by (seed, epoch, step), so a resumed run repeats it.
+            flags = np.random.default_rng(mirror_seed).random(len(rec)) < 0.5
+            rec = mirror_records(rec, flags)
         us, them = indices(rec)
         score = torch.from_numpy(rec["score"].astype(np.float32))
         res = torch.from_numpy(rec["res"].astype(np.float32))
@@ -634,7 +668,8 @@ def main():
         first = start_step if epoch == start_epoch else 0
         for s in range(first, steps_per_epoch):
             ranks = epoch_order.take(batch_ranks(s, args.batch, train_count))
-            us, them, target = batch_tensors(train_data, train_selection, ranks)
+            us, them, target = batch_tensors(train_data, train_selection, ranks,
+                                             (args.seed, epoch, s) if args.mirror else None)
             p = torch.sigmoid(net(us, them) / args.scale)
             loss = ((p - target) ** 2).mean()
             opt.zero_grad(set_to_none=True)
@@ -655,7 +690,7 @@ def main():
         if args.save:
             atomic_torch_save(net.state_dict(), args.save)
     net.to("cpu")
-    export(net, args.out, args.fv_scale, f"{train_count} positions, lam {args.lam}{', fact' if args.fact else ''}")
+    export(net, args.out, args.fv_scale, f"{train_count} positions, lam {args.lam}{', fact' if args.fact else ''}{', mirror' if args.mirror else ''}")
     print(f"wrote {args.out}", flush=True)
     # A few float predictions for comparison with `halfkp_pack check`.
     with torch.no_grad():
