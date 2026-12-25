@@ -28,7 +28,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let mut args1 = Vec::new();
     let mut args2 = Vec::new();
     let mut games = 100usize;
-    let mut byoyomi = 10_000u64;
+    let mut byoyomi: Option<u64> = None;
     let mut time_ms: Option<u64> = None;
     let mut inc_ms = 0u64;
     let mut output = None;
@@ -75,9 +75,11 @@ pub(crate) fn parse_args() -> Result<Args, String> {
             }
             "--byoyomi" => {
                 i += 1;
-                byoyomi = get(&argv, i)?
-                    .parse()
-                    .map_err(|e| format!("--byoyomi: {e}"))?;
+                byoyomi = Some(
+                    get(&argv, i)?
+                        .parse()
+                        .map_err(|e| format!("--byoyomi: {e}"))?,
+                );
             }
             "--time" => {
                 i += 1;
@@ -146,13 +148,17 @@ pub(crate) fn parse_args() -> Result<Args, String> {
         i += 1;
     }
 
+    if time_ms.is_some() && byoyomi.is_some() && inc_ms > 0 {
+        return Err("--byoyomi cannot be combined with --inc".to_string());
+    }
+
     Ok(Args {
         engine1_path: engine1.ok_or("--engine1 is required")?,
         engine2_path: engine2.ok_or("--engine2 is required")?,
         args1,
         args2,
         games,
-        byoyomi_ms: byoyomi,
+        byoyomi_ms: byoyomi.unwrap_or(if time_ms.is_some() { 0 } else { 10_000 }),
         fischer: time_ms.map(|t| (t, inc_ms)),
         output_dir: output,
         csa_output_dir: csa_output,
@@ -182,7 +188,9 @@ pub(crate) fn print_usage() {
     eprintln!("  --args2 <str>        extra args for engine2");
     eprintln!("  --games <n>          number of games (default: 100)");
     eprintln!("  --byoyomi <ms>       byoyomi per move in ms (default: 10000)");
-    eprintln!("  --time <ms>          Fischer clock: initial time per side (replaces --byoyomi)");
+    eprintln!(
+        "  --time <ms>          main time per side; Fischer, or byoyomi after it with --byoyomi"
+    );
     eprintln!("  --inc <ms>           Fischer increment per move (with --time, default: 0)");
     eprintln!("  --output <dir>       write USI game records to this directory");
     eprintln!("  --csa-output <dir>   write replay-validated CSA games for training");

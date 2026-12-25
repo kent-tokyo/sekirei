@@ -21,6 +21,8 @@ preserves older per-change notes.
 
 ### Added
 
+- `sekirei-match` and `run_parallel_sprt.py` play main time plus byoyomi when
+  given both `--time` and `--byoyomi`.
 - `formal/lean` proves properties of the transposition-table data word, the
   hand counts and the time budgets, and tests compare the models with the code.
 - `formal/tla` models the search stop flag and the USI `go`/`stop`/`ponderhit`
@@ -38,6 +40,9 @@ preserves older per-change notes.
 
 ### Fixed
 
+- With main time left and byoyomi, the engine and `sekirei-csa` now use the
+  main time. A move was capped at one byoyomi period, so the main time went
+  almost unused.
 - `sekirei-mcp` starts a new game before analyzing a position that does not
   follow from the last one, so earlier analyses no longer influence it.
 - USI `gameover` now stops a running search; a ponder search kept running

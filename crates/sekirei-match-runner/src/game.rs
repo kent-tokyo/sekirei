@@ -56,6 +56,20 @@ pub(crate) fn fischer_clock_after_move(
     Some(available_ms.saturating_sub(elapsed_ms))
 }
 
+/// The main time left after a move in a main-time-plus-byoyomi game, or
+/// `None` when the move ran past both.
+pub(crate) fn byoyomi_clock_after_move(
+    remaining_ms: u64,
+    byoyomi_ms: u64,
+    elapsed_ms: u64,
+    margin_ms: u64,
+) -> Option<u64> {
+    let allowed_ms = remaining_ms
+        .saturating_add(byoyomi_ms)
+        .saturating_add(margin_ms);
+    (elapsed_ms <= allowed_ms).then(|| remaining_ms.saturating_sub(elapsed_ms))
+}
+
 pub(crate) fn repetition_result(
     e1_is_black: bool,
     repetition: RepetitionOutcome,
