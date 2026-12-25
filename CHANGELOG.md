@@ -8,6 +8,10 @@ preserves older per-change notes.
 
 ### Changed
 
+- The search computes a node's HalfKP accumulator only when the node is
+  evaluated and takes it back on undo without copying. Searches are identical.
+  `Board::hkp` is now a `Box<HalfKpAcc>`, and after `do_move_for_search` call
+  `Board::materialize_hkp` before reading it.
 - `sekirei-wasm` is built with WebAssembly SIMD. With a network loaded the
   search is about 1.4 times faster and returns the same results; browsers
   without SIMD (Safari before 16.4) can no longer load the package.
@@ -33,6 +37,8 @@ preserves older per-change notes.
 
 - `sekirei-mcp` starts a new game before analyzing a position that does not
   follow from the last one, so earlier analyses no longer influence it.
+- USI `gameover` now stops a running search; a ponder search kept running
+  until the next `position` or `usinewgame`.
 - `sekirei-match` counts draws in its Elo error and LOS, which it computed as
   if every game were a win or a loss. An unbounded error is written as `null`.
 - `sekirei-train` skips CSA games it would replay wrongly: handicap or custom

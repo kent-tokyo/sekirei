@@ -222,6 +222,7 @@ fn spec_alpha_beta(
     }
 
     if depth == 0 {
+        board.materialize_hkp();
         return crate::eval::evaluate(board);
     }
 
