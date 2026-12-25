@@ -432,7 +432,17 @@ pub(crate) fn run_match(args: &Args) {
             positions.len().max(1) * gpp
         );
     } else {
-        println!("Games: {}  Byoyomi: {}ms", args.games, args.byoyomi_ms);
+        let clock = match args.fischer {
+            Some((time, inc)) if args.byoyomi_ms > 0 => {
+                format!(
+                    "Time: {time}ms  Byoyomi: {}ms  Inc: {inc}ms",
+                    args.byoyomi_ms
+                )
+            }
+            Some((time, inc)) => format!("Time: {time}ms  Inc: {inc}ms"),
+            None => format!("Byoyomi: {}ms", args.byoyomi_ms),
+        };
+        println!("Games: {}  {clock}", args.games);
     }
     println!();
 

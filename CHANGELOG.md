@@ -21,6 +21,8 @@ preserves older per-change notes.
 
 ### Added
 
+- `sekirei-match` and `run_parallel_sprt.py` play main time plus byoyomi when
+  given both `--time` and `--byoyomi`.
 - `formal/lean` proves properties of the transposition-table data word, the
   hand counts and the time budgets, and tests compare the models with the code.
 - `formal/tla` models the search stop flag and the USI `go`/`stop`/`ponderhit`

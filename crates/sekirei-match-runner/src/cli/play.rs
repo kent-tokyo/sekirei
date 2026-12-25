@@ -228,6 +228,9 @@ pub(crate) fn run_game(
         let sfen_before = board_to_sfen(&board);
         let side_idx = usize::from(board.side_to_move != Color::Black);
         let go_cmd = match (clocks, fischer) {
+            (Some([b, w]), Some(_)) if byoyomi_ms > 0 => {
+                format!("go btime {b} wtime {w} byoyomi {byoyomi_ms}")
+            }
             (Some([b, w]), Some((_, inc))) => {
                 format!("go btime {b} wtime {w} binc {inc} winc {inc}")
             }
@@ -286,9 +289,12 @@ pub(crate) fn run_game(
         let search_info = go_result.info;
         let elapsed_ms = started.elapsed().as_millis() as u64;
         if let (Some(c), Some((_, inc))) = (clocks.as_mut(), fischer) {
-            let Some(updated_clock) =
+            let updated = if byoyomi_ms > 0 {
+                byoyomi_clock_after_move(c[side_idx], byoyomi_ms, elapsed_ms, CLOCK_MARGIN_MS)
+            } else {
                 fischer_clock_after_move(c[side_idx], inc, elapsed_ms, CLOCK_MARGIN_MS)
-            else {
+            };
+            let Some(updated_clock) = updated else {
                 transcript.log_move(
                     game_num,
                     ply,
@@ -331,7 +337,8 @@ pub(crate) fn run_game(
         }
         if mv_str == "win" {
             let has_time = match clocks {
-                Some(c) => c[side_idx] > 0,
+                // A late move has already lost above.
+                Some(c) => byoyomi_ms > 0 || c[side_idx] > 0,
                 None => byoyomi_ms > 0 && elapsed_ms <= byoyomi_ms.saturating_add(CLOCK_MARGIN_MS),
             };
             let valid = has_time
