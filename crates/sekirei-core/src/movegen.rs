@@ -3559,7 +3559,11 @@ fn generate_legal_v2_tacticals_into_sink<const REUSE_VALIDATED: bool>(
 /// pawn promotions are removed because the tactical stage already emitted
 /// them. The remaining order matches the full legal list after filtering.
 #[inline]
-fn generate_legal_v2_quiets_into_sink(board: &mut Board, legals: &mut FixedMoveList) {
+fn generate_legal_v2_quiets_into_sink(
+    board: &mut Board,
+    legals: &mut FixedMoveList,
+    keep: impl Fn(Move) -> bool,
+) {
     legals.clear();
     let mover = board.side_to_move;
     let opponent = mover.flip();
@@ -3608,7 +3612,8 @@ fn generate_legal_v2_quiets_into_sink(board: &mut Board, legals: &mut FixedMoveL
             legals,
         );
     }
-    legals.retain(|m| !(m.promote && m.piece_kind == PieceKind::Fu));
+    // One pass over the list for both filters.
+    legals.retain(|m| !(m.promote && m.piece_kind == PieceKind::Fu) && keep(*m));
 }
 
 thread_local! {
@@ -3716,9 +3721,9 @@ impl MoveBuffer {
     /// Generate legal SEARCH_V2 quiet moves when the caller has already
     /// established that the side to move is not in check.
     #[inline]
-    pub(crate) fn v2_quiets_outside_check(board: &mut Board) -> Self {
+    pub(crate) fn v2_quiets_outside_check(board: &mut Board, keep: impl Fn(Move) -> bool) -> Self {
         let mut moves = take_fixed_move_buffer();
-        generate_legal_v2_quiets_into_sink(board, &mut moves);
+        generate_legal_v2_quiets_into_sink(board, &mut moves, keep);
         Self { moves: Some(moves) }
     }
 
