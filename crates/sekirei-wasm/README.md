@@ -3,6 +3,9 @@
 This crate packages Sekirei's rules and a bounded computer-move search for a
 static browser client. It is separate from the native USI binary.
 
+The package uses WebAssembly SIMD, so it needs Chrome or Edge 91, Firefox 89,
+Safari 16.4, Node.js 16.4 or later.
+
 ## Install
 
 Install the prebuilt vX.Y.Z ES-module package from npm, or pin the matching

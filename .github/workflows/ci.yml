@@ -91,7 +91,10 @@ jobs:
       - name: Native API tests
         run: cargo test -p sekirei-wasm
       - name: Browser API tests
-        # Exercise the same optimized profile as the published browser package.
+        # Exercise the same optimized profile and SIMD setting as the published
+        # browser package (WASM_RUSTFLAGS in scripts/build_wasm_package.py).
+        env:
+          RUSTFLAGS: "-C target-feature=+simd128"
         run: wasm-pack test --release --headless --chrome crates/sekirei-wasm
       - name: Browser package
         run: python3 scripts/build_wasm_package.py
