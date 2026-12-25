@@ -41,6 +41,17 @@ pub struct Engine {
     /// `option` lines from the handshake, verbatim.
     pub options: Vec<String>,
     multipv: u32,
+    /// The position of the last search, whose results the engine remembers.
+    previous: Option<String>,
+}
+
+/// Whether `position` is `previous` or the same game some moves later.
+fn continues(position: &str, previous: &str) -> bool {
+    position.strip_prefix(previous).is_some_and(|rest| {
+        rest.is_empty()
+            || (previous.contains(" moves ") && rest.starts_with(' '))
+            || rest.starts_with(" moves ")
+    })
 }
 
 /// One `info` line with a principal variation.
@@ -193,6 +204,7 @@ impl Engine {
             id: Map::new(),
             options: Vec::new(),
             multipv: 1,
+            previous: None,
         };
         engine.send("usi")?;
         let deadline = Instant::now() + USI_HANDSHAKE_TIMEOUT;
@@ -275,6 +287,13 @@ impl Engine {
         stop_after: Duration,
     ) -> Result<SearchResult, String> {
         self.set_multipv(multipv)?;
+        // An unrelated position must not be judged with what the engine
+        // learned from the one before.
+        if let Some(previous) = self.previous.replace(position_body.to_string())
+            && !continues(position_body, &previous)
+        {
+            self.send("usinewgame")?;
+        }
         self.wait_ready()?;
         self.send(&format!("position {position_body}"))?;
         self.send(&format!("go {go_args}"))?;
@@ -377,6 +396,18 @@ impl Drop for Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_same_game_continues() {
+        let one = "startpos moves 7g7f";
+        assert!(continues("startpos", "startpos"));
+        assert!(continues(one, "startpos"));
+        assert!(continues("startpos moves 7g7f 3c3d", one));
+        assert!(!continues("startpos", one));
+        assert!(!continues("startpos moves 2g2f", one));
+        assert!(!continues("startpos moves 7g7f+", one));
+        assert!(!continues("sfen 9/9 b - 1", "startpos"));
+    }
 
     #[test]
     fn parses_cp_line_without_multipv() {
