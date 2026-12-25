@@ -1472,4 +1472,42 @@ mod tests {
             "retain all rows including inactive and early-terminal cases"
         );
     }
+
+    /// `formal/lean` proves properties of this bit layout; this ties its model
+    /// to the code (regenerate with `scripts/check_lean_proofs.sh --write`).
+    #[test]
+    fn packed_words_match_the_lean_model() {
+        let mut checked = 0;
+        for line in include_str!("../tests/data/lean/tt.txt").lines() {
+            let mut fields = line.split_whitespace();
+            let mut next = || fields.next().expect("a field");
+            let score: i32 = next().parse().unwrap();
+            let [depth, bound, to, from, promote, kind] =
+                std::array::from_fn(|_| next().parse::<u8>().unwrap());
+            let word: u64 = next().parse().unwrap();
+            let mv = Move {
+                from: (u64::from(from) != FROM_DROP).then(|| Square::from_index(from)),
+                to: Square::from_index(to),
+                piece_kind: PieceKind::from_u8(kind).unwrap(),
+                promote: promote != 0,
+            };
+            let entry = TtEntry {
+                score,
+                depth,
+                bound: [Bound::Exact, Bound::Lower, Bound::Upper][usize::from(bound)],
+                mv: Some(mv),
+            };
+            assert_eq!(pack(&entry), word, "{line}");
+            let read = unpack(word);
+            assert_eq!(
+                (read.score, read.depth, read.bound),
+                (score, depth, entry.bound)
+            );
+            // A pawn drop on square 0 is written like "no move" (proved in Lean).
+            let lost = mv.from.is_none() && to == 0 && kind == 0;
+            assert_eq!(read.mv, (!lost).then_some(mv), "{line}");
+            checked += 1;
+        }
+        assert!(checked >= 400);
+    }
 }

@@ -8,6 +8,11 @@ on:
     paths:
       - "formal/**"
       - "scripts/check_tla_models.sh"
+      - "scripts/check_lean_proofs.sh"
+      - "crates/sekirei-core/src/tt.rs"
+      - "crates/sekirei-core/src/hand.rs"
+      - "crates/sekirei-core/src/time_budget.rs"
+      - "crates/sekirei-core/tests/data/lean/**"
       - "crates/sekirei-core/src/lazy_smp.rs"
       - "crates/sekirei-usi/src/main.rs"
       - "crates/sekirei-usi/src/session.rs"
@@ -30,3 +35,19 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Model-check formal/tla
         run: bash scripts/check_tla_models.sh
+
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Install the pinned Lean toolchain
+        run: |
+          version=$(sed 's/.*:v//' formal/lean/lean-toolchain)
+          curl -fsSL -o lean.tar.zst \
+            "https://github.com/leanprover/lean4/releases/download/v$version/lean-$version-linux.tar.zst"
+          echo "b14f5e5159219dd1a1956c3b806813319f5e94ccd5bdfd56f54520609a5bb5ec  lean.tar.zst" | sha256sum -c -
+          tar --zstd -xf lean.tar.zst -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-$version-linux/bin" >> "$GITHUB_PATH"
+      - name: Check proofs and test vectors
+        run: bash scripts/check_lean_proofs.sh
