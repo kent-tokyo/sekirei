@@ -4,7 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-data=$PWD/crates/sekirei-core/tests/data/lean
+data=$PWD/crates/sekirei-core/tests/lean_vectors
 cd formal/lean
 
 if grep -rnwE 'sorry|admit|axiom|native_decide' Sekirei; then

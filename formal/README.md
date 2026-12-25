@@ -40,7 +40,7 @@ bash scripts/check_lean_proofs.sh --write  # 照合用データを作り直す
 | `TimeBudget` | `time_budget.rs` | 持ち時間の上限が残り時間（秒読みは秒読み時間）を超えない条件 |
 
 LeanのモデルはRustを写したものです。`sekirei-core`のテストが
-`tests/data/lean/`の出力（置換表400件、持ち駒600手、時間900件）で実装との一致を
+`tests/lean_vectors/`の出力（置換表400件、持ち駒600手、時間900件）で実装との一致を
 確かめます。全入力での一致を保証するものではありません。
 
 `bv_decide`の証明は、Leanのコンパイル済みコードによる検査結果を信頼します。

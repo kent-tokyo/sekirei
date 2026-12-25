@@ -1478,7 +1478,7 @@ mod tests {
     #[test]
     fn packed_words_match_the_lean_model() {
         let mut checked = 0;
-        for line in include_str!("../tests/data/lean/tt.txt").lines() {
+        for line in include_str!("../tests/lean_vectors/tt.txt").lines() {
             let mut fields = line.split_whitespace();
             let mut next = || fields.next().expect("a field");
             let score: i32 = next().parse().unwrap();

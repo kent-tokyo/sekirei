@@ -30,7 +30,7 @@ fn numbers(fields: &str) -> Vec<u64> {
 fn hand_counts_match_the_lean_model() {
     let mut hand = Hand::new();
     let mut checked = 0;
-    for line in include_str!("data/lean/hand.txt").lines() {
+    for line in include_str!("lean_vectors/hand.txt").lines() {
         let [op, kind, word] = numbers(line)[..] else {
             panic!("bad line: {line}");
         };
@@ -48,7 +48,7 @@ fn hand_counts_match_the_lean_model() {
 #[test]
 fn time_budgets_match_the_lean_model() {
     let mut checked = 0;
-    for line in include_str!("data/lean/time.txt").lines() {
+    for line in include_str!("lean_vectors/time.txt").lines() {
         let (name, fields) = line.split_once(' ').expect("a name and fields");
         match (name, &numbers(fields)[..]) {
             ("clock", &[time, inc, byo, mtg, overhead, percent, hard, soft]) => {
