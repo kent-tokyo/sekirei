@@ -28,7 +28,14 @@ env:
   RUSTFLAGS: ""
 
 jobs:
-  lmr-stat-lazy:
+  features:
+    # Opt-in Cargo features and the per-crate checks that the workspace build in
+    # `test` does not cover. These were separate jobs that each waited for their
+    # own runner for under ten minutes of work. Every step runs even if an
+    # earlier one failed.
+    #
+    # king_relative_b_small and nnue_finny_inplace are default off: without
+    # these steps their logic would only be checked by whoever runs it locally.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -36,44 +43,58 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: smoke — check README binary crates
+        if: ${{ !cancelled() }}
+        run: |
+          cargo check -p sekirei
+          cargo check -p sekirei-csa
+          cargo check -p sekirei-train
+          cargo check -p sekirei-match-runner
       - name: Feature compilation and lazy-read boundaries
+        if: ${{ !cancelled() }}
         run: |
           cargo clippy -p sekirei-core -p sekirei --all-targets --features lmr_stat_lazy -- -D warnings
           cargo test -p sekirei-core --features lmr_stat_lazy --lib lmr_stat_lazy -- --test-threads=1
       - name: Isolated material and synthetic-NNUE search identity
+        if: ${{ !cancelled() }}
         run: |
           cargo test -p sekirei-core --features tune --test lmr_stat_lazy -- --ignored --nocapture --test-threads=1
           cargo test -p sekirei-core --features tune --lib search::v2::tests::lmr_stat_lazy_search_reaches_skipped_and_consumed_paths -- --ignored --exact --nocapture --test-threads=1
-
-  see-lva-groups:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Feature compilation and exact SEE differential
+        if: ${{ !cancelled() }}
         run: |
           cargo clippy -p sekirei-core -p sekirei --all-targets --features see_lva_groups -- -D warnings
           cargo test -p sekirei-core --features see_lva_groups --lib see_lva_groups -- --test-threads=1
-
-  probcut-see-bound:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Feature compilation and fallback contracts
+        if: ${{ !cancelled() }}
         run: |
           cargo clippy -p sekirei-core -p sekirei --all-targets --features probcut_see_bound -- -D warnings
           cargo test -p sekirei-core --features probcut_see_bound --lib see_bound -- --test-threads=1
       - name: Isolated material search identity
+        if: ${{ !cancelled() }}
         # Tune parameters are process-global. Keep this ignored test alone,
         # without the compile-time feature that would force both arms ON.
         run: cargo test -p sekirei-core --features tune --lib search::v2::tests::probcut_see_bound_preserves_material_search_and_reaches_comparator -- --ignored --exact --nocapture --test-threads=1
+      - name: clippy (king_relative_b_small)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo clippy --workspace --all-targets \
+            --features sekirei-core/king_relative_b_small,sekirei/king_relative_b_small,sekirei-train/king_relative_b_small \
+            -- -D warnings
+      - name: test (king_relative_b_small)
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --release -p sekirei-nnue -p sekirei-core -p sekirei -p sekirei-train \
+            --features sekirei-nnue/king_relative_b_small,sekirei-core/king_relative_b_small,sekirei/king_relative_b_small,sekirei-train/king_relative_b_small
+      - name: Clippy core Finny feature
+        if: ${{ !cancelled() }}
+        run: cargo clippy -p sekirei-core --all-targets --features nnue_finny_inplace -- -D warnings
+      - name: Clippy USI feature forwarding
+        if: ${{ !cancelled() }}
+        run: cargo clippy -p sekirei --all-targets --features nnue_finny_inplace -- -D warnings
+      - name: Exact Finny public-path and recovery tests
+        if: ${{ !cancelled() }}
+        run: cargo test -p sekirei-nnue --lib --features nnue_finny_inplace halfkp::tests -- --test-threads=1
 
   wasm:
     runs-on: ubuntu-latest
@@ -407,19 +428,6 @@ jobs:
             --output /tmp/release-manifest-with-resume.json
           python3 scripts/validate_release_manifest.py /tmp/release-manifest-with-resume.json
 
-  smoke:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: smoke — check README binary crates
-        run: |
-          cargo check -p sekirei
-          cargo check -p sekirei-csa
-          cargo check -p sekirei-train
-          cargo check -p sekirei-match-runner
-
   python-tools:
     # Independent job (not a step in `test` above) so a Rust fmt/clippy
     # failure elsewhere can't mask a Python regression here, and vice
@@ -457,43 +465,3 @@ jobs:
             scripts/test_compare_selected_nnue_moves.py \
             scripts/test_nnue_screen_robustness.py \
             scripts/test_export_opening_identity_exclusions.py
-
-  king-relative-feature:
-    # Default-off Cargo feature (crates/sekirei-nnue/src/nnue.rs's module
-    # doc): the `test`/`smoke` jobs above only ever exercise the flag OFF.
-    # Without this job, real logic behind the flag (do_move/undo_move's
-    # king-move refresh hook, the 20k-input king-relative feature indexing,
-    # the SEKIRW02 weight format) would only ever be verified by whoever
-    # happens to run it locally -- lighter than the main `test` job
-    # (clippy + test only, no doc/build/fmt, since those don't vary by
-    # feature) rather than doubling full CI cost for an experimental flag.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: clippy (king_relative_b_small)
-        run: |
-          cargo clippy --workspace --all-targets \
-            --features sekirei-core/king_relative_b_small,sekirei/king_relative_b_small,sekirei-train/king_relative_b_small \
-            -- -D warnings
-      - name: test (king_relative_b_small)
-        run: |
-          cargo test --release -p sekirei-nnue -p sekirei-core -p sekirei -p sekirei-train \
-            --features sekirei-nnue/king_relative_b_small,sekirei-core/king_relative_b_small,sekirei/king_relative_b_small,sekirei-train/king_relative_b_small
-
-  finny-inplace-feature:
-    # Native opt-in route must be tested without enabling tune atomics.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Clippy core Finny feature
-        run: cargo clippy -p sekirei-core --all-targets --features nnue_finny_inplace -- -D warnings
-      - name: Clippy USI feature forwarding
-        run: cargo clippy -p sekirei --all-targets --features nnue_finny_inplace -- -D warnings
-      - name: Exact Finny public-path and recovery tests
-        run: cargo test -p sekirei-nnue --lib --features nnue_finny_inplace halfkp::tests -- --test-threads=1
