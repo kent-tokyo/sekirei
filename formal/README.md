@@ -21,7 +21,7 @@ bash scripts/check_tla_models.sh   # Javaが必要。TLCは固定版を自動取
 |---|---|
 | `LazySmpAbort.bug` | 自分の手を探索する前の停止フラグの解除（PR #346で抜け、#360で修正） |
 | `UsiSession.nogen` | 探索スレッドの世代確認 |
-| `UsiSession.gameover` | なし。**現在のコードの挙動**で、`gameover`は実行中の先読みを止めません |
+| `UsiSession.gameover` | `gameover`での探索停止 |
 
 モデルは設計を抽象化したもので、Rustのコードそのものは検査しません。
 対応するコードの停止処理や送信条件を変えたら、モデルも見直してください。
