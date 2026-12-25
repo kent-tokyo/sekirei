@@ -8,6 +8,8 @@ preserves older per-change notes.
 
 ### Added
 
+- `formal/tla` models the search stop flag and the USI `go`/`stop`/`ponderhit`
+  handling; `scripts/check_tla_models.sh` model-checks them.
 - `sekirei-csa --ponder` searches on the opponent's time to fill the
   transposition table. It is off by default; its effect is not yet measured.
 - `gensfen --threads` plays several games in one process, and `--resume`
