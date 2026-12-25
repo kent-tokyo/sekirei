@@ -1,0 +1,10 @@
+name = "sekirei-formal"
+defaultTargets = ["Sekirei"]
+
+[[lean_lib]]
+name = "Sekirei"
+globs = ["Sekirei.+"]
+
+[[lean_exe]]
+name = "vectors"
+root = "Vectors"

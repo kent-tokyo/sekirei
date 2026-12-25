@@ -27,6 +27,20 @@ fn assert_matches_refresh(board: &Board) {
     );
 }
 
+/// After a search move the accumulator may still be dirty: evaluation must be
+/// exact either way, and materializing must equal a rebuild.
+fn assert_search_matches_refresh(board: &mut Board) {
+    let net = halfkp::active_network().unwrap();
+    let mut fresh = board.clone();
+    fresh.refresh_acc();
+    assert_eq!(
+        evaluate(board),
+        fresh.evaluate_halfkp(net, halfkp::fv_scale())
+    );
+    board.materialize_hkp();
+    assert_matches_refresh(board);
+}
+
 #[test]
 fn halfkp_file_is_detected_and_incremental_updates_stay_exact() {
     // A board created before evaluator activation starts with a dirty HalfKP
@@ -78,12 +92,24 @@ fn halfkp_file_is_detected_and_incremental_updates_stay_exact() {
             }
             let m = moves[rand(moves.len())];
             tokens.push(board.do_move_for_search(m));
-            assert_matches_refresh(&board);
+            // Skip most plies so that several moves are computed at once.
+            if rand(3) == 0 {
+                assert_search_matches_refresh(&mut board);
+            }
         }
         while let Some(token) = tokens.pop() {
             board.undo_move_for_search(token);
-            assert_matches_refresh(&board);
+            if rand(2) == 0 {
+                assert_search_matches_refresh(&mut board);
+                // A sibling built on a level that was computed late.
+                if let Some(&m) = generate_legal_moves(&mut board).first() {
+                    let sibling = board.do_move_for_search(m);
+                    assert_search_matches_refresh(&mut board);
+                    board.undo_move_for_search(sibling);
+                }
+            }
         }
+        board.materialize_hkp();
         assert_eq!(board.hkp, {
             let mut start = Board::startpos();
             start.refresh_acc();
@@ -105,11 +131,11 @@ fn halfkp_file_is_detected_and_incremental_updates_stay_exact() {
         let mv = move_from_usi(usi, &board).unwrap();
         assert!(generate_legal_moves(&mut board).contains(&mv), "{usi}");
         tokens.push(board.do_move_for_search(mv));
-        assert_matches_refresh(&board);
+        assert_search_matches_refresh(&mut board);
     }
     while let Some(token) = tokens.pop() {
         board.undo_move_for_search(token);
-        assert_matches_refresh(&board);
+        assert_search_matches_refresh(&mut board);
     }
     assert_eq!(board_to_sfen(&board), original_sfen);
     assert_eq!(board.hkp, original_acc);

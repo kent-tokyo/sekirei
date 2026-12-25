@@ -3,7 +3,7 @@
 #![allow(clippy::needless_range_loop)] // mailbox/snapshot init loops are clearer with explicit indices
 use crate::bitboard::Bitboard;
 use crate::color::Color;
-use crate::halfkp::{self, HalfKpAcc, HalfKpNetwork};
+use crate::halfkp::{self, HalfKpAcc, HalfKpDelta, HalfKpFeature, HalfKpNetwork};
 use crate::hand::Hand;
 use crate::mv::{Move, MoveToken};
 use crate::nnue;
@@ -97,15 +97,32 @@ pub struct Board {
     /// NNUE accumulator — kept in sync with the board position via inverse deltas
     pub acc: NnueAcc,
     /// `HalfKP` accumulator, maintained instead of `acc` while an external
-    /// `HalfKP` network is the active evaluator.
-    pub hkp: HalfKpAcc,
+    /// `HalfKP` network is the active evaluator. After
+    /// [`Board::do_move_for_search`] it may be marked dirty until
+    /// [`Board::materialize_hkp`] computes it.
+    pub hkp: Box<HalfKpAcc>,
     /// Mover's `HalfKP` perspective saved before each king move, restored by
     /// the matching undo instead of a full rebuild. `None` if it was stale.
     hkp_saved: Vec<Option<HalfKpPerspective>>,
-    /// Accumulator before each open [`Board::do_move_for_search`], keyed by
-    /// the position hash, so the matching undo copies it back instead of
-    /// subtracting the same columns again.
-    hkp_stack: Vec<(u64, HalfKpAcc)>,
+    /// One frame per open [`Board::do_move_for_search`], holding the parent's
+    /// accumulator so the matching undo swaps it back.
+    hkp_stack: Vec<HkpFrame>,
+    /// Accumulator buffers released by undone frames.
+    // Boxed so that a buffer moves in and out without copying it.
+    #[allow(clippy::vec_box)]
+    hkp_spare: Vec<Box<HalfKpAcc>>,
+}
+
+/// What one search move left behind for the `HalfKP` accumulator.
+#[derive(Clone)]
+struct HkpFrame {
+    /// Position hash before the move.
+    hash: u64,
+    /// How to compute the child from the parent; `None` if it was computed
+    /// when the move was made.
+    delta: Option<HalfKpDelta>,
+    /// The parent's accumulator, possibly not yet computed.
+    parent: Box<HalfKpAcc>,
 }
 
 /// One saved `HalfKP` perspective: accumulator values and own-king square.
@@ -133,9 +150,10 @@ impl Board {
             ply: 0,
             hash: 0,
             acc: NnueAcc::new(),
-            hkp: HalfKpAcc::new(),
+            hkp: Box::new(HalfKpAcc::new()),
             hkp_saved: Vec::new(),
             hkp_stack: Vec::new(),
+            hkp_spare: Vec::new(),
         }
     }
 
@@ -860,10 +878,7 @@ impl Board {
         let token = if crate::nnue::weights_active() {
             self.do_move_impl::<true, true, true>(m)
         } else if halfkp::is_active() {
-            self.hkp_stack.push((self.hash, self.hkp.clone()));
-            let token = self.do_move_impl::<true, true, true>(m);
-            self.finish_halfkp_update();
-            token
+            self.do_halfkp_move_for_search(m)
         } else {
             self.do_move_impl::<false, true, true>(m)
         };
@@ -872,6 +887,113 @@ impl Board {
             self.refresh_acc();
         }
         token
+    }
+
+    /// `HalfKP` side of [`Board::do_move_for_search`]. The child accumulator
+    /// is only described here and computed by [`Board::materialize_hkp`] if
+    /// the node is ever evaluated. King moves need the board for their
+    /// refresh, so they are computed at once.
+    #[inline(always)]
+    fn do_halfkp_move_for_search(&mut self, m: Move) -> MoveToken {
+        let delta = self.halfkp_delta(m);
+        if delta.is_none() {
+            self.materialize_hkp();
+        }
+        let hash = self.hash;
+        let mut child = self
+            .hkp_spare
+            .pop()
+            .unwrap_or_else(|| Box::new(HalfKpAcc::new()));
+        if delta.is_some() {
+            child.dirty = [true; 2];
+        } else {
+            child.clone_from(&self.hkp);
+        }
+        let parent = std::mem::replace(&mut self.hkp, child);
+        self.hkp_stack.push(HkpFrame {
+            hash,
+            delta,
+            parent,
+        });
+        if delta.is_some() {
+            self.do_move_impl::<false, true, true>(m)
+        } else {
+            let token = self.do_move_impl::<true, true, true>(m);
+            self.finish_halfkp_update();
+            token
+        }
+    }
+
+    /// The accumulator change of `m` from the current position, or `None`
+    /// when it moves or captures a king.
+    #[inline(always)]
+    fn halfkp_delta(&self, m: Move) -> Option<HalfKpDelta> {
+        use HalfKpFeature::{Board, Hand};
+        if m.piece_kind == PieceKind::Ou {
+            return None;
+        }
+        let color = self.side_to_move;
+        let kind = m.piece_kind;
+        let Some(from) = m.from else {
+            let count = self.hand[color.index()].get(kind);
+            return Some(HalfKpDelta::One {
+                sub: Hand(kind, count, color),
+                add: Board(m.to, kind, color),
+            });
+        };
+        let arrived = if m.promote { kind.promoted() } else { kind };
+        let (sub, add) = (Board(from, kind, color), Board(m.to, arrived, color));
+        match self.mailbox[m.to.index() as usize] {
+            None => Some(HalfKpDelta::One { sub, add }),
+            Some(cap) if cap.kind == PieceKind::Ou => None,
+            Some(cap) => {
+                let base = cap.kind.unpromoted();
+                let count = self.hand[color.index()].get(base) + 1;
+                Some(HalfKpDelta::Two {
+                    sub: [sub, Board(m.to, cap.kind, cap.color)],
+                    add: [add, Hand(base, count, color)],
+                })
+            }
+        }
+    }
+
+    /// Compute the accumulator that [`Board::do_move_for_search`] left dirty,
+    /// from the nearest computed ancestor. Cheap when it is already current.
+    #[doc(hidden)]
+    #[inline]
+    pub fn materialize_hkp(&mut self) {
+        if !self.hkp.needs_refresh() {
+            return;
+        }
+        let Some(net) = halfkp::active_network() else {
+            return;
+        };
+        let depth = self.hkp_stack.len();
+        let mut first = depth;
+        while first > 0 {
+            first -= 1;
+            if !self.hkp_stack[first].parent.needs_refresh() {
+                break;
+            }
+        }
+        for level in first..depth {
+            let (done, rest) = self.hkp_stack.split_at_mut(level + 1);
+            let frame = &done[level];
+            let child = match rest.first_mut() {
+                Some(next) => &mut next.parent,
+                None => &mut self.hkp,
+            };
+            match &frame.delta {
+                Some(delta) if !frame.parent.needs_refresh() => {
+                    child.set_from(net, &frame.parent, delta);
+                }
+                _ => break,
+            }
+        }
+        // No computed ancestor to build on: rebuild from the board.
+        if self.hkp.needs_refresh() {
+            self.refresh_acc();
+        }
     }
 
     /// Apply a move updating the hash and ply but not any evaluator state.
@@ -1278,7 +1400,10 @@ impl Board {
     #[inline(always)]
     fn restore_halfkp_after_search_undo(&mut self, parent: u64) {
         match self.hkp_stack.pop() {
-            Some((hash, acc)) if hash == parent => self.hkp = acc,
+            Some(frame) if frame.hash == parent => {
+                let child = std::mem::replace(&mut self.hkp, frame.parent);
+                self.hkp_spare.push(child);
+            }
             _ => {
                 self.hkp_stack.clear();
                 self.refresh_acc();

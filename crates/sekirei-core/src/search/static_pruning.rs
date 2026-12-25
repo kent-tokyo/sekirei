@@ -26,7 +26,7 @@ pub(super) struct NodeEvaluation {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_node_evaluation(
     state: &SearchState,
-    board: &Board,
+    board: &mut Board,
     stm: Color,
     depth: u32,
     ply: u32,

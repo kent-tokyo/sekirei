@@ -8,12 +8,18 @@ preserves older per-change notes.
 
 ### Changed
 
+- The search computes a node's HalfKP accumulator only when the node is
+  evaluated and takes it back on undo without copying. Searches are identical.
+  `Board::hkp` is now a `Box<HalfKpAcc>`, and after `do_move_for_search` call
+  `Board::materialize_hkp` before reading it.
 - `sekirei-wasm` is built with WebAssembly SIMD. With a network loaded the
   search is about 1.4 times faster and returns the same results; browsers
   without SIMD (Safari before 16.4) can no longer load the package.
 
 ### Added
 
+- `formal/lean` proves properties of the transposition-table data word, the
+  hand counts and the time budgets, and tests compare the models with the code.
 - `formal/tla` models the search stop flag and the USI `go`/`stop`/`ponderhit`
   handling; `scripts/check_tla_models.sh` model-checks them.
 - `sekirei-csa --ponder` searches on the opponent's time to fill the
@@ -34,6 +40,8 @@ preserves older per-change notes.
 - A new game (`usinewgame`) now also clears the search's per-ply records. Part
   of the previous search used to survive, so the same position could get a
   different move than in a freshly started engine.
+- USI `gameover` now stops a running search; a ponder search kept running
+  until the next `position` or `usinewgame`.
 - `sekirei-match` counts draws in its Elo error and LOS, which it computed as
   if every game were a win or a loss. An unbounded error is written as `null`.
 - `sekirei-train` skips CSA games it would replay wrongly: handicap or custom
