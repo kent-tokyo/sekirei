@@ -9,42 +9,11 @@
 //! joining. These tests verify both contracts by program order rather than a
 //! timing threshold.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
+mod common;
+use common::{recv_until, send, spawn_engine};
+use std::process::Child;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
-
-fn spawn_engine() -> (Child, Receiver<String>, ChildStdin) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sekirei"))
-        .env("SEKIREI_EVAL_FILE", "none")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("failed to spawn sekirei binary");
-
-    let stdout = child.stdout.take().unwrap();
-    let stdin = child.stdin.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match line {
-                Ok(l) => {
-                    if tx.send(l).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-    (child, rx, stdin)
-}
-
-fn send(stdin: &mut ChildStdin, line: &str) {
-    writeln!(stdin, "{line}").unwrap();
-    stdin.flush().unwrap();
-}
 
 fn wait_for_child_exit(child: &mut Child, timeout: Duration, context: &str) {
     let deadline = Instant::now() + timeout;
@@ -88,31 +57,6 @@ fn recv_line_matching(
     }
 }
 
-fn recv_until_collect(
-    rx: &Receiver<String>,
-    mut pred: impl FnMut(&str) -> bool,
-    timeout: Duration,
-) -> Vec<String> {
-    let deadline = Instant::now() + timeout;
-    let mut seen = Vec::new();
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            panic!("timed out waiting for expected line; saw: {seen:?}");
-        }
-        match rx.recv_timeout(remaining) {
-            Ok(line) => {
-                let matched = pred(&line);
-                seen.push(line);
-                if matched {
-                    return seen;
-                }
-            }
-            Err(_) => panic!("engine stdout closed before expected line arrived; saw: {seen:?}"),
-        }
-    }
-}
-
 #[test]
 fn stop_flushes_bestmove_before_answering_the_next_command() {
     stop_flushes_bestmove_before_answering_next_command(None, "position startpos");
@@ -148,7 +92,7 @@ fn infinite_search_answers_repeated_isready_without_stopping() {
 
     for _ in 0..2 {
         send(&mut stdin, "isready");
-        let lines = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(5));
+        let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(5));
         assert!(
             lines.iter().all(|line| !line.starts_with("bestmove ")),
             "isready stopped an infinite search or leaked bestmove: {lines:?}"
@@ -188,7 +132,7 @@ fn entering_king_infinite_waits_for_stop_and_emits_win_once() {
     );
     send(&mut stdin, "go infinite");
     send(&mut stdin, "isready");
-    let lines = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(5));
+    let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(5));
     assert!(
         lines.iter().all(|line| !line.starts_with("bestmove ")),
         "declaration leaked before stop: {lines:?}"
@@ -198,7 +142,7 @@ fn entering_king_infinite_waits_for_stop_and_emits_win_once() {
     recv_line_matching(&rx, |line| line == "bestmove win", Duration::from_secs(5));
     send(&mut stdin, "stop");
     send(&mut stdin, "isready");
-    let lines = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(5));
+    let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(5));
     assert!(
         lines.iter().all(|line| !line.starts_with("bestmove ")),
         "duplicate declaration: {lines:?}"
@@ -231,7 +175,7 @@ fn entering_king_ponder_infinite_waits_after_ponderhit() {
     send(&mut stdin, "go ponder infinite");
     send(&mut stdin, "ponderhit");
     send(&mut stdin, "isready");
-    let lines = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(5));
+    let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(5));
     assert!(
         lines.iter().all(|line| !line.starts_with("bestmove ")),
         "infinite ponder leaked: {lines:?}"
@@ -264,7 +208,7 @@ fn ponder_isready_then_ponderhit_keeps_one_search_response() {
     );
     std::thread::sleep(Duration::from_millis(50));
     send(&mut stdin, "isready");
-    let lines = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(5));
+    let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(5));
     assert!(
         lines.iter().all(|line| !line.starts_with("bestmove ")),
         "isready published a ponder result: {lines:?}"
@@ -279,7 +223,7 @@ fn ponder_isready_then_ponderhit_keeps_one_search_response() {
         Duration::from_secs(5),
     );
     send(&mut stdin, "isready");
-    let after_stop = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(5));
+    let after_stop = recv_until(&rx, |line| line == "readyok", Duration::from_secs(5));
     assert!(
         after_stop.iter().all(|line| !line.starts_with("bestmove ")),
         "ponderhit/stop produced a duplicate bestmove: {after_stop:?}"
@@ -332,7 +276,7 @@ fn position_discards_an_inflight_normal_search_without_stale_bestmove() {
     std::thread::sleep(Duration::from_millis(50));
     send(&mut stdin, "position startpos moves 7g7f");
     send(&mut stdin, "isready");
-    let lines = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(10));
+    let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(10));
     assert!(
         lines.iter().all(|line| !line.starts_with("bestmove ")),
         "position accepted a new board but old search still published bestmove: {lines:?}"
@@ -367,7 +311,7 @@ fn malformed_position_fails_closed_and_discards_the_inflight_search() {
     send(&mut stdin, "position sfen invalid");
     send(&mut stdin, "stop");
     send(&mut stdin, "isready");
-    let lines = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(10));
+    let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(10));
     assert!(
         lines.iter().all(|line| !line.starts_with("bestmove ")),
         "malformed position left the old search alive: {lines:?}"
@@ -402,7 +346,7 @@ fn position_discards_a_completed_ponder_result() {
     send(&mut stdin, "position startpos moves 7g7f");
     send(&mut stdin, "stop");
     send(&mut stdin, "isready");
-    let lines = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(10));
+    let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(10));
     assert!(
         lines.iter().all(|line| !line.starts_with("bestmove ")),
         "position leaked a ponder result into the replacement position: {lines:?}"
@@ -471,7 +415,7 @@ fn usinewgame_discards_an_inflight_ponder_result() {
     // ponder result retained by the previous one.
     send(&mut stdin, "stop");
     send(&mut stdin, "isready");
-    let lines = recv_until_collect(&rx, |line| line == "readyok", Duration::from_secs(10));
+    let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(10));
     assert!(
         lines.iter().all(|line| !line.starts_with("bestmove ")),
         "usinewgame leaked a ponder result from the previous game: {lines:?}"
@@ -634,7 +578,7 @@ fn dfpn_mode_returns_a_mating_bestmove() {
     send(&mut stdin, "position sfen k8/2K6/9/9/4R4/9/9/9/9 b - 1");
     send(&mut stdin, "go depth 1");
 
-    let lines = recv_until_collect(
+    let lines = recv_until(
         &rx,
         |l| l.starts_with("bestmove ") && !l.ends_with("resign"),
         Duration::from_secs(5),
@@ -667,7 +611,7 @@ fn dfpn_unknown_marks_fallback_and_omits_a_fake_score_and_pv() {
     send(&mut stdin, "position sfen k8/2K6/9/9/4R4/9/9/9/9 b - 1");
     send(&mut stdin, "go nodes 1");
 
-    let lines = recv_until_collect(
+    let lines = recv_until(
         &rx,
         |line| line.starts_with("bestmove ") && !line.ends_with("resign"),
         Duration::from_secs(5),

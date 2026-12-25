@@ -3,36 +3,10 @@
 //! Each case waits for the `checkmate` reply before sending the next
 //! command, so the test depends on program order, not on timing.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
+mod common;
+use common::{send, spawn_engine};
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
-
-fn spawn_engine() -> (Child, Receiver<String>, ChildStdin) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sekirei"))
-        .env("SEKIREI_EVAL_FILE", "none")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("failed to spawn sekirei binary");
-    let stdout = child.stdout.take().unwrap();
-    let stdin = child.stdin.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if tx.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    (child, rx, stdin)
-}
-
-fn send(stdin: &mut ChildStdin, line: &str) {
-    writeln!(stdin, "{line}").unwrap();
-    stdin.flush().unwrap();
-}
 
 /// Return the `info string mate ...` line and the `checkmate ...` line.
 fn wait_checkmate(rx: &Receiver<String>) -> (String, String) {

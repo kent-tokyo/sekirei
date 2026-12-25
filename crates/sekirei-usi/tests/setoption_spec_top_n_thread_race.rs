@@ -15,42 +15,10 @@
 //! Verified by program order (`bestmove` must arrive before `readyok`), not
 //! a timing threshold -- mirrors both sibling tests' methodology exactly.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
+mod common;
+use common::{send, spawn_engine};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
-
-fn spawn_engine() -> (Child, Receiver<String>, ChildStdin) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sekirei"))
-        .env("SEKIREI_EVAL_FILE", "none")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("failed to spawn sekirei binary");
-
-    let stdout = child.stdout.take().unwrap();
-    let stdin = child.stdin.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match line {
-                Ok(l) => {
-                    if tx.send(l).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-    (child, rx, stdin)
-}
-
-fn send(stdin: &mut ChildStdin, line: &str) {
-    writeln!(stdin, "{line}").unwrap();
-    stdin.flush().unwrap();
-}
 
 fn recv_line_matching(
     rx: &Receiver<String>,

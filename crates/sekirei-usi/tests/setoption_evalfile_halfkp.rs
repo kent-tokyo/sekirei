@@ -7,10 +7,11 @@
 //! root reports the negated value. Material evaluation would report 0 on the
 //! balanced start position.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+mod common;
+use common::{Engine, send, spawn_engine};
+use std::process::ChildStdin;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 use sekirei_core::halfkp::{
     FILE_HASH, FILE_VERSION, HALF_DIMS, HIDDEN, INPUT_FEATURES, NETWORK_HASH, TRANSFORMER_HASH,
@@ -41,52 +42,14 @@ fn write_marker_network(tag: &str) -> std::path::PathBuf {
     path
 }
 
-fn spawn_engine() -> (Child, Receiver<String>, ChildStdin) {
-    spawn_engine_with_env("none")
+fn spawn_engine_with_env(sekirei_eval_file: &str) -> Engine {
+    let mut command = common::engine_command();
+    command.env("SEKIREI_EVAL_FILE", sekirei_eval_file);
+    common::spawn(command)
 }
 
-fn spawn_engine_with_env(sekirei_eval_file: &str) -> (Child, Receiver<String>, ChildStdin) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sekirei"))
-        .env("SEKIREI_EVAL_FILE", sekirei_eval_file)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("failed to spawn sekirei binary");
-    let stdout = child.stdout.take().unwrap();
-    let stdin = child.stdin.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if tx.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    (child, rx, stdin)
-}
-
-fn send(stdin: &mut ChildStdin, line: &str) {
-    writeln!(stdin, "{line}").unwrap();
-    stdin.flush().unwrap();
-}
-
-fn recv_until(rx: &Receiver<String>, mut pred: impl FnMut(&str) -> bool) -> Vec<String> {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let mut seen = Vec::new();
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        match rx.recv_timeout(remaining) {
-            Ok(line) => {
-                let matched = pred(&line);
-                seen.push(line);
-                if matched {
-                    return seen;
-                }
-            }
-            Err(_) => panic!("expected line did not arrive; saw: {seen:?}"),
-        }
-    }
+fn recv_until(rx: &Receiver<String>, pred: impl FnMut(&str) -> bool) -> Vec<String> {
+    common::recv_until(rx, pred, Duration::from_secs(20))
 }
 
 fn root_score_depth_one(rx: &Receiver<String>, stdin: &mut ChildStdin) -> i32 {

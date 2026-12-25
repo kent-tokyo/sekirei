@@ -1,16 +1,10 @@
 //! Process-isolated provenance test for browser-style evaluator bytes.
 
+mod common;
+use common::sha256_hex;
 use sekirei_core::nnue::{NnueWeights, weights_to_bytes};
 use sekirei_core::sfen::STARTPOS_SFEN;
 use sekirei_wasm::{analyze_position, computer_move, load_evaluator};
-use sha2::{Digest, Sha256};
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
 
 #[test]
 fn loaded_evaluator_provenance_is_frozen_into_results() {
