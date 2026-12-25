@@ -23,12 +23,18 @@ def clockLimits (time inc byo : Nat) (movesToGo : Option Nat) (overhead percent 
     else effective / movesLeft
   let fromByo := satMul byo 13 / 20
   let panic := decide (time < 5000 ∧ byo > 0)
-  let base := if panic then byo else max fromMain fromByo
+  let mainThenByo := decide (byo > 0 ∧ time > 0) && !panic
+  let base := if panic then byo
+    else if mainThenByo then satAdd fromMain byo
+    else max fromMain fromByo
   let base := max (base - overhead) 50
   let byoSafe := max (byo - overhead) 50
-  let hard := max (if byo > 0 then min (satMul base 3 / 2) byoSafe else satMul base 3 / 2) 50
+  let limit := if mainThenByo then satAdd time byo - overhead else byoSafe
+  let hard := max (if byo > 0 then min (satMul base 3 / 2) limit else satMul base 3 / 2) 50
   let hard := if percent > 0 ∧ byo = 0 then min hard (max (effective - overhead) 20) else hard
-  { hard, soft := if panic then none else some (satMul base 4 / 5) }
+  let soft := satMul base 4 / 5
+  let soft := if mainThenByo then min (max soft byoSafe) hard else soft
+  { hard, soft := if panic then none else some soft }
 
 /-- `csa_legacy_budget_ms`. -/
 def csaLegacy (main period : Nat) (fischer : Bool) : Nat :=
@@ -56,22 +62,36 @@ theorem hard_within_fischer_balance (time inc overhead percent : Nat) (mtg : Opt
   simp only [clockLimits, hp, true_and, if_true]
   exact Nat.min_le_right _ _
 
-/-- In byoyomi the hard limit stays inside the period (or is the 50 ms floor). -/
+/-- In byoyomi the hard limit stays inside the main time plus one period (or is
+the 50 ms floor). -/
 theorem hard_within_byoyomi (time inc byo overhead percent : Nat) (mtg : Option Nat)
     (hb : byo > 0) :
-    (clockLimits time inc byo mtg overhead percent).hard ≤ max (byo - overhead) 50 := by
+    (clockLimits time inc byo mtg overhead percent).hard ≤
+      max (max (satAdd time byo - overhead) (byo - overhead)) 50 := by
   have h0 : byo ≠ 0 := by omega
   simp only [clockLimits, hb, h0, and_false, if_false, if_true]
-  omega
+  generalize satMul _ 3 / 2 = x
+  split <;> omega
 
 /-- With `IncrementUsePercent` 0 and no byoyomi, the 50 ms floor can exceed
 the whole balance. -/
 theorem percent_zero_can_exceed_balance :
     (clockLimits 10 0 0 none 0 0).hard = 75 := by decide
 
-/-- With main time left and byoyomi, the soft limit can be past the hard one. -/
-theorem soft_can_exceed_hard_in_byoyomi :
-    clockLimits 600000 0 10000 none 0 75 = ⟨10000, some 16000⟩ := by decide
+/-- With byoyomi, the soft limit is never past the hard one. -/
+theorem soft_within_hard_in_byoyomi (time inc byo overhead percent : Nat) (mtg : Option Nat)
+    (hb : byo > 0) (s : Nat)
+    (hs : (clockLimits time inc byo mtg overhead percent).soft = some s) :
+    s ≤ (clockLimits time inc byo mtg overhead percent).hard := by
+  simp only [clockLimits] at hs ⊢
+  by_cases hp : time < 5000
+  · simp [hp, hb] at hs
+  · have ht : time > 0 := by omega
+    simp only [hp, hb, ht, and_true, gt_iff_lt, decide_true, decide_false,
+      Bool.not_false, Bool.and_true, Bool.false_eq_true, if_false, if_true,
+      Option.some.injEq] at hs ⊢
+    subst hs
+    exact Nat.min_le_right _ _
 
 theorem csaLegacy_fischer_within_balance (main period : Nat) :
     csaLegacy main period true ≤ satAdd main period := by
