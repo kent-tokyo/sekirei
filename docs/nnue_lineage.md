@@ -87,11 +87,13 @@ can retain ([WCSC readiness](wcsc_readiness.md)).
 | Verdict | Standard SPRT vs `nn_r7` on 2026-12-24: H0 accepted, 694 pairs, −63.0±18.6 Elo (engine `055e36b`). Not published |
 | Archive | `candD-20261225/` on the SSD (`.bin`, training state, log; hashes verified). Not yet in `sekirei-data-archive` |
 
-The cause of the gap is not established. Two 200-pair diagnostic matches
-between nets trained on 10M positions for one epoch showed no difference for
-`--lam 0.8` against 1.0 (+16±35 Elo) or for the faster trainer of PR #361
-against the one before it (+13±34). They do not cover a full-length run, and
-`nn_r7` was trained on a Mac (MPS).
+The cause was the blending. A control run with the same data, seed and code and
+`--lam 1.0` (SHA-256 `d564356522fc2e5d75c499ad4178e51235f4ebcc2c6da1e48722690778bd8231`,
+not published) scored −11.1±15.2 Elo against `nn_r7` over a fixed 1,000 pairs
+on 2026-12-25 (same engine, 200 ms; not an SPRT), so the cloud CPU pipeline
+reproduces `nn_r7` within the measurement error. Two earlier 200-pair matches
+between 10M-position nets had not shown the effect of `--lam` (+16±35 Elo):
+short screening runs did not predict the full-length result.
 
 ## Known gaps
 
