@@ -1165,6 +1165,18 @@ fn main() {
             }
 
             "gameover" => {
+                // The game is over, so no search has an answer left to give.
+                // A ponder search has no limits and would otherwise keep
+                // running until the next `position` or `usinewgame`.
+                invalidate_and_join_inflight_search(
+                    &search_generation,
+                    &mut search_abort,
+                    &mut search_handle,
+                );
+                ponder_result
+                    .lock()
+                    .expect("ponder result lock poisoned")
+                    .take();
                 pending_declaration = false;
                 declaration_waits_for_stop = false;
                 active_ponder = false;
