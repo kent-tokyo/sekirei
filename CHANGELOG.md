@@ -12,6 +12,9 @@ preserves older per-change notes.
   evaluated and takes it back on undo without copying. Searches are identical.
   `Board::hkp` is now a `Box<HalfKpAcc>`, and after `do_move_for_search` call
   `Board::materialize_hkp` before reading it.
+- The repetition filter sets two bits per position, so the search scans its
+  history less often (about 0.5% faster, same results). The
+  `repetition_filter2` feature now has no effect.
 - `sekirei-wasm` is built with WebAssembly SIMD. With a network loaded the
   search is about 1.4 times faster and returns the same results; browsers
   without SIMD (Safari before 16.4) can no longer load the package.

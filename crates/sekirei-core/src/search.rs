@@ -2608,17 +2608,9 @@ impl<'a> SearchHistory<'a> {
 
     #[inline(always)]
     fn hash_bits(hash: u64) -> u64 {
-        let first = 1u64 << (hash >> 58);
-        // Both indices are fixed for the executable. A runtime switch could
-        // require a bit that an already-created ancestor never inserted.
-        #[cfg(feature = "repetition_filter2")]
-        {
-            first | (1u64 << ((hash >> 52) & 63))
-        }
-        #[cfg(not(feature = "repetition_filter2"))]
-        {
-            first
-        }
+        // Two bits per ancestor: a miss on either proves there is no
+        // repetition, so fewer positions need the exact scan.
+        (1u64 << (hash >> 58)) | (1u64 << ((hash >> 52) & 63))
     }
 
     #[inline]
