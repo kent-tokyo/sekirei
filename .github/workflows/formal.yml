@@ -1,0 +1,32 @@
+name: Formal checks
+
+# Separate from CI and limited to the modelled files, so other pull requests
+# never wait for it. See formal/README.md.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "formal/**"
+      - "scripts/check_tla_models.sh"
+      - "crates/sekirei-core/src/lazy_smp.rs"
+      - "crates/sekirei-usi/src/main.rs"
+      - "crates/sekirei-usi/src/session.rs"
+      - "crates/sekirei-csa/src/protocol.rs"
+      - "crates/sekirei-csa/src/protocol/ponder.rs"
+      - ".github/workflows/formal.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Model-check formal/tla
+        run: bash scripts/check_tla_models.sh
