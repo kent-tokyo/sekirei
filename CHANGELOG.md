@@ -15,7 +15,7 @@ preserves older per-change notes.
   and the game number, so a seed no longer gives the same games as before.
 - `scripts/build_pgo.py` builds `sekirei` and `sekirei-csa` with profile-guided
   optimization and fat LTO for match play. Search results are unchanged; an
-  Apple M4 prototype searched about 6.6% more nodes per second.
+  Apple M4 running macOS searches about 4.7% more nodes per second.
 - `sekirei-stats verify` also checks each pair's outcome against its two games,
   and prints the game Elo with an error taken from pair scores.
 
