@@ -965,6 +965,8 @@ fn with_data<R>(state: &SearchState, f: impl FnOnce(&mut Data) -> R) -> R {
         let epoch = state.history.epoch();
         if d.epoch != epoch {
             d.clear();
+            // Later plies still hold the last game's stack otherwise.
+            d.ss.fill(Frame::EMPTY);
             d.epoch = epoch;
         }
         let search_no = state.tt.search_count();
@@ -4523,6 +4525,21 @@ mod tests {
             retirement: None,
         });
         (state, diagnostics)
+    }
+
+    #[test]
+    fn a_new_game_forgets_the_search_stack() {
+        let (state, _) = diagnostic_state();
+        with_data(&state, |d| {
+            d.ss[OFF + 5].cutoff_cnt = 7;
+            d.ss[OFF + 5].tt_pv = true;
+        });
+        with_data(&state, |d| assert_eq!(d.ss[OFF + 5].cutoff_cnt, 7));
+        state.history.clear();
+        with_data(&state, |d| {
+            assert_eq!(d.ss[OFF + 5].cutoff_cnt, 0);
+            assert!(!d.ss[OFF + 5].tt_pv);
+        });
     }
 
     #[test]
