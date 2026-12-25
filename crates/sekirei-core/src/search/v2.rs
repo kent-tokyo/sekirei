@@ -382,6 +382,17 @@ fn see2(board: &Board, m: Move) -> i32 {
     2 * see_exchange(board, m)
 }
 
+/// What [`see2`] cannot fall below: the victim, less the piece that moved, as
+/// if it were lost at once. It settles most shallow thresholds without the
+/// exchange search.
+#[inline]
+fn see_floor(board: &Board, m: Move) -> i32 {
+    let victim = board
+        .piece_at(m.to)
+        .map_or(0, |piece| PIECE_VALUE[piece.kind.index()]);
+    2 * (victim - PIECE_VALUE[m.piece_kind.index()])
+}
+
 /// Compare a cached exchange or a proven lower bound without pretending the
 /// bound is an exact score. Positive thresholds always need the exact value.
 /// The caller supplies the compile-time feature gate, so normal default-off
@@ -2390,12 +2401,13 @@ fn node(
         }
         let (_, m, check_flag, see_cached) = list[idx];
         let see_below = |board: &Board, threshold| {
-            see_below(
-                see_cached,
-                p::V2_SEE_BOUND_CACHE() != 0 && check_flag & 8 != 0,
-                threshold,
-                || see2(board, m),
-            )
+            see_floor(board, m) < threshold
+                && see_below(
+                    see_cached,
+                    p::V2_SEE_BOUND_CACHE() != 0 && check_flag & 8 != 0,
+                    threshold,
+                    || see2(board, m),
+                )
         };
         idx += 1;
         if Some(m) == excluded {
@@ -2971,6 +2983,30 @@ fn node(
 mod tests {
     use super::*;
     use crate::movegen::{generate_legal_captures, generate_legal_moves};
+
+    #[test]
+    fn see_floor_never_exceeds_the_exchange() {
+        let mut state = 0x2545_F491_4F6C_DD1Du64;
+        let mut checked = 0;
+        for _ in 0..300 {
+            let mut board = Board::startpos();
+            for _ in 0..200 {
+                let moves = generate_legal_moves(&mut board);
+                if moves.is_empty() {
+                    break;
+                }
+                for &m in &moves {
+                    assert!(see_floor(&board, m) <= see2(&board, m), "{m:?}");
+                    checked += 1;
+                }
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                board.do_move(moves[(state % moves.len() as u64) as usize]);
+            }
+        }
+        assert!(checked > 100_000);
+    }
 
     #[test]
     fn pawn_key_reuse_selects_cached_parent_or_recomputed_check_bucket() {
