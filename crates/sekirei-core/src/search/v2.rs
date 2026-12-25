@@ -2269,12 +2269,10 @@ fn node(
                     }
                     if !skip_quiets {
                         if staged_generation {
-                            let mut quiet_buf = MoveBuffer::v2_quiets_outside_check(board);
-                            if p::SKIP_NONPROMO() != 0 {
-                                quiet_buf
-                                    .as_mut_list()
-                                    .retain(|m| !useless_non_promotion(*m, stm));
-                            }
+                            let skip = p::SKIP_NONPROMO() != 0;
+                            let quiet_buf = MoveBuffer::v2_quiets_outside_check(board, |m| {
+                                !(skip && useless_non_promotion(m, stm))
+                            });
                             any_generated_move |= !quiet_buf.is_empty();
                             if quiet_tt.is_some() {
                                 quiet_list.extend(
