@@ -14,6 +14,8 @@ preserves older per-change notes.
 
 ### Added
 
+- `formal/lean` proves properties of the transposition-table data word, the
+  hand counts and the time budgets, and tests compare the models with the code.
 - `formal/tla` models the search stop flag and the USI `go`/`stop`/`ponderhit`
   handling; `scripts/check_tla_models.sh` model-checks them.
 - `sekirei-csa --ponder` searches on the opponent's time to fill the
