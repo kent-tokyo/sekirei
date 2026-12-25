@@ -511,6 +511,28 @@ fn dead_quiet_count(
 /// (`i32::MIN`: not computed).
 type Entry = (i32, Move, u8, i32);
 
+/// Order only the quiet moves whose history score reaches `-3000 * depth`,
+/// best first; the rest follow unordered. Most of a full sort is spent on
+/// moves that late move pruning or a reduced depth make unimportant.
+fn partial_sort_quiets(list: &mut [Entry], depth: i32) {
+    let limit = -3000 * depth;
+    let mut sorted = 0;
+    for p in 0..list.len() {
+        let entry = list[p];
+        if entry.0 < limit {
+            continue;
+        }
+        list[p] = list[sorted];
+        let mut j = sorted;
+        while j > 0 && list[j - 1].0 < entry.0 {
+            list[j] = list[j - 1];
+            j -= 1;
+        }
+        list[j] = entry;
+        sorted += 1;
+    }
+}
+
 /// Resolve tactical entries saved behind a quiet TT move. Their keys were
 /// computed before that move (and its singular search) could update capture
 /// history. Only board-dependent exchange work is delayed until this point.
@@ -2358,8 +2380,7 @@ fn node(
                                 .fetch_add((list.len() - start) as u64, Ordering::Relaxed);
                         }
                         if !lazy_sort {
-                            list[start..]
-                                .sort_unstable_by_key(|&(k, _, _, _)| std::cmp::Reverse(k));
+                            partial_sort_quiets(&mut list[start..], depth);
                         }
                         quiet_start = start;
                         quiet_end = list.len();
@@ -2971,6 +2992,19 @@ fn node(
 mod tests {
     use super::*;
     use crate::movegen::{generate_legal_captures, generate_legal_moves};
+
+    #[test]
+    fn partial_sort_quiets_orders_the_good_moves_and_keeps_the_rest() {
+        let m = generate_legal_moves(&mut Board::startpos())[0];
+        let scores = [-9000, 5, -1, 700, -6000, 0, -2999, -3001];
+        let mut list: Vec<Entry> = scores.iter().map(|&s| (s, m, 1, i32::MIN)).collect();
+        partial_sort_quiets(&mut list, 1);
+        let keys: Vec<i32> = list.iter().map(|e| e.0).collect();
+        assert_eq!(keys[..5], [700, 5, 0, -1, -2999]);
+        let mut rest = keys[5..].to_vec();
+        rest.sort_unstable();
+        assert_eq!(rest, [-9000, -6000, -3001]);
+    }
 
     #[test]
     fn pawn_key_reuse_selects_cached_parent_or_recomputed_check_bucket() {
