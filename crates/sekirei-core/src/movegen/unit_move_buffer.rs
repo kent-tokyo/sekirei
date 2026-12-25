@@ -131,7 +131,7 @@ fn v2_quiet_buffer_matches_filtered_legal_moves_outside_check() {
                             || (m.promote && m.piece_kind == PieceKind::Fu))
                     })
                     .collect();
-                let actual = MoveBuffer::v2_quiets_outside_check(&mut position);
+                let actual = MoveBuffer::v2_quiets_outside_check(&mut position, |_| true);
                 assert_eq!(
                     actual.as_slice(),
                     expected.as_slice(),

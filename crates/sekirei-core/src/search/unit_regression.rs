@@ -332,17 +332,10 @@ fn repetition_filter_records_saved_scans_and_saturation_cost() {
     let hash = |a: u64, b: u64, low: u64| (a << 58) | (b << 52) | low;
     let short = repetition_filter_fixture(&[hash(3, 7, 1)], hash(3, 11, 2));
     assert_eq!(short.queries, 1);
-    if cfg!(feature = "repetition_filter2") {
-        assert_eq!(
-            (short.fast_misses, short.exact_scans, short.visited_frames),
-            (1, 0, 0)
-        );
-    } else {
-        assert_eq!(
-            (short.fast_misses, short.exact_scans, short.visited_frames),
-            (0, 1, 3)
-        );
-    }
+    assert_eq!(
+        (short.fast_misses, short.exact_scans, short.visited_frames),
+        (1, 0, 0)
+    );
     // Different ancestors can provide the two bits: still only a filter
     // hit, never evidence of an exact repetition.
     let combined = repetition_filter_fixture(&[hash(3, 7, 1), hash(11, 13, 2)], hash(3, 11, 3));
@@ -353,15 +346,8 @@ fn repetition_filter_records_saved_scans_and_saturation_cost() {
     // scan more than the original filter. Do not promise universal gains.
     let long: Vec<_> = (0..32).map(|i| hash(i, i + 32, i)).collect();
     let saturated = repetition_filter_fixture(&long, hash(50, 51, 3));
-    if cfg!(feature = "repetition_filter2") {
-        assert_eq!((saturated.exact_scans, saturated.visited_frames), (1, 34));
-    } else {
-        assert_eq!((saturated.fast_misses, saturated.visited_frames), (1, 0));
-    }
-    println!(
-        "repetition_filter2={} short={short:?} combined={combined:?} saturated={saturated:?}",
-        cfg!(feature = "repetition_filter2")
-    );
+    assert_eq!((saturated.exact_scans, saturated.visited_frames), (1, 34));
+    println!("short={short:?} combined={combined:?} saturated={saturated:?}");
 }
 
 #[test]

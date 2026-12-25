@@ -674,7 +674,11 @@ pub(super) fn generate_legal_v2_tacticals_into_sink<const REUSE_VALIDATED: bool>
 /// pawn promotions are removed because the tactical stage already emitted
 /// them. The remaining order matches the full legal list after filtering.
 #[inline]
-pub(super) fn generate_legal_v2_quiets_into_sink(board: &mut Board, legals: &mut FixedMoveList) {
+pub(super) fn generate_legal_v2_quiets_into_sink(
+    board: &mut Board,
+    legals: &mut FixedMoveList,
+    keep: impl Fn(Move) -> bool,
+) {
     legals.clear();
     let mover = board.side_to_move;
     let opponent = mover.flip();
@@ -723,5 +727,6 @@ pub(super) fn generate_legal_v2_quiets_into_sink(board: &mut Board, legals: &mut
             legals,
         );
     }
-    legals.retain(|m| !(m.promote && m.piece_kind == PieceKind::Fu));
+    // One pass over the list for both filters.
+    legals.retain(|m| !(m.promote && m.piece_kind == PieceKind::Fu) && keep(*m));
 }

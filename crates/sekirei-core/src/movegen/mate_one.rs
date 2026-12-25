@@ -72,37 +72,62 @@ pub fn mate_in_one(board: &mut Board) -> Option<Move> {
             | (KING_ATTACKS[i] & board.pieces(us, PieceKind::Ou))
     };
 
+    // Squares next to the king that we attack at least once and at least
+    // twice, gathered piece by piece: few pieces are close enough to step
+    // onto them, so this is much cheaper than asking for each square.
+    let neighbours = KING_ATTACKS[ki];
+    let mut once = Bitboard::EMPTY;
+    let mut twice = Bitboard::EMPTY;
+    let mut add = |attacks: Bitboard| {
+        let attacks = attacks & neighbours;
+        twice |= once & attacks;
+        once |= attacks;
+    };
+    for &(_, attacks) in sliders {
+        add(attacks);
+    }
+    let side = us.index();
+    let mut close = ours & STEP_REACH[ki];
+    while let Some(from) = close.pop_lsb() {
+        let i = from.index() as usize;
+        let kind = board.piece_at(from).expect("our piece").kind;
+        add(match kind {
+            PieceKind::Fu => PAWN_ATTACKS[side][i],
+            PieceKind::Kei => KNIGHT_ATTACKS[side][i],
+            PieceKind::Gin => SILVER_ATTACKS[side][i],
+            PieceKind::Kin
+            | PieceKind::Tokin
+            | PieceKind::Narikyo
+            | PieceKind::Narikei
+            | PieceKind::Narigin => GOLD_ATTACKS[side][i],
+            PieceKind::Uma => ORTHOGONAL_STEP_ATTACKS[i],
+            PieceKind::Ryu => DIAGONAL_STEP_ATTACKS[i],
+            PieceKind::Ou => KING_ATTACKS[i],
+            PieceKind::Kyou | PieceKind::Kaku | PieceKind::Hisha => Bitboard::EMPTY,
+        });
+    }
+
     // Contact squares a checker could survive on. A board move there also
     // needs a second attacker, or a slider behind the mover. `escapes` are
-    // the king's flights that no piece of ours covers.
-    let mut drop_squares = Bitboard::EMPTY;
-    let mut move_squares = Bitboard::EMPTY;
-    let mut escapes = Bitboard::EMPTY;
-    let mut adjacent = KING_ATTACKS[ki];
-    while let Some(sq) = adjacent.pop_lsb() {
+    // the king's flights that no piece of ours covers: an unattacked empty
+    // square, or an unprotected piece of ours that would simply be taken.
+    let escapes = adjacent_all.and_not(once);
+    let attacked = zone & once;
+    let mut drop_squares = if drops_possible {
+        attacked.and_not(occ)
+    } else {
+        Bitboard::EMPTY
+    };
+    let mut move_squares = attacked & twice;
+    let mut single = attacked.and_not(twice);
+    while let Some(sq) = single.pop_lsb() {
         let mut attackers = step_attackers(sq);
         for &(from, attacks) in sliders {
             if attacks.contains(sq) {
                 attackers.set(from);
             }
         }
-        if attackers.is_empty() {
-            // An unattacked empty square, or an unprotected piece of ours,
-            // is a flight; a checker there would simply be taken.
-            if adjacent_all.contains(sq) {
-                escapes.set(sq);
-            }
-            continue;
-        }
-        if !zone.contains(sq) {
-            continue;
-        }
-        if drops_possible && !occ.contains(sq) {
-            drop_squares.set(sq);
-        }
-        let supported = attackers.popcount() >= 2
-            || !(attackers_to_square(board, sq, us, occ & !attackers) & !attackers).is_empty();
-        if supported {
+        if !(attackers_to_square(board, sq, us, occ & !attackers) & !attackers).is_empty() {
             move_squares.set(sq);
         }
     }
@@ -182,6 +207,28 @@ pub fn mate_in_one(board: &mut Board) -> Option<Move> {
         }
         None
     })
+}
+
+/// For each king square, the squares from which a step or knight attack of
+/// either colour can reach one of the king's neighbours.
+const STEP_REACH: [Bitboard; Square::NUM] = build_step_reach();
+
+const fn build_step_reach() -> [Bitboard; Square::NUM] {
+    let mut table = [Bitboard::EMPTY; Square::NUM];
+    let mut king = 0;
+    while king < Square::NUM {
+        let mut from = 0;
+        while from < Square::NUM {
+            let files = (king / 9).abs_diff(from / 9);
+            let ranks = (king % 9).abs_diff(from % 9);
+            if files <= 2 && ranks <= 3 {
+                table[king].0 |= 1u128 << from;
+            }
+            from += 1;
+        }
+        king += 1;
+    }
+    table
 }
 
 /// Squares a piece of `kind` and `color` dropped on `sq` attacks, with

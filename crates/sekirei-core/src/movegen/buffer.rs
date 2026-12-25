@@ -107,9 +107,9 @@ impl MoveBuffer {
     /// Generate legal SEARCH_V2 quiet moves when the caller has already
     /// established that the side to move is not in check.
     #[inline]
-    pub(crate) fn v2_quiets_outside_check(board: &mut Board) -> Self {
+    pub(crate) fn v2_quiets_outside_check(board: &mut Board, keep: impl Fn(Move) -> bool) -> Self {
         let mut moves = take_fixed_move_buffer();
-        generate_legal_v2_quiets_into_sink(board, &mut moves);
+        generate_legal_v2_quiets_into_sink(board, &mut moves, keep);
         Self { moves: Some(moves) }
     }
 
