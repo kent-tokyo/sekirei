@@ -985,6 +985,18 @@ impl Engine {
     }
     #[cfg_attr(not(feature = "opening-book"), allow(unused_variables))]
     fn gameover(&mut self, rest: &str) {
+        // The game is over, so no search has an answer left to give. A ponder
+        // search has no limits and would otherwise keep running until the next
+        // `position` or `usinewgame`.
+        invalidate_and_join_inflight_search(
+            &self.search_generation,
+            &mut self.search_abort,
+            &mut self.search_handle,
+        );
+        self.ponder_result
+            .lock()
+            .expect("ponder result lock poisoned")
+            .take();
         self.pending_declaration = false;
         self.declaration_waits_for_stop = false;
         self.active_ponder = false;

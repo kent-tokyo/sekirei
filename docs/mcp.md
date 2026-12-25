@@ -68,6 +68,10 @@ played from it. The server checks the position and every move with
 | `legal_moves` | none | SFEN, side to move, check state and every legal move; does not start the engine |
 | `engine_info` | none | engine `id`, USI options and server limits |
 
+The engine keeps what it learned while one game is analyzed move by move. It
+is told to start a new game before a position that does not follow from the
+last one, so the order of unrelated analyses does not change their results.
+
 Without a limit, `analyze_position` searches for one second. A depth or node
 search is stopped at `--max-time-ms`; the result then has
 `stopped_at_time_limit: true`.

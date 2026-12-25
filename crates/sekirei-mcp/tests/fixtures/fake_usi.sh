@@ -2,6 +2,7 @@
 # A scripted USI engine for the sekirei-mcp tests. The `Mode` option selects how
 # it answers `go`.
 mode=normal
+games=0
 while IFS= read -r line; do
     case "$line" in
     usi)
@@ -15,6 +16,7 @@ while IFS= read -r line; do
         echo "info string loading"
         echo "readyok"
         ;;
+    usinewgame) games=$((games + 1)) ;;
     "go mate "*)
         case "$mode" in
         nomate) echo "checkmate nomate" ;;
@@ -28,7 +30,7 @@ while IFS= read -r line; do
     "go "*)
         echo "info depth 1 multipv 2 score cp -3 pv 2g2f"
         echo "info depth 1 multipv 1 score cp 5 pv 2g2f"
-        echo "info depth 2 multipv 1 score cp 7 seldepth 3 nodes 9 nps 9 time 1 pv 7g7f 3c3d"
+        echo "info depth 2 multipv 1 score cp 7 seldepth 3 nodes $games nps 9 time 1 pv 7g7f 3c3d"
         case "$mode" in
         silent | deaf) ;;
         crash) exit 1 ;;

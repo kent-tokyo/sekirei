@@ -14,6 +14,10 @@ preserves older per-change notes.
 
 ### Added
 
+- `formal/lean` proves properties of the transposition-table data word, the
+  hand counts and the time budgets, and tests compare the models with the code.
+- `formal/tla` models the search stop flag and the USI `go`/`stop`/`ponderhit`
+  handling; `scripts/check_tla_models.sh` model-checks them.
 - `sekirei-csa --ponder` searches on the opponent's time to fill the
   transposition table. It is off by default; its effect is not yet measured.
 - `gensfen --threads` plays several games in one process, and `--resume`
@@ -27,6 +31,10 @@ preserves older per-change notes.
 
 ### Fixed
 
+- `sekirei-mcp` starts a new game before analyzing a position that does not
+  follow from the last one, so earlier analyses no longer influence it.
+- USI `gameover` now stops a running search; a ponder search kept running
+  until the next `position` or `usinewgame`.
 - `sekirei-match` counts draws in its Elo error and LOS, which it computed as
   if every game were a win or a loss. An unbounded error is written as `null`.
 - `sekirei-train` skips CSA games it would replay wrongly: handicap or custom
