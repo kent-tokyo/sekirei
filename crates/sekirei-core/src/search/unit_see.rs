@@ -999,9 +999,9 @@ fn tuned_search_paths_restore_the_board_and_return_legal_moves() {
             pruning: PruningConfig::default(),
             retirement: None,
         });
-        let first_eval = evaluate_for_search(&cached_state, &ordering_board);
+        let first_eval = evaluate_for_search(&cached_state, &mut ordering_board);
         assert_eq!(
-            evaluate_for_search(&cached_state, &ordering_board),
+            evaluate_for_search(&cached_state, &mut ordering_board),
             first_eval
         );
         cached_state.eval_cache.as_ref().unwrap().clear();
@@ -1018,25 +1018,18 @@ fn tuned_search_paths_restore_the_board_and_return_legal_moves() {
         let helper_move = generate_legal_moves(&mut helper_board)[0];
         let game_history = PositionHistory::initial(helper_board.hash());
         let root_history = SearchHistory::root(&game_history);
+        let stm = helper_board.side_to_move;
 
         guard.set("EVAL_TT", 1);
         let mut node = NodeKey::new(&helper_board, helper_board.hash(), 4, 0, None, false);
-        let plain_eval = prepare_node_evaluation(
-            &state,
-            &helper_board,
-            helper_board.side_to_move,
-            4,
-            0,
-            false,
-            None,
-            &mut node,
-        )
-        .value
-        .unwrap();
+        let plain_eval =
+            prepare_node_evaluation(&state, &mut helper_board, stm, 4, 0, false, None, &mut node)
+                .value
+                .unwrap();
         let exact_eval = prepare_node_evaluation(
             &state,
-            &helper_board,
-            helper_board.side_to_move,
+            &mut helper_board,
+            stm,
             4,
             0,
             false,
@@ -1047,8 +1040,8 @@ fn tuned_search_paths_restore_the_board_and_return_legal_moves() {
         assert_eq!(
             prepare_node_evaluation(
                 &state,
-                &helper_board,
-                helper_board.side_to_move,
+                &mut helper_board,
+                stm,
                 4,
                 0,
                 false,
@@ -1059,17 +1052,8 @@ fn tuned_search_paths_restore_the_board_and_return_legal_moves() {
             Some(plain_eval)
         );
         assert_eq!(
-            prepare_node_evaluation(
-                &state,
-                &helper_board,
-                helper_board.side_to_move,
-                4,
-                0,
-                true,
-                None,
-                &mut node,
-            )
-            .value,
+            prepare_node_evaluation(&state, &mut helper_board, stm, 4, 0, true, None, &mut node,)
+                .value,
             None
         );
         assert_eq!(razoring_score(None, 1, 0, 1, |_, _| 0), None);
