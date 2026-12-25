@@ -565,6 +565,7 @@ fn shared_simulate<P: MctsPolicy, V: MctsValue>(
     exploration: f32,
     context: &mut SharedSearchContext<'_, P, V>,
 ) -> Option<f32> {
+    board.materialize_hkp();
     if context.abort.load(Ordering::Relaxed) {
         return None;
     }
@@ -685,6 +686,7 @@ fn tree_simulate<P: MctsPolicy, V: MctsValue>(
     depth_left: u16,
     context: &mut TreeSimulationContext<'_, P, V>,
 ) -> Option<f32> {
+    board.materialize_hkp();
     if context.abort.load(Ordering::Relaxed) {
         return None;
     }
@@ -824,6 +826,7 @@ impl RootMcts {
             .map(|mv| {
                 let mut position = board.clone();
                 position.do_move_for_search(mv);
+                position.materialize_hkp();
                 let terminal_value = {
                     let mut probe = position.clone();
                     (count_legal_moves(&mut probe) == 0).then(|| {

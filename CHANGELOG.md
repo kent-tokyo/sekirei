@@ -8,6 +8,10 @@ preserves older per-change notes.
 
 ### Changed
 
+- The search computes a node's HalfKP accumulator only when the node is
+  evaluated and takes it back on undo without copying. Searches are identical.
+  `Board::hkp` is now a `Box<HalfKpAcc>`, and after `do_move_for_search` call
+  `Board::materialize_hkp` before reading it.
 - `sekirei-wasm` is built with WebAssembly SIMD. With a network loaded the
   search is about 1.4 times faster and returns the same results; browsers
   without SIMD (Safari before 16.4) can no longer load the package.
