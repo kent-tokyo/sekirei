@@ -85,6 +85,7 @@ impl Board {
     /// Every rejection leaves all Board fields untouched.
     #[inline(always)]
     pub(crate) fn try_do_quiet_halfkp_for_search(&mut self, m: Move) -> Option<QuietHalfKpToken> {
+        self.materialize_hkp();
         if cfg!(feature = "king_relative_b_small")
             || nnue::weights_active()
             || self.hkp.needs_refresh()
@@ -324,7 +325,7 @@ mod tests {
                             &deferred.mailbox,
                             &super::super::hand_counts_array(&deferred.hand),
                         );
-                        assert_eq!(deferred.hkp, fresh);
+                        assert_eq!(*deferred.hkp, fresh);
                     }
                     deferred.undo_quiet_halfkp_for_search(token);
                     eager.undo_move_for_search(eager_token);
@@ -554,7 +555,7 @@ mod tests {
                         &eager.mailbox,
                         &super::super::hand_counts_array(&eager.hand),
                     );
-                    assert_eq!(eager.hkp, fresh);
+                    assert_eq!(*eager.hkp, fresh);
                 }
                 for _ in 0..applications {
                     deferred.materialize_quiet_halfkp_for_search(&mut token);
