@@ -120,6 +120,25 @@ fn runs_the_tools() {
 }
 
 #[test]
+fn starts_a_new_game_for_an_unrelated_position() {
+    let analyze = |moves: &[&str]| ("analyze_position", json!({ "moves": moves }));
+    let out = results(
+        &[],
+        &[
+            analyze(&["7g7f"]),
+            analyze(&["7g7f", "3c3d"]),
+            analyze(&["2g2f"]),
+        ],
+    );
+    // The fake engine reports how many `usinewgame` it has seen as nodes.
+    let games: Vec<_> = out
+        .iter()
+        .map(|r| r["structuredContent"]["lines"][0]["nodes"].as_u64())
+        .collect();
+    assert_eq!(games, [Some(0), Some(0), Some(1)]);
+}
+
+#[test]
 fn reports_other_mate_outcomes() {
     for (mode, expected) in [
         ("Mode=nomate", "no_mate"),

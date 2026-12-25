@@ -29,6 +29,8 @@ preserves older per-change notes.
 
 ### Fixed
 
+- `sekirei-mcp` starts a new game before analyzing a position that does not
+  follow from the last one, so earlier analyses no longer influence it.
 - `sekirei-match` counts draws in its Elo error and LOS, which it computed as
   if every game were a win or a loss. An unbounded error is written as `null`.
 - `sekirei-train` skips CSA games it would replay wrongly: handicap or custom
