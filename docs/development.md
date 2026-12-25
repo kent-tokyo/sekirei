@@ -43,7 +43,9 @@ WASM固有の検証は[WASM README](../crates/sekirei-wasm/README.md)を参照�
 
 対局・大会用の実行ファイルは、PGO（実行記録を使った最適化）とFat LTOで作れます。
 探索結果（ノード数・指し手・評価値）は通常のreleaseビルドと同じで、速度だけが変わります。
-Apple M4では約6.6%のNPS向上を確認しました（Linux上の試作。macOSでの確認は未実施です）。
+macOS（Apple M4、rustc 1.100、r6）で、通常のreleaseビルドより約4.7%速いことを確認しました
+（2026-12-25、`a400d99`、`compare_engine_speed.py`で+4.56%±0.25と+4.76%±0.12。探索は一致）。
+PGO・Fat LTO・`target-cpu=native`を合わせた差です。
 x86ではFat LTOで遅くなったため、通常の`cargo build --release`の設定は変えません。
 
 ```bash
