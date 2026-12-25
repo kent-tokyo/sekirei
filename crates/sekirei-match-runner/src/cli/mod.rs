@@ -4,10 +4,12 @@ mod args;
 mod gate;
 mod play;
 mod records;
+mod run_match;
 mod summary;
 
 pub(crate) use args::*;
 pub(crate) use gate::*;
 pub(crate) use play::*;
 pub(crate) use records::*;
+pub(crate) use run_match::*;
 pub(crate) use summary::*;
