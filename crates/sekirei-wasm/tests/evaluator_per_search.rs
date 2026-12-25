@@ -1,17 +1,11 @@
 //! Process-isolated test: one instance alternates NNUE and material searches
 //! without reloading the network.
 
+mod common;
+use common::sha256_hex;
 use sekirei_core::nnue::{NnueWeights, weights_active, weights_to_bytes};
 use sekirei_core::sfen::STARTPOS_SFEN;
 use sekirei_wasm::{computer_move, computer_move_with_evaluator, load_evaluator};
-use sha2::{Digest, Sha256};
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
 
 #[test]
 fn material_choice_skips_loaded_network_for_one_search() {

@@ -17,11 +17,12 @@
 //! can only appear if this exact file was loaded (material fallback gives 0 on
 //! the balanced startpos).
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+mod common;
+use common::{Engine, recv_until, send, spawn_engine};
+use std::process::{Child, ChildStdin};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 use sekirei_core::nnue::{INPUT, L1, L2, NnueWeights, save_weights};
 
@@ -52,60 +53,10 @@ fn write_marker_weights() -> std::path::PathBuf {
     path
 }
 
-fn spawn_engine() -> (Child, Receiver<String>, ChildStdin) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sekirei"))
-        .env("SEKIREI_EVAL_FILE", "none")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("failed to spawn sekirei binary");
-
-    let stdout = child.stdout.take().unwrap();
-    let stdin = child.stdin.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match line {
-                Ok(l) => {
-                    if tx.send(l).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-    (child, rx, stdin)
-}
-
-fn spawn_engine_with_args(args: &[&std::path::Path]) -> (Child, Receiver<String>, ChildStdin) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_sekirei"));
-    command.env("SEKIREI_EVAL_FILE", "none");
+fn spawn_engine_with_args(args: &[&std::path::Path]) -> Engine {
+    let mut command = common::engine_command();
     command.args(args);
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("failed to spawn sekirei binary");
-
-    let stdout = child.stdout.take().unwrap();
-    let stdin = child.stdin.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            match line {
-                Ok(l) => {
-                    if tx.send(l).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-    (child, rx, stdin)
+    common::spawn(command)
 }
 
 #[test]
@@ -1252,44 +1203,9 @@ fn versioned_book_options_and_terminal_log_failure_are_reported() {
     let _ = std::fs::remove_dir_all(log_directory);
 }
 
-fn send(stdin: &mut ChildStdin, line: &str) {
-    writeln!(stdin, "{line}").unwrap();
-    stdin.flush().unwrap();
-}
-
 fn terminate(mut child: Child, stdin: &mut ChildStdin) {
     send(stdin, "quit");
     let _ = child.wait();
-}
-
-fn recv_until(
-    rx: &Receiver<String>,
-    mut pred: impl FnMut(&str) -> bool,
-    timeout: Duration,
-) -> Vec<String> {
-    let deadline = Instant::now() + timeout;
-    let mut seen = Vec::new();
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            panic!("timed out waiting for expected line; saw: {seen:?}");
-        }
-        match rx.recv_timeout(remaining) {
-            Ok(line) => {
-                let matched = pred(&line);
-                seen.push(line);
-                if matched {
-                    return seen;
-                }
-            }
-            Err(RecvTimeoutError::Timeout) => {
-                panic!("timed out waiting for expected line; saw: {seen:?}")
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                panic!("engine stdout closed before expected line arrived; saw: {seen:?}")
-            }
-        }
-    }
 }
 
 fn parse_score_and_bestmove(lines: &[String]) -> (i32, String) {
