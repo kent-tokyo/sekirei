@@ -38,6 +38,7 @@ use crate::moves::{
 
 mod config;
 mod framing;
+mod game;
 mod ponder;
 mod records;
 mod server;
@@ -49,6 +50,7 @@ pub(crate) use server::*;
 pub(crate) use status::*;
 
 use framing::CsaLineReader;
+use game::{Game, GameHeader};
 use time_control::{CsaTimeControlSet, ParsedTimeControl};
 
 const TOURNAMENT_MAX_PLIES: usize = 512;
@@ -719,176 +721,20 @@ impl CsaClient {
     }
 
     fn play_game(&mut self) -> io::Result<GameResult> {
-        // Read game header until START
-        let mut our_color: Option<Color> = None;
-        let mut game_summary_id = String::new();
-        let mut black_player: Option<String> = None;
-        let mut white_player: Option<String> = None;
-        // Parse time control from Game_Summary (authoritative over game_id heuristics)
-        let mut time_control = CsaTimeControlSet::default();
-        let mut parsed_time_control = ParsedTimeControl::default();
-        let mut opponent_time_control = ParsedTimeControl::default();
-        let mut summary_validated = false;
-        // `Max_Moves:N` (CSA protocol 1.2.1): the game is a draw after ply N.
-        let mut max_moves: Option<usize> = None;
-        let mut in_position = false;
-        let mut position_lines = Vec::new();
-        let mut header_started = false;
-        let between_game_window = BetweenGameReceiveWindow::new(BETWEEN_GAME_READ_TIMEOUT);
-        self.status_details.between_game_wait_started_ms = Some(between_game_window.started_ms);
-        self.status_details.between_game_receive_deadline_ms = Some(
-            between_game_window
-                .started_ms
-                .saturating_add(between_game_window.duration.as_millis()),
-        );
-        self.status_details.between_game_receive_poll_count = 0;
-        self.status_details
-            .between_game_receive_last_poll_error_kind = None;
-        self.status_details.between_game_receive_last_poll_os_error = None;
-        self.status_details.between_game_receive_error_kind = None;
-        self.status_details.between_game_receive_os_error = None;
-        self.status_details.between_game_receive_idle_ms = None;
-        self.status_details.between_game_receive_partial_line_bytes = None;
-        self.emit_status(Some("between_game_wait_started"));
+        let Some(header) = self.receive_game_header()? else {
+            return Ok(GameResult::Aborted);
+        };
 
-        loop {
-            let line = if header_started {
-                self.reader.set_read_timeout(BETWEEN_GAME_READ_TIMEOUT)?;
-                self.recv()?
-            } else {
-                self.recv_between_games(&between_game_window, BETWEEN_GAME_READ_POLL)?
-            };
-            if let Some(rejected) = line.strip_prefix("REJECT:") {
-                let rejected_id = rejected.split_once(" by ").map_or(rejected, |(id, _)| id);
-                if !summary_validated || rejected_id != game_summary_id {
-                    self.stop_for_protocol_error("unexpected_game_reject");
-                    return Ok(GameResult::Aborted);
-                }
-                self.status_details.active_game_id = None;
-                self.saw_game_reject = true;
-                self.set_status("waiting_for_game", Some("game_rejected"));
-                return Ok(GameResult::Aborted);
-            }
-            if line.starts_with('#') {
-                let delayed_result = parse_game_end(&line);
-                if !header_started
-                    && self.awaiting_aborted_game_result
-                    && delayed_result != GameResult::Aborted
-                {
-                    sekirei_core::elog!("[csa] consumed trailing result for aborted game: {line}");
-                    self.awaiting_aborted_game_result = false;
-                    continue;
-                }
-                sekirei_core::elog!("[csa] unexpected terminal before START: {line}");
-                self.stop_for_protocol_error("unexpected_terminal_before_game");
-                return Ok(GameResult::Aborted);
-            }
-            // Once any part of the next header arrives, a later terminal can
-            // no longer be associated safely with the preceding game.
-            header_started = true;
-            self.awaiting_aborted_game_result = false;
-            if let Some(rest) = line.strip_prefix("Game_ID:") {
-                if !game_summary_id.is_empty() {
-                    sekirei_core::elog!("[csa] duplicate Game_ID field");
-                    self.stop_for_protocol_error("invalid_game_summary");
-                    return Ok(GameResult::Aborted);
-                }
-                game_summary_id = rest.to_string();
-                self.status_details.active_game_id = Some(game_summary_id.clone());
-            } else if let Some(value) = line.strip_prefix("Your_Turn:") {
-                let color = match parse_our_color(value) {
-                    Ok(color) => color,
-                    Err(_) => {
-                        sekirei_core::elog!("[csa] invalid Your_Turn field: {line}");
-                        self.stop_for_protocol_error("invalid_game_summary");
-                        return Ok(GameResult::Aborted);
-                    }
-                };
-                if our_color.replace(color).is_some() {
-                    sekirei_core::elog!("[csa] duplicate Your_Turn field");
-                    self.stop_for_protocol_error("invalid_game_summary");
-                    return Ok(GameResult::Aborted);
-                }
-            } else if let Some(value) = line.strip_prefix("Max_Moves:") {
-                match parse_max_moves(value) {
-                    Some(parsed) if max_moves.is_none() && !summary_validated => {
-                        max_moves = parsed;
-                    }
-                    _ => {
-                        sekirei_core::elog!("[csa] invalid Max_Moves field: {line}");
-                        self.stop_for_protocol_error("invalid_game_summary");
-                        return Ok(GameResult::Aborted);
-                    }
-                }
-            } else if let Some(rest) = line.strip_prefix("Name+:") {
-                black_player = Some(rest.to_string());
-            } else if let Some(rest) = line.strip_prefix("Name-:") {
-                white_player = Some(rest.to_string());
-            } else if CsaTimeControlSet::is_time_line(&line) {
-                if summary_validated {
-                    sekirei_core::elog!("[csa] time control field appeared after END Game_Summary");
-                    self.stop_for_protocol_error("invalid_game_summary");
-                    return Ok(GameResult::Aborted);
-                }
-                let result = time_control.apply(&line);
-                if let Err(error) = result {
-                    sekirei_core::elog!("[csa] invalid time control: {error}");
-                    self.stop_for_protocol_error("invalid_game_summary");
-                    return Ok(GameResult::Aborted);
-                }
-            } else if line == "END Game_Summary" {
-                if game_summary_id.is_empty() || our_color.is_none() || summary_validated {
-                    sekirei_core::elog!("[csa] Game_Summary is missing Game_ID or Your_Turn");
-                    self.stop_for_protocol_error("invalid_game_summary");
-                    return Ok(GameResult::Aborted);
-                }
-                opponent_time_control = match time_control
-                    .clone()
-                    .finish(our_color.expect("validated Your_Turn").flip())
-                {
-                    Ok(control) => control,
-                    Err(error) => {
-                        sekirei_core::elog!("[csa] invalid opponent time control: {error}");
-                        self.stop_for_protocol_error("invalid_game_summary");
-                        return Ok(GameResult::Aborted);
-                    }
-                };
-                parsed_time_control = match std::mem::take(&mut time_control)
-                    .finish(our_color.expect("validated Your_Turn"))
-                {
-                    Ok(control) => control,
-                    Err(error) => {
-                        sekirei_core::elog!("[csa] invalid time control: {error}");
-                        self.stop_for_protocol_error("invalid_game_summary");
-                        return Ok(GameResult::Aborted);
-                    }
-                };
-                summary_validated = true;
-                self.send(&format!("AGREE:{}", game_summary_id))?;
-            } else if let Some(start_id) = line.strip_prefix("START:") {
-                if !summary_validated || start_id != game_summary_id {
-                    sekirei_core::elog!(
-                        "[csa] START does not match validated Game_Summary: {start_id:?}"
-                    );
-                    self.stop_for_protocol_error("invalid_game_summary");
-                    return Ok(GameResult::Aborted);
-                }
-                break;
-            } else if line == "BEGIN Position" {
-                in_position = true;
-            } else if line == "END Position" {
-                in_position = false;
-            } else if in_position {
-                if position_lines.len() >= MAX_POSITION_LINES {
-                    sekirei_core::elog!("[csa] position block is too long");
-                    self.stop_for_protocol_error("invalid_game_summary");
-                    return Ok(GameResult::Aborted);
-                }
-                position_lines.push(line);
-            }
-        }
-
-        let our_color = our_color.expect("validated Game_Summary has Your_Turn");
+        let GameHeader {
+            our_color,
+            game_id: game_summary_id,
+            black_player,
+            white_player,
+            time_control: parsed_time_control,
+            opponent_time_control,
+            max_moves,
+            position_lines,
+        } = header;
         let total_time_ms = parsed_time_control.total_time_ms;
         let byoyomi_from_header = parsed_time_control.byoyomi_ms;
         let increment_ms = parsed_time_control.increment_ms;
@@ -933,7 +779,7 @@ impl CsaClient {
             }
         }
 
-        let (mut board, mut position_history) =
+        let (mut board, position_history) =
             match position_with_history_from_csa_position(&position_lines) {
                 Ok(position) => position,
                 Err(error) => {
@@ -943,7 +789,7 @@ impl CsaClient {
                 }
             };
         board.refresh_acc();
-        let mut ply_count = position_history.entries().len() - 1;
+        let ply_count = position_history.entries().len() - 1;
         if ply_count > TOURNAMENT_MAX_PLIES {
             sekirei_core::elog!("[csa] initial position exceeds the 512-ply boundary");
             self.stop_for_protocol_error("initial_position_past_max_ply");
@@ -1041,361 +887,37 @@ impl CsaClient {
             if is_fischer { "increment" } else { "byoyomi" }
         );
 
-        let mut resigned = false;
-        let mut declared = false;
-        let mut pending_kachi_event = false;
+        let mut game = Game {
+            our_color,
+            board,
+            position_history,
+            ply_count,
+            max_moves,
+            record,
+            time_left_ms,
+            increment_or_byoyomi_ms,
+            is_fischer,
+            unit_ms: parsed_time_control.unit_ms,
+            opponent_time_left_ms,
+            opponent_period_ms,
+            opponent_fischer_increment,
+            opponent_unit_ms: opponent_time_control.unit_ms,
+            resigned: false,
+            declared: false,
+            pending_kachi_event: false,
+        };
         loop {
-            let stm = board.side_to_move;
-
-            if stm == our_color && !resigned && !declared && ply_count < TOURNAMENT_MAX_PLIES {
-                // Our turn — search and send
-                // Preserve the pre-move position for the sidecar. `think_and_send`
-                // applies the selected move to `board` before returning.
-                let analysis_board = self.config.analysis_dir.as_ref().map(|_| board.clone());
-                let result = self.think_and_send(
-                    &mut board,
-                    &mut position_history,
-                    our_color,
-                    time_left_ms,
-                    increment_or_byoyomi_ms,
-                    is_fischer,
-                    our_moves_left(max_moves, ply_count),
-                )?;
-                if let (Some(record), Some(analysis_board)) = (record.as_mut(), analysis_board) {
-                    record.append_analysis(&analysis_board, our_color, &result);
-                }
-                if record.as_ref().is_some_and(|record| !record.healthy()) {
-                    sekirei_core::elog!("[csa] aborting game: analysis record write failed");
-                    self.set_status("client_error", Some("analysis_record_write_failed"));
-                    return Ok(GameResult::Aborted);
-                }
-                if result.declared_win {
-                    if let Some(record) = record.as_mut() {
-                        let side = if our_color == Color::Black {
-                            "black"
-                        } else {
-                            "white"
-                        };
-                        record.append(&format!("'sekirei_kachi_turn: {side}"));
-                    }
-                    if record.as_ref().is_some_and(|record| !record.healthy()) {
-                        sekirei_core::elog!("[csa] aborting game: declaration record write failed");
-                        return Ok(GameResult::Aborted);
-                    }
-                    // The server, not the local board check, decides the result.
-                    declared = true;
-                } else if result.move_made.is_some() {
-                    advance_tournament_ply(&mut ply_count)
-                        .expect("our move is guarded by the tournament ply boundary");
-                    // Read T{units} from the server echo and debit our clock.
-                    let mut our_move_recorded = false;
-                    let mut our_used_units: Option<u64> = None;
-                    let echo_window = self.active_receive_window(OWN_MOVE_ECHO_DEADLINE);
-                    loop {
-                        let t_line = self.recv_active("own_move_echo_or_result", &echo_window)?;
-                        if is_adjudication_marker(&t_line) {
-                            if let Some(record) = record.as_mut() {
-                                if !our_move_recorded
-                                    && let Some(csa_move) = result.csa_move.as_deref()
-                                {
-                                    record.append(csa_move);
-                                    our_move_recorded = true;
-                                }
-                                record.append(&t_line);
-                                if !record.healthy() {
-                                    sekirei_core::elog!(
-                                        "[csa] aborting game: terminal record write failed"
-                                    );
-                                    return Ok(GameResult::Aborted);
-                                }
-                            }
-                            continue;
-                        }
-                        if t_line.starts_with('#') {
-                            // A server may omit the time echo when the move
-                            // ends the game. Do not consume the terminal
-                            // result and then wait for a second one.
-                            let terminal = parse_game_end(&t_line);
-                            self.awaiting_aborted_game_result = terminal == GameResult::Aborted;
-                            if let Some(record) = record.as_mut() {
-                                if !our_move_recorded
-                                    && let Some(csa_move) = result.csa_move.as_deref()
-                                {
-                                    record.append(csa_move);
-                                }
-                                if pending_kachi_event {
-                                    if terminal != GameResult::Win {
-                                        record.append("'sekirei_kachi_turn: unknown");
-                                    }
-                                    record.append("%KACHI");
-                                }
-                                record.append(&t_line);
-                                record.finish_with_result(terminal);
-                                if !record.healthy() {
-                                    return Ok(GameResult::Aborted);
-                                }
-                            }
-                            return Ok(terminal);
-                        }
-                        if t_line.starts_with('%') {
-                            if t_line == "%KACHI" {
-                                pending_kachi_event = true;
-                            } else if let Some(record) = record.as_mut() {
-                                record.append(&t_line);
-                                if !record.healthy() {
-                                    sekirei_core::elog!(
-                                        "[csa] aborting game: event record write failed"
-                                    );
-                                    return Ok(GameResult::Aborted);
-                                }
-                            }
-                            continue;
-                        }
-                        if let Some(used_units) = parse_time_from_echo(&t_line) {
-                            let Some((remaining_ms, used_ms)) = clock_after_echo(
-                                time_left_ms,
-                                is_fischer.then_some(increment_or_byoyomi_ms),
-                                used_units,
-                                parsed_time_control.unit_ms,
-                            ) else {
-                                self.stop_for_protocol_error("invalid_time_echo");
-                                return Ok(GameResult::Aborted);
-                            };
-                            time_left_ms = remaining_ms;
-                            our_used_units = Some(used_units);
-                            sekirei_core::elog!(
-                                "[csa] used {}ms, remaining {}s",
-                                used_ms,
-                                time_left_ms / 1000
-                            );
-                            display_position(
-                                &board,
-                                ply_count,
-                                our_color,
-                                time_left_ms,
-                                opponent_time_left_ms,
-                            );
-                        } else if t_line
-                            .rsplit(',')
-                            .next()
-                            .is_some_and(|field| field.starts_with('T'))
-                        {
-                            sekirei_core::elog!("[csa] invalid time echo: {t_line}");
-                            self.stop_for_protocol_error("invalid_time_echo");
-                            return Ok(GameResult::Aborted);
-                        }
-                        break;
-                    }
-                    if let Some(record) = record.as_mut()
-                        && !our_move_recorded
-                        && let Some(csa_move) = result.csa_move.as_deref()
-                    {
-                        // Keep each move's consumed time (`+7776FU,T3`), as the
-                        // tournament rules require a move and time log.
-                        match our_used_units {
-                            Some(units) => record.append(&format!("{csa_move},T{units}")),
-                            None => record.append(csa_move),
-                        }
-                    }
-                    if record.as_ref().is_some_and(|record| !record.healthy()) {
-                        sekirei_core::elog!("[csa] aborting game: move record write failed");
-                        return Ok(GameResult::Aborted);
-                    }
-                } else {
-                    if let Some(record) = record.as_mut() {
-                        record.append("%TORYO");
-                    }
-                    if record.as_ref().is_some_and(|record| !record.healthy()) {
-                        sekirei_core::elog!("[csa] aborting game: resignation record write failed");
-                        return Ok(GameResult::Aborted);
-                    }
-                    // %TORYO sent — wait for server's #LOSE so the buffer is clean
-                    resigned = true;
-                }
+            let our_turn = game.board.side_to_move == our_color
+                && !game.resigned
+                && !game.declared
+                && game.ply_count < TOURNAMENT_MAX_PLIES;
+            let result = if our_turn {
+                self.play_our_turn(&mut game)?
             } else {
-                // Opponent's turn (or post-resign drain) — wait for move or result
-                // Stopped and joined when this turn's scope ends.
-                let _ponder = self
-                    .ponderer
-                    .as_ref()
-                    .filter(|_| !resigned && !declared)
-                    .map(|p| {
-                        ponder::Ponder::start(
-                            &p.searcher,
-                            &board,
-                            &position_history,
-                            p.predicted,
-                            self.config.max_depth,
-                        )
-                    });
-                let mut awaiting_opponent_adjudication = None;
-                let opponent_window = self.active_receive_window(opponent_receive_deadline(
-                    opponent_time_left_ms,
-                    opponent_period_ms,
-                ));
-                loop {
-                    let line = match self.recv_active("opponent_move_or_result", &opponent_window) {
-                        Ok(line) => line,
-                        Err(_)
-                            if awaiting_opponent_adjudication.is_some()
-                                && self.status_details.terminal_stop_reason.as_deref()
-                                    != Some("active_receive_deadline") =>
-                        {
-                            self.stop_for_protocol_error(
-                                awaiting_opponent_adjudication.expect("checked above"),
-                            );
-                            return Ok(GameResult::Aborted);
-                        }
-                        Err(error) => return Err(error),
-                    };
-                    match classify_server_line(&line) {
-                        ServerLine::Terminal(result) => {
-                            // Reason markers precede the server's decisive
-                            // #WIN/#LOSE/#DRAW/#CENSORED result.
-                            if is_adjudication_marker(&line) {
-                                if let Some(record) = record.as_mut() {
-                                    record.append(&line);
-                                }
-                                if record.as_ref().is_some_and(|record| !record.healthy()) {
-                                    sekirei_core::elog!(
-                                        "[csa] aborting game: terminal record write failed"
-                                    );
-                                    return Ok(GameResult::Aborted);
-                                }
-                                continue;
-                            }
-                            self.awaiting_aborted_game_result = result == GameResult::Aborted;
-                            if let Some(record) = record.as_mut() {
-                                if declared && result == GameResult::Win {
-                                    record.append("%KACHI");
-                                } else if pending_kachi_event {
-                                    match attribute_server_kachi(
-                                        &board, our_color, result, resigned,
-                                    ) {
-                                        KachiAttribution::InTurn(side) => {
-                                            let side = if side == Color::Black {
-                                                "black"
-                                            } else {
-                                                "white"
-                                            };
-                                            record.append(&format!("'sekirei_kachi_turn: {side}"));
-                                        }
-                                        KachiAttribution::AfterOwnMove => {}
-                                        KachiAttribution::Unknown => {
-                                            record.append("'sekirei_kachi_turn: unknown")
-                                        }
-                                    }
-                                    record.append("%KACHI");
-                                }
-                                record.append(&line);
-                                if !record.healthy() {
-                                    sekirei_core::elog!(
-                                        "[csa] aborting game: terminal record write failed"
-                                    );
-                                    return Ok(GameResult::Aborted);
-                                }
-                                record.finish_with_result(result);
-                                if record.healthy() {
-                                    return Ok(result);
-                                }
-                                sekirei_core::elog!(
-                                    "[csa] terminal record is incomplete; returning aborted"
-                                );
-                                return Ok(GameResult::Aborted);
-                            }
-                            return Ok(result);
-                        }
-                        ServerLine::Move(move_line)
-                            if !resigned
-                                && !declared
-                                && !pending_kachi_event
-                                && awaiting_opponent_adjudication.is_none() =>
-                        {
-                            // Opponent's move
-                            if let Err(error) = advance_tournament_ply(&mut ply_count) {
-                                sekirei_core::elog!("[csa] {error}");
-                                self.stop_for_protocol_error("move_after_max_ply");
-                                return Ok(GameResult::Aborted);
-                            }
-                            let bare_move = match bare_server_move(move_line) {
-                                Some(token) => token,
-                                None => {
-                                    sekirei_core::elog!("[csa] malformed opponent move: {line}");
-                                    awaiting_opponent_adjudication =
-                                        Some("unparseable_server_move");
-                                    self.emit_status(Some("awaiting_server_adjudication"));
-                                    continue;
-                                }
-                            };
-                            let Some(m) = csa_to_move(&mut board, bare_move) else {
-                                sekirei_core::elog!("[csa] illegal opponent move: {line}");
-                                awaiting_opponent_adjudication = Some("illegal_server_move");
-                                self.emit_status(Some("awaiting_server_adjudication"));
-                                continue;
-                            };
-                            if let Some(record) = record.as_mut() {
-                                match parse_time_from_echo(&line) {
-                                    Some(units) => record.append(&format!("{bare_move},T{units}")),
-                                    None => record.append(bare_move),
-                                }
-                                if !record.healthy() {
-                                    sekirei_core::elog!(
-                                        "[csa] aborting game: opponent move record write failed"
-                                    );
-                                    return Ok(GameResult::Aborted);
-                                }
-                            }
-                            do_move_with_history(&mut board, &mut position_history, m);
-                            if let Some(used_units) = parse_time_from_echo(&line) {
-                                let Some((remaining_ms, _)) = clock_after_echo(
-                                    opponent_time_left_ms,
-                                    opponent_fischer_increment,
-                                    used_units,
-                                    opponent_time_control.unit_ms,
-                                ) else {
-                                    self.stop_for_protocol_error("invalid_time_echo");
-                                    return Ok(GameResult::Aborted);
-                                };
-                                opponent_time_left_ms = remaining_ms;
-                            }
-                            display_position(
-                                &board,
-                                position_history.entries().len() - 1,
-                                our_color,
-                                time_left_ms,
-                                opponent_time_left_ms,
-                            );
-                            self.status_details.last_opponent_move_ms =
-                                Some(current_timestamp_ms());
-                            self.emit_status(Some("opponent_move"));
-                            break;
-                        }
-                        ServerLine::Move(_) if declared || pending_kachi_event => {
-                            self.stop_for_protocol_error("move_after_kachi_event");
-                            return Ok(GameResult::Aborted);
-                        }
-                        ServerLine::Move(_) if awaiting_opponent_adjudication.is_some() => {
-                            self.stop_for_protocol_error("move_before_server_adjudication");
-                            return Ok(GameResult::Aborted);
-                        }
-                        ServerLine::Event(event) => {
-                            if event == "%KACHI" {
-                                pending_kachi_event = true;
-                            } else if let Some(record) = record.as_mut() {
-                                record.append(event);
-                                if !record.healthy() {
-                                    sekirei_core::elog!(
-                                        "[csa] aborting game: event record write failed"
-                                    );
-                                    return Ok(GameResult::Aborted);
-                                }
-                            }
-                        }
-                        ServerLine::Time | ServerLine::Other | ServerLine::Move(_) => {
-                            // Time lines, already-resigned moves, and other noise are skipped.
-                        }
-                    }
-                }
+                self.play_opponent_turn(&mut game)?
+            };
+            if let Some(result) = result {
+                return Ok(result);
             }
         }
     }
