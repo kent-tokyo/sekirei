@@ -748,7 +748,78 @@ impl Default for HalfKpAcc {
 
 const PERSPECTIVES: [Color; 2] = [Color::Black, Color::White];
 
+/// One feature a move switches on or off. Kings are never features.
+#[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
+pub enum HalfKpFeature {
+    /// A piece standing on a square.
+    Board(Square, PieceKind, Color),
+    /// The `count`-th piece of a kind in `color`'s hand.
+    Hand(PieceKind, u8, Color),
+}
+
+impl HalfKpFeature {
+    #[inline(always)]
+    fn column(self, net: &HalfKpNetwork, king: Square, perspective: Color) -> &[i16] {
+        let feature = match self {
+            Self::Board(sq, kind, color) => board_feature(king, sq, kind, color, perspective),
+            Self::Hand(kind, count, color) => hand_feature(king, kind, count, color, perspective),
+        };
+        net.column(feature.expect("move delta names a feature"))
+    }
+}
+
+/// Accumulator change of one move that leaves both kings in place.
+#[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
+pub enum HalfKpDelta {
+    /// Quiet move or drop: one feature off, one on.
+    One {
+        sub: HalfKpFeature,
+        add: HalfKpFeature,
+    },
+    /// Capture: two features off, two on.
+    Two {
+        sub: [HalfKpFeature; 2],
+        add: [HalfKpFeature; 2],
+    },
+}
+
 impl HalfKpAcc {
+    /// Overwrite `self` with `parent` plus `delta`, in one traversal per
+    /// perspective. `parent` must be clean.
+    #[inline]
+    #[doc(hidden)]
+    pub fn set_from(&mut self, net: &HalfKpNetwork, parent: &Self, delta: &HalfKpDelta) {
+        debug_assert!(!parent.needs_refresh(), "HalfKP delta from a dirty parent");
+        for p in PERSPECTIVES {
+            let pi = p.index();
+            let king = parent.king[pi];
+            let column = |f: HalfKpFeature| f.column(net, king, p);
+            let out = self.values[pi].iter_mut().zip(&parent.values[pi]);
+            match *delta {
+                HalfKpDelta::One { sub, add } => {
+                    for ((o, &a), (&s, &n)) in out.zip(column(sub).iter().zip(column(add))) {
+                        *o = a.wrapping_sub(s).wrapping_add(n);
+                    }
+                }
+                HalfKpDelta::Two { sub, add } => {
+                    let subs = column(sub[0]).iter().zip(column(sub[1]));
+                    let adds = column(add[0]).iter().zip(column(add[1]));
+                    for ((o, &a), ((&s0, &s1), (&n0, &n1))) in out.zip(subs.zip(adds)) {
+                        *o = a
+                            .wrapping_sub(s0)
+                            .wrapping_sub(s1)
+                            .wrapping_add(n0)
+                            .wrapping_add(n1);
+                    }
+                }
+            }
+        }
+        self.king = parent.king;
+        self.dirty = [false; 2];
+    }
+
     /// An accumulator that must be refreshed before use.
     pub const fn new() -> Self {
         Self {

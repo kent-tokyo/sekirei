@@ -130,7 +130,7 @@ impl SearchState {
 /// The observer is absent from production searches, so no atomic operation is
 /// performed outside an explicitly requested cost profile.
 #[inline]
-pub(super) fn evaluate_for_search(state: &SearchState, board: &Board) -> i32 {
+pub(super) fn evaluate_for_search(state: &SearchState, board: &mut Board) -> i32 {
     let _timer = state.timer(|d| &d.static_evaluation_ns);
     if let Some(diagnostics) = state.counters() {
         diagnostics
@@ -150,10 +150,12 @@ pub(super) fn evaluate_for_search(state: &SearchState, board: &Board) -> i32 {
             }
             return score;
         }
+        board.materialize_hkp();
         let score = evaluate(board);
         cache.store(key, score);
         score
     } else {
+        board.materialize_hkp();
         evaluate(board)
     }
 }
