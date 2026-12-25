@@ -40,6 +40,9 @@ preserves older per-change notes.
 
 ### Fixed
 
+- With main time left and byoyomi, the engine and `sekirei-csa` now use the
+  main time. A move was capped at one byoyomi period, so the main time went
+  almost unused.
 - `sekirei-mcp` starts a new game before analyzing a position that does not
   follow from the last one, so earlier analyses no longer influence it.
 - USI `gameover` now stops a running search; a ponder search kept running
