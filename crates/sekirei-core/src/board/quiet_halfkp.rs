@@ -356,8 +356,9 @@ mod tests {
             }
         );
 
-        // Once materialized, eager king descendants may push/pop the existing
-        // saved-perspective stack. The outer quiet token never owns that frame.
+        // Once materialized, eager king descendants push/pop the search
+        // accumulator stack and leave the saved-perspective stack alone. The
+        // outer quiet token never owns that frame.
         if !cfg!(feature = "king_relative_b_small") {
             let parent = Board::startpos();
             let m = move_from_usi("7g7f", &parent).unwrap();
@@ -367,7 +368,8 @@ mod tests {
             let child = board.clone();
             let king = move_from_usi("5a4b", &board).unwrap();
             let king_token = board.do_move_for_search(king);
-            assert_eq!(board.hkp_saved.len(), child.hkp_saved.len() + 1);
+            assert_eq!(board.hkp_stack.len(), child.hkp_stack.len() + 1);
+            assert_eq!(board.hkp_saved.len(), child.hkp_saved.len());
             board.undo_move_for_search(king_token);
             assert_same(&board, &child);
             board.undo_quiet_halfkp_for_search(token);
