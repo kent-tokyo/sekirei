@@ -18,7 +18,7 @@ class WasmBuildEnvironmentTests(unittest.TestCase):
         )
 
         self.assertEqual(environment["PATH"], "/toolchain/bin")
-        self.assertEqual(environment["RUSTFLAGS"], "")
+        self.assertEqual(environment["RUSTFLAGS"], "-C target-feature=+simd128")
 
     def test_identity_requires_clean_checkout_and_matching_release_tag(self):
         commit = "a" * 40

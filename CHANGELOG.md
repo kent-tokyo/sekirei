@@ -6,6 +6,12 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Changed
+
+- `sekirei-wasm` is built with WebAssembly SIMD. With a network loaded the
+  search is about 1.4 times faster and returns the same results; browsers
+  without SIMD (Safari before 16.4) can no longer load the package.
+
 ### Added
 
 - `sekirei-csa --ponder` searches on the opponent's time to fill the
