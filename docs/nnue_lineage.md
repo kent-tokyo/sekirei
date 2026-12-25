@@ -95,6 +95,22 @@ reproduces `nn_r7` within the measurement error. Two earlier 200-pair matches
 between 10M-position nets had not shown the effect of `--lam` (+16±35 Elo):
 short screening runs did not predict the full-length result.
 
+## Candidate F: left-right mirrored training positions (passed, not published)
+
+| Item | Value |
+|---|---|
+| Data | The 2026-11-28 r6 self-play bins above (59,176,084 training, 1,207,534 validation positions), the same as `nn_r7` |
+| Training | `scripts/train_halfkp.py --fact --mirror --lam 1.0 --scale 400 --epochs 4 --lr 5e-4 --seed 1`, from scratch, CPU (4 vCPU), commit `66ead68` ([#377](https://github.com/kent-tokyo/sekirei/pull/377)) |
+| Network | HalfKP 256x2-32-32, SHA-256 `7fec7bc92b3d11c05f57468f544c959ed0feda0d6ecb7fb8c2dc615aa173f98b`, final validation loss 0.009715 (`nn_r7` 0.010275) |
+| Verdict | Standard SPRT vs `nn_r7` (2026-12-26 JST): H1 accepted, 731 pairs, +33.9±17.9 Elo (both `023208f`, 200 ms) |
+| Archive | Weight, log and match records only in the project's shared files so far. Not yet on the SSD or in `sekirei-data-archive` |
+
+`--mirror` mirrors a random half of each training batch left to right (both
+kings and all board features; hands, score and result are unchanged). Its
+output was checked against the engine's `halfkp_pack` on 20,000 mirrored
+positions. Apart from it, the recipe and seed match the `--lam 1.0` control
+under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
+
 ## Known gaps
 
 - The initial parameters of `nn_gen0` are not recorded. The Mac trainer of that
