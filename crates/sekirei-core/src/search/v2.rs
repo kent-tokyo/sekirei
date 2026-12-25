@@ -106,8 +106,6 @@ impl ContRows<'_> {
 #[cfg(test)]
 thread_local! {
     static CONT_ROW_BATCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    // None during ordinary unit tests; no observer exists in production builds.
-    static PC_SEE_OBSERVER: std::cell::Cell<Option<(u64, u64)>> = const { std::cell::Cell::new(None) };
 }
 
 // Test-only observations of the real guarded transform below. No observer,
@@ -411,26 +409,6 @@ fn see_below(
     } else {
         exact() < threshold
     }
-}
-
-/// ProbCut needs only the comparison: a capture-up proof is enough for a
-/// non-positive threshold. Keep both the proof and exact SEE lazy so a
-/// default-off or positive-threshold call performs only the original SEE.
-#[inline]
-fn probcut_see_below(
-    enabled: bool,
-    threshold: i32,
-    non_negative: impl FnOnce() -> bool,
-    exact: impl FnOnce() -> i32,
-) -> bool {
-    let proven = enabled && threshold <= 0 && non_negative();
-    #[cfg(test)]
-    PC_SEE_OBSERVER.with(|observer| {
-        if let Some((comparisons, skipped)) = observer.get() {
-            observer.set(Some((comparisons + 1, skipped + u64::from(proven))));
-        }
-    });
-    see_below(i32::MIN, proven, threshold, exact)
 }
 
 #[inline]
@@ -1547,31 +1525,8 @@ fn materialize_pending(board: &mut Board, pending: Option<&mut QuietHalfKpToken>
 
 #[cfg(test)]
 thread_local! {
-    // Test-only mechanism proof; absent from normal native timing binaries.
-    static LMR_STAT_OBSERVER: std::cell::Cell<Option<[u64; 3]>> = const { std::cell::Cell::new(None) };
     // Fallback child probes and those actually searched below new_depth.
     static FALLBACK_DEPTH_OBSERVER: std::cell::Cell<Option<[u64; 2]>> = const { std::cell::Cell::new(None) };
-}
-
-/// Keep history reads at their original pre-move point, but skip unused work.
-#[inline]
-fn reduction_stat(lazy: bool, depth: i32, move_count: u32, calculate: impl FnOnce() -> i32) -> i32 {
-    let skip = lazy && (depth < 2 || move_count <= 1);
-    #[cfg(test)]
-    LMR_STAT_OBSERVER.with(|observer| {
-        if let Some(mut counts) = observer.get() {
-            let bucket = if !skip {
-                0
-            } else if move_count <= 1 {
-                1
-            } else {
-                2
-            };
-            counts[bucket] += 1;
-            observer.set(Some(counts));
-        }
-    });
-    if skip { 0 } else { calculate() }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2087,12 +2042,7 @@ fn node(
         }
         caps.sort_unstable_by_key(|&(k, _, _, _)| std::cmp::Reverse(k));
         for &(_, m, _, _) in caps.iter() {
-            if probcut_see_below(
-                cfg!(feature = "probcut_see_bound") || p::V2_PC_SEE_BOUND() != 0,
-                pc_beta - static_eval,
-                || captures_up(board, m),
-                || see2(board, m),
-            ) {
+            if see2(board, m) < pc_beta - static_eval {
                 continue;
             }
             d.ss[i].mv = Some(m);
@@ -2613,22 +2563,15 @@ fn node(
         }
         new_depth += ext;
 
-        // Preserve the pre-move board/history snapshot, after singular search
-        // has made its final depth adjustment. Only the LMR branch consumes stat.
-        let stat = reduction_stat(
-            cfg!(feature = "lmr_stat_lazy") || p::V2_LMR_STAT_LAZY() != 0,
-            depth,
-            move_count,
-            || {
-                if tactical {
-                    p::V2_MVV_W() * victim_value(board, m) + d.capt_score(board, stm, m)
-                        - p::V2_STAT_TACT_OFF()
-                } else {
-                    2 * i32::from(d.main[ft]) + d.cont_at(i, 1, pt) + d.cont_at(i, 2, pt)
-                        - p::V2_STAT_QUIET_OFF()
-                }
-            },
-        );
+        // Read the histories before the move is played, after singular search
+        // has made its final depth adjustment.
+        let stat = if tactical {
+            p::V2_MVV_W() * victim_value(board, m) + d.capt_score(board, stm, m)
+                - p::V2_STAT_TACT_OFF()
+        } else {
+            2 * i32::from(d.main[ft]) + d.cont_at(i, 1, pt) + d.cont_at(i, 2, pt)
+                - p::V2_STAT_QUIET_OFF()
+        };
 
         // Play the move.
         if let Some(c) = state.counters() {

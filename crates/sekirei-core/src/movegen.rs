@@ -12,8 +12,8 @@ mod threats;
 pub(crate) use threats::{attacks_by_class, threat_class};
 
 #[cfg(test)]
-#[path = "movegen/unit_see_lva_groups.rs"]
-mod see_lva_groups_tests;
+#[path = "movegen/unit_see_oracle.rs"]
+mod see_oracle_tests;
 
 #[cfg(test)]
 #[path = "movegen/unit_attack_union.rs"]

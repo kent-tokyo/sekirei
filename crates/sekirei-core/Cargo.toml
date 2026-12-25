@@ -35,16 +35,12 @@ tune = ["sekirei-nnue/tune"]
 evaluator_suspend = ["sekirei-nnue/evaluator_suspend"]
 # Opt-in Finny CPU experiment without enabling runtime tuning atomics.
 nnue_finny_inplace = ["sekirei-nnue/nnue_finny_inplace"]
-# Opt-in exact SEE CPU experiment: value-group least-attacker selection.
+# No effect: these experiments were removed, or their speed-ups are always on.
+# Kept so existing builds still resolve.
 see_lva_groups = []
-# Opt-in CPU experiment: avoid history reads unused by late move reduction.
 lmr_stat_lazy = []
-# Opt-in ProbCut SEE comparison bound, without runtime tuning atomics.
 probcut_see_bound = []
-# No effect: two filter bits are always used. Kept so existing builds still
-# resolve.
 repetition_filter2 = []
-# No effect: both speed-ups are always on. Kept so existing builds still resolve.
 correction_key_unroll = []
 pawn_key_reuse = []
 king_relative_b_small = ["sekirei-nnue/king_relative_b_small"]
