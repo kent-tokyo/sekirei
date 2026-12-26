@@ -522,6 +522,28 @@ fn dead_quiet_count(
 /// (`i32::MIN`: not computed).
 type Entry = (i32, Move, u8, i32);
 
+/// Order only the quiet moves whose history score reaches `-3000 * depth`,
+/// best first; the rest follow unordered. Most of a full sort is spent on
+/// moves that late move pruning or a reduced depth make unimportant.
+fn partial_sort_quiets(list: &mut [Entry], depth: i32) {
+    let limit = -3000 * depth;
+    let mut sorted = 0;
+    for p in 0..list.len() {
+        let entry = list[p];
+        if entry.0 < limit {
+            continue;
+        }
+        list[p] = list[sorted];
+        let mut j = sorted;
+        while j > 0 && list[j - 1].0 < entry.0 {
+            list[j] = list[j - 1];
+            j -= 1;
+        }
+        list[j] = entry;
+        sorted += 1;
+    }
+}
+
 /// Resolve tactical entries saved behind a quiet TT move. Their keys were
 /// computed before that move (and its singular search) could update capture
 /// history. Only board-dependent exchange work is delayed until this point.
@@ -2367,8 +2389,7 @@ fn node(
                                 .fetch_add((list.len() - start) as u64, Ordering::Relaxed);
                         }
                         if !lazy_sort {
-                            list[start..]
-                                .sort_unstable_by_key(|&(k, _, _, _)| std::cmp::Reverse(k));
+                            partial_sort_quiets(&mut list[start..], depth);
                         }
                         quiet_start = start;
                         quiet_end = list.len();
@@ -2983,6 +3004,19 @@ mod tests {
     use crate::movegen::{generate_legal_captures, generate_legal_moves};
 
     #[test]
+    fn partial_sort_quiets_orders_the_good_moves_and_keeps_the_rest() {
+        let m = generate_legal_moves(&mut Board::startpos())[0];
+        let scores = [-9000, 5, -1, 700, -6000, 0, -2999, -3001];
+        let mut list: Vec<Entry> = scores.iter().map(|&s| (s, m, 1, i32::MIN)).collect();
+        partial_sort_quiets(&mut list, 1);
+        let keys: Vec<i32> = list.iter().map(|e| e.0).collect();
+        assert_eq!(keys[..5], [700, 5, 0, -1, -2999]);
+        let mut rest = keys[5..].to_vec();
+        rest.sort_unstable();
+        assert_eq!(rest, [-9000, -6000, -3001]);
+    }
+
+    #[test]
     fn see_floor_never_exceeds_the_exchange() {
         let mut state = 0x2545_F491_4F6C_DD1Du64;
         let mut checked = 0;
@@ -3256,6 +3290,8 @@ mod tests {
                 }
                 assert!(game.outcome_at_current_position().is_none());
             }
+            // Search moves update HalfKP lazily; compare applied values.
+            board.materialize_hkp();
             let parent = board.clone();
             let usi = if checking {
                 "8e9e"
@@ -3269,6 +3305,7 @@ mod tests {
             let m = move_from_usi(usi, &board).unwrap();
             let mut eager_child = parent.clone();
             let _ = eager_child.do_move_for_search(m);
+            eager_child.materialize_hkp();
             let history = SearchHistory::root(&game);
             crate::board::reset_quiet_halfkp_counts();
             reset_quiet_halfkp_qs_tt_skips();
@@ -3397,7 +3434,11 @@ mod tests {
                     assert_eq!(board.hkp.king, parent.hkp.king);
                     assert_eq!(board.hkp.dirty, [true; 2]);
                 } else {
-                    assert_eq!(board.hkp, eager_child.hkp);
+                    // The eager arm may not have evaluated the child yet;
+                    // apply a copy so the search's board stays as it was.
+                    let mut applied = board.clone();
+                    applied.materialize_hkp();
+                    assert_eq!(applied.hkp, eager_child.hkp);
                 }
                 let counts = crate::board::quiet_halfkp_counts();
                 assert_eq!(counts.made, u64::from(enabled != 0));

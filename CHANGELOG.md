@@ -23,6 +23,12 @@ preserves older per-change notes.
 - A keep-alive line that reached `sekirei-csa` before the echo of its own move
   was taken for the echo, which broke the clock and the game.
 
+### Changed
+
+- The search sorts only the quiet moves that score at least `-3000 * depth`,
+  which makes it about 4% faster on an Apple M4 (non-regression SPRT passed,
+  +13.7±13.4 Elo).
+
 ## [0.5.8] – 2026-12-26
 
 Version 0.5.8 publishes `nn_r8` as the recommended weight: it beat `nn_r7` by
