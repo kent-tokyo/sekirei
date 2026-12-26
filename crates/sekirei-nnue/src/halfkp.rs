@@ -70,6 +70,10 @@ const MAX_ARCHITECTURE_BYTES: usize = 4_096;
 pub const MAX_FILE_BYTES: usize = file_len(MAX_ARCHITECTURE_BYTES);
 /// Right shift applied to hidden-layer sums before clipping.
 const WEIGHT_SCALE_BITS: u32 = 6;
+/// Largest accepted magnitude of a dense-layer bias. A layer sums at most
+/// `2 * HALF_DIMS` products of an `i8` weight and an input in `0..=127`, so
+/// within this bound no sum overflows `i32` (`formal/lean/Sekirei/Nnue.lean`).
+pub const MAX_BIAS: i32 = i32::MAX - 128 * 127 * 2 * HALF_DIMS as i32;
 
 // ---- Structural hashes ----
 //
@@ -325,6 +329,14 @@ impl HalfKpNetwork {
         let [out_bias] = r.i32s::<1>()?;
         let out_weights: [i8; HIDDEN] = r.i8s(HIDDEN)?.try_into().unwrap();
         debug_assert_eq!(r.pos, bytes.len());
+        if l1_bias
+            .iter()
+            .chain(&l2_bias)
+            .chain([&out_bias])
+            .any(|bias| bias.unsigned_abs() > MAX_BIAS as u32)
+        {
+            return Err(invalid("HalfKP bias could overflow the i32 layer sum"));
+        }
 
         Ok(Self {
             architecture,
@@ -2717,6 +2729,39 @@ mod tests {
         let mut trailing = bytes;
         trailing.push(0);
         assert!(HalfKpNetwork::from_bytes(&trailing).is_err());
+    }
+
+    #[test]
+    fn biases_at_the_limit_load_and_cannot_overflow_a_layer_sum() {
+        let bytes = NET.to_bytes();
+        // The dense network is the file's tail.
+        let out_bias = bytes.len() - HIDDEN - 4;
+        let l2_bias = out_bias - HIDDEN * HIDDEN - 4 * HIDDEN;
+        let l1_bias = l2_bias - HIDDEN * 2 * HALF_DIMS - 4 * HIDDEN;
+        let patched = |at: usize, bias: i32, weight: i8| {
+            let mut bytes = bytes.clone();
+            bytes[at..at + 4].copy_from_slice(&bias.to_le_bytes());
+            // Every weight of every dense layer, biases left as they are.
+            let fill = weight as u8;
+            bytes[l1_bias + 4 * HIDDEN..l2_bias].fill(fill);
+            bytes[l2_bias + 4 * HIDDEN..out_bias].fill(fill);
+            bytes[out_bias + 4..].fill(fill);
+            HalfKpNetwork::from_bytes(&bytes)
+        };
+        let saturated = [i16::MAX; HALF_DIMS];
+        for at in [l1_bias, l2_bias, out_bias] {
+            for (bias, weight) in [(MAX_BIAS, i8::MAX), (-MAX_BIAS, i8::MIN)] {
+                let net = patched(at, bias, weight).unwrap();
+                // Test builds panic on integer overflow.
+                assert_eq!(
+                    net.forward_dense(&saturated, &saturated),
+                    net.forward_pairs(&saturated, &saturated)
+                );
+            }
+            for bias in [MAX_BIAS + 1, -MAX_BIAS - 1, i32::MIN, i32::MAX] {
+                assert!(patched(at, bias, 0).is_err(), "bias {bias} at {at}");
+            }
+        }
     }
 
     #[test]
