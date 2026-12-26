@@ -34,6 +34,9 @@ preserves older per-change notes.
 
 ### Changed
 
+- Search: quiet moves onto a square that a cheaper enemy piece attacks are tried
+  later, and moves that take a piece off such a square earlier
+  (`V2_QTO_PENALTY`, `V2_QTO_ESCAPE`).
 - SEARCH_V2's exchange thresholds stop the static exchange evaluation as soon
   as the answer is known. Search results are unchanged.
 - A HalfKP refresh after a king move finds the changed squares from the board's

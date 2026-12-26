@@ -2084,3 +2084,20 @@ fn tuned_fail_high_blend_exercises_real_branch_and_restores_search() {
         "all requested corpus/thread/arm cases must participate"
     );
 }
+
+#[test]
+fn threat_order_penalises_unsafe_squares_and_rewards_escapes() {
+    // White pawn on 5d attacks 5e; Black silver on 5e, rook on 1i.
+    let board = Board::from_sfen("4k4/9/9/4p4/4S4/9/9/9/4K3R b P 1").unwrap();
+    let attacks = attacks_by_class(&board, Color::White);
+    let mv = |usi: &str| crate::sfen::move_from_usi(usi, &board).unwrap();
+    // The attacked silver steps back to a safe square.
+    assert_eq!(threat_order(&attacks, mv("5e4f")), p::V2_QTO_ESCAPE());
+    // A safe piece moving to a safe square, and pawns, are neutral.
+    assert_eq!(threat_order(&attacks, mv("1i1h")), 0);
+    assert_eq!(threat_order(&attacks, mv("P*9g")), 0);
+    // A rook move onto the square the pawn attacks is unsafe.
+    let mut onto = mv("1i1h");
+    onto.to = mv("5e5d").from.unwrap();
+    assert_eq!(threat_order(&attacks, onto), -p::V2_QTO_PENALTY());
+}

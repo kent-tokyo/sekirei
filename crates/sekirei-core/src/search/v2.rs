@@ -37,11 +37,13 @@ use super::{
     evaluate_with_cached, play, probe_eval_cache, probe_tt_for_search_pv, quiescence_with_pending,
     repetition_score, score_from_tt, score_to_tt, store_tt_for_search_pv, useless_non_promotion,
 };
+use crate::bitboard::Bitboard;
 use crate::board::{Board, QuietHalfKpToken};
 use crate::color::Color;
 use crate::eval::PIECE_VALUE;
 use crate::movegen::{
-    CheckSquares, MoveBuffer, is_in_check, is_legal_move, mate_in_one, see_at_least, see_exchange,
+    CheckSquares, MoveBuffer, attacks_by_class, is_in_check, is_legal_move, mate_in_one,
+    see_at_least, see_exchange, threat_class,
 };
 use crate::mv::{Move, MoveToken};
 use crate::piece::PieceKind;
@@ -499,6 +501,32 @@ fn dead_quiet_count(
     } else {
         quiets.len() as u32
     })
+}
+
+/// Ordering term of a quiet move from the squares that cheaper enemy pieces
+/// attack (`attacks` from [`attacks_by_class`] for the enemy).
+#[inline]
+fn threat_order(attacks: &[Bitboard; 7], m: Move) -> i32 {
+    let kind = if m.promote {
+        m.piece_kind.promoted()
+    } else {
+        m.piece_kind
+    };
+    let class = threat_class(kind);
+    if !(1..7).contains(&class) {
+        return 0;
+    }
+    if attacks[class - 1].contains(m.to) {
+        return -p::V2_QTO_PENALTY();
+    }
+    let from_class = threat_class(m.piece_kind);
+    if (1..7).contains(&from_class)
+        && m.from
+            .is_some_and(|from| attacks[from_class - 1].contains(from))
+    {
+        return p::V2_QTO_ESCAPE();
+    }
+    0
 }
 
 /// A move-list entry: ordering key, move, flags (bits 0-1: gives check, 0
@@ -2316,6 +2344,8 @@ fn node(
                         } else {
                             None
                         };
+                        let threats = (p::V2_QTO_PENALTY() > 0 || p::V2_QTO_ESCAPE() > 0)
+                            .then(|| attacks_by_class(board, stm.flip()));
                         let start = list.len();
                         for &m in quiet_list.iter() {
                             let ft = ft_key(stm, m);
@@ -2345,6 +2375,9 @@ fn node(
                                 && (no_see || se >= -p::V2_CHECK_SEE())
                             {
                                 s += p::V2_CHECK_BONUS();
+                            }
+                            if let Some(threats) = &threats {
+                                s += threat_order(threats, m);
                             }
                             list.push((s, m, 1 + u8::from(check), se));
                         }
