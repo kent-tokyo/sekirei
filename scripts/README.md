@@ -112,6 +112,7 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 |---|---|
 | Paired local A/B or SPRT ([standard test](../docs/strength_testing.md)) | `run_ab_match.py` |
 | Parallel colour-reversed pairs, SPRT or fixed-count Elo | `run_parallel_sprt.py` |
+| One SPRT over several runners | `judge_sprt_shards.py` |
 | Offline self-play and replay audit | `run_local_selfplay.py`, `build_selfplay_ledger.py`, `profile_nnue_transcript.py` |
 | Search-parameter tuning (SPSA; `--baseline nnue --eval-file <r6>`, resumable through `--state`) | `spsa.py` |
 | One-shot process observation | `run_observed_process.py` |

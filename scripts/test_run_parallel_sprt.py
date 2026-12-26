@@ -14,7 +14,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import judge_sprt_shards  # noqa: E402
 from run_parallel_sprt import (  # noqa: E402
+    Match,
+    load_positions,
     main,
     merge_options,
     pair_score,
@@ -156,6 +159,27 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual((args.time, args.byoyomi), (15000, 200))
         self.assertIsNone(parse_args(self.argv("--pairs", "1", "--time", "9000")).byoyomi)
         self.assertEqual(parse_args(self.argv("--pairs", "1")).byoyomi, 1000)
+
+    def test_shards_are_judged_as_one_test(self):
+        for start in (0, 1):
+            self.out = Path(self.tmp.name) / f"shard{start}"
+            args = parse_args(self.argv("--pairs", "8", "--only", f"{start}:8:2"))
+            Match(args, load_positions(args.positions)).run()
+        shards = [Path(self.tmp.name) / f"shard{start}" for start in (0, 1)]
+        records = judge_sprt_shards.read_shards(shards)
+        self.assertEqual([r["pair"] for r in records], list(range(8)))
+        result = judge_sprt_shards.judge(records, (0.0, 200.0), 1000)
+        self.assertEqual(result["pairs_completed"], 8)
+        self.assertEqual(result["verdict"], "H1_accepted")
+        for limit, pairs, verdict in ((1000, 3, "running"), (3, 8, "pairs_limit_reached")):
+            early = judge_sprt_shards.judge(records[:pairs], (0.0, 200.0), limit)
+            self.assertEqual(early["verdict"], verdict)
+        with self.assertRaises(ValueError):
+            judge_sprt_shards.read_shards([shards[0], shards[0]])
+
+    def test_only_refuses_its_own_sprt(self):
+        with self.assertRaises(SystemExit):
+            parse_args(self.argv("--pairs", "8", "--only", "0:8:2", "--sprt", "0,10"))
 
     def test_rejects_non_empty_out_dir(self):
         self.out.mkdir()

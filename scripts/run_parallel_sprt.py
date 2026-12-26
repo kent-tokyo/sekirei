@@ -29,6 +29,9 @@ Outputs in ``--out-dir``: ``pairs.jsonl`` (one line per finished pair, in
 completion order), ``summary.json`` (rewritten after every pair), and each
 pair's runner JSON and kifu under ``pairs/<index>/``.
 
+``--only START:STOP:STEP`` plays just those pairs and judges nothing, so that
+several machines can share one test; ``judge_sprt_shards.py`` judges them.
+
 ``--resume`` continues a run that was cut off (for example by a machine
 restart) from ``summary.json`` and ``pairs.jsonl`` in ``--out-dir``. It is
 refused unless the binaries, match runner, positions, option values (files
@@ -214,6 +217,7 @@ class Match:
             "alpha": args.alpha,
             "beta": args.beta,
             "pairs_limit": args.pairs,
+            "only": args.only and [args.only.start, args.only.stop, args.only.step],
             "max_moves": args.max_moves,
             "max_errors": args.max_errors,
             "concurrency": args.concurrency,
@@ -405,7 +409,8 @@ class Match:
     def run(self) -> str:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         atomic_write_json(self.out_dir / "summary.json", self.summary())
-        pending = (i for i in range(self.args.pairs) if i not in self.done)
+        wanted = self.args.only or range(self.args.pairs)
+        pending = (i for i in wanted if i not in self.done)
         decision = self.decide() if self.done else None
         if decision:
             self.verdict = decision
@@ -464,6 +469,17 @@ def parse_sprt(text: str) -> tuple[float, float]:
     return elo0, elo1
 
 
+def parse_range(text: str) -> range:
+    try:
+        start, stop, step = (int(part) for part in text.split(":"))
+        pairs = range(start, stop, step)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("--only takes START:STOP:STEP") from error
+    if start < 0 or step < 1 or not pairs:
+        raise argparse.ArgumentTypeError("--only selects no pairs")
+    return pairs
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--engine1", type=Path, required=True, help="engine under test (reported side)")
@@ -482,6 +498,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--time", type=int, help="main ms per side (Fischer, or byoyomi after it)")
     parser.add_argument("--inc", type=int, default=0, help="Fischer increment ms (with --time)")
     parser.add_argument("--max-moves", type=int, default=320)
+    parser.add_argument("--only", type=parse_range, metavar="START:STOP:STEP",
+                        help="play just these pairs, for judge_sprt_shards.py (not with --sprt)")
     parser.add_argument("--sprt", type=parse_sprt, metavar="ELO0,ELO1",
                         help="BayesElo hypotheses; stop when H0 or H1 is accepted")
     parser.add_argument("--alpha", type=float, default=0.05)
@@ -500,6 +518,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.byoyomi = 1000
     if args.byoyomi is not None and args.time is not None and args.inc:
         parser.error("--byoyomi cannot be combined with --inc")
+    if args.only and args.sprt:
+        parser.error("--only plays a part of a test; judge_sprt_shards.py applies the SPRT")
+    if args.only:
+        args.pairs = len(args.only)
     if args.concurrency is None:
         args.concurrency = default_concurrency()
     if args.concurrency < 1 or args.pairs < 1:
