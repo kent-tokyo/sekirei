@@ -772,6 +772,12 @@ search_params! {
     /// SEARCH_V2 weight (/64) of the evaluation correction keyed by the two
     /// moves before a node (0: not used).
     V2_CORR_CONT_W = 0, 0, 128;
+    /// SEARCH_V2 ordering penalty of a quiet move or drop onto a square that a
+    /// cheaper enemy piece attacks (0: off).
+    V2_QTO_PENALTY = 8000, 0, 32000;
+    /// SEARCH_V2 ordering bonus of a quiet move that takes a piece off a square
+    /// that a cheaper enemy piece attacks to one that is not (0: off).
+    V2_QTO_ESCAPE = 8000, 0, 32000;
     /// SEARCH_V2 quiescence: its own (1; TT at every ply, corrected stand-pat,
     /// capture futility, exchange and move-count pruning, quiet promotions,
     /// history-pruned evasions) or the main search's (0).

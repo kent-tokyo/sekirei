@@ -6,6 +6,12 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Changed
+
+- Search: quiet moves onto a square that a cheaper enemy piece attacks are tried
+  later, and moves that take a piece off such a square earlier
+  (`V2_QTO_PENALTY`, `V2_QTO_ESCAPE`).
+
 ### Added
 
 - `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament
