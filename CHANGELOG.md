@@ -23,6 +23,9 @@ preserves older per-change notes.
 
 ### Fixed
 
+- A new game (`usinewgame`) now also clears the search's per-ply records. Part
+  of the previous search used to survive, so the same position could get a
+  different move than in a freshly started engine.
 - `sekirei-csa` ignores a keep-alive LF between games. Before, one after an
   aborted game made the client take that game's late result as a protocol
   error, and it stopped the idle status updates.
@@ -39,6 +42,8 @@ preserves older per-change notes.
   cannot reach alpha (`QS_FUT_MARGIN` 200); late moves are reduced more after
   child cutoffs (`V2_SHAPE` 4); fail-high scores are pulled toward beta
   (`V2_FH_BLEND`).
+- With main time, the soft time limit now follows how long the best move has
+  been stable and how far the score has fallen (`TM_MODE` 1).
 - Search: quiet moves onto a square that a cheaper enemy piece attacks are tried
   later, and moves that take a piece off such a square earlier
   (`V2_QTO_PENALTY`, `V2_QTO_ESCAPE`).

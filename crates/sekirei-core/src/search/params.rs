@@ -427,7 +427,7 @@ search_params! {
     /// Time management after a completed iteration: stop at the soft limit
     /// once the best move repeats (0), or at a soft limit scaled by the best
     /// move's stability and the score's fall (1, see `TM_STAB_*`).
-    TM_MODE = 0, 0, 1;
+    TM_MODE = 1, 0, 1;
     /// Soft limit (percent) right after the best move changed (TM_MODE 1).
     TM_STAB_MAX = 130, 50, 300;
     /// Percent less per further iteration with the same best move.

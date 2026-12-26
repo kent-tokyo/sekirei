@@ -1011,6 +1011,8 @@ fn with_data<R>(state: &SearchState, f: impl FnOnce(&mut Data) -> R) -> R {
         let epoch = state.history.epoch();
         if d.epoch != epoch {
             d.clear();
+            // Later plies still hold the last game's stack otherwise.
+            d.ss.fill(Frame::EMPTY);
             d.epoch = epoch;
         }
         let search_no = state.tt.search_count();
