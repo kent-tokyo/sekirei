@@ -737,6 +737,19 @@ pub fn set_fv_scale(scale: i32) -> Result<(), &'static str> {
 
 // ---- Accumulator ----
 
+/// Occupied squares as bit sets, by `[color][kind]`.
+pub type Planes = [[u128; PieceKind::COUNT]; 2];
+
+fn planes_of(mailbox: &[Option<Piece>; 81]) -> Planes {
+    let mut planes = [[0; PieceKind::COUNT]; 2];
+    for (i, cell) in mailbox.iter().enumerate() {
+        if let Some(piece) = cell {
+            planes[piece.color.index()][piece.kind.index()] |= 1 << i;
+        }
+    }
+    planes
+}
+
 /// Per-perspective feature-transformer sums, updated incrementally.
 ///
 /// A king move changes every feature of its own perspective, so that
@@ -856,21 +869,30 @@ impl HalfKpAcc {
         mailbox: &[Option<Piece>; 81],
         hand: &[[u8; 7]; 2],
     ) {
+        self.refresh_perspective_planes(net, perspective, mailbox, &planes_of(mailbox), hand);
+    }
+
+    /// [`Self::refresh_perspective`] for a caller that already holds the
+    /// occupancy of each colour and kind. `planes` must describe `mailbox`;
+    /// comparing them finds the changed squares without walking the board.
+    pub fn refresh_perspective_planes(
+        &mut self,
+        net: &HalfKpNetwork,
+        perspective: Color,
+        mailbox: &[Option<Piece>; 81],
+        planes: &Planes,
+        hand: &[[u8; 7]; 2],
+    ) {
+        debug_assert!(*planes == planes_of(mailbox), "planes differ from mailbox");
         let p = perspective.index();
-        for (i, cell) in mailbox.iter().enumerate() {
-            if let Some(Piece {
-                kind: PieceKind::Ou,
-                color,
-            }) = cell
-                && *color == perspective
-            {
-                self.king[p] = Square(i as u8);
-            }
+        let own_king = planes[p][PieceKind::Ou.index()];
+        if own_king != 0 {
+            self.king[p] = Square((127 - own_king.leading_zeros()) as u8);
         }
         let king = self.king[p];
         let acc = &mut self.values[p];
         if crate::tunables::NNUE_FINNY() != 0 {
-            refresh_from_cache(net, perspective, king, acc, mailbox, hand);
+            refresh_from_cache(net, perspective, king, acc, mailbox, planes, hand);
         } else {
             refresh_full(net, perspective, king, acc, mailbox, hand);
         }
@@ -1158,6 +1180,7 @@ fn refresh_full_impl<const TILE: bool>(
 #[derive(Clone)]
 struct RefreshEntry {
     values: [i16; HALF_DIMS],
+    planes: Planes,
     mailbox: [Option<Piece>; 81],
     hand: [[u8; 7]; 2],
     valid: bool,
@@ -1184,12 +1207,13 @@ fn refresh_from_cache(
     king: Square,
     acc: &mut [i16; HALF_DIMS],
     mailbox: &[Option<Piece>; 81],
+    planes: &Planes,
     hand: &[[u8; 7]; 2],
 ) {
     if crate::tunables::NNUE_REFRESH_TILE() != 0 {
-        refresh_from_cache_impl::<true>(net, perspective, king, acc, mailbox, hand);
+        refresh_from_cache_impl::<true>(net, perspective, king, acc, mailbox, planes, hand);
     } else {
-        refresh_from_cache_impl::<false>(net, perspective, king, acc, mailbox, hand);
+        refresh_from_cache_impl::<false>(net, perspective, king, acc, mailbox, planes, hand);
     }
 }
 
@@ -1200,12 +1224,13 @@ fn refresh_from_cache_impl<const TILE: bool>(
     king: Square,
     acc: &mut [i16; HALF_DIMS],
     mailbox: &[Option<Piece>; 81],
+    planes: &Planes,
     hand: &[[u8; 7]; 2],
 ) {
     if cfg!(feature = "nnue_finny_inplace") || crate::tunables::NNUE_FINNY_INPLACE() != 0 {
-        refresh_from_cache_mode::<TILE, true>(net, perspective, king, acc, mailbox, hand);
+        refresh_from_cache_mode::<TILE, true>(net, perspective, king, acc, mailbox, planes, hand);
     } else {
-        refresh_from_cache_mode::<TILE, false>(net, perspective, king, acc, mailbox, hand);
+        refresh_from_cache_mode::<TILE, false>(net, perspective, king, acc, mailbox, planes, hand);
     }
 }
 
@@ -1215,6 +1240,7 @@ fn refresh_from_cache_mode<const TILE: bool, const INPLACE: bool>(
     king: Square,
     acc: &mut [i16; HALF_DIMS],
     mailbox: &[Option<Piece>; 81],
+    planes: &Planes,
     hand: &[[u8; 7]; 2],
 ) {
     REFRESH_CACHE.with(|cell| {
@@ -1226,6 +1252,7 @@ fn refresh_from_cache_mode<const TILE: bool, const INPLACE: bool>(
                     RefreshEntry {
                         values: [0; HALF_DIMS],
                         mailbox: [None; 81],
+                        planes: [[0; PieceKind::COUNT]; 2],
                         hand: [[0; 7]; 2],
                         valid: false,
                     };
@@ -1255,10 +1282,14 @@ fn refresh_from_cache_mode<const TILE: bool, const INPLACE: bool>(
             refresh_full_impl::<TILE>(net, perspective, king, target, mailbox, hand);
         } else {
             let mut columns = RefreshColumns::new();
-            for (i, (old, new)) in e.mailbox.iter().zip(mailbox.iter()).enumerate() {
-                if old == new {
-                    continue;
-                }
+            let mut changed = 0u128;
+            for (before, now) in e.planes.as_flattened().iter().zip(planes.as_flattened()) {
+                changed |= before ^ now;
+            }
+            while changed != 0 {
+                let i = changed.trailing_zeros() as usize;
+                changed &= changed - 1;
+                let (old, new) = (&e.mailbox[i], &mailbox[i]);
                 let sq = Square(i as u8);
                 if let Some(piece) = old
                     && let Some(f) = board_feature(king, sq, piece.kind, piece.color, perspective)
@@ -1301,6 +1332,7 @@ fn refresh_from_cache_mode<const TILE: bool, const INPLACE: bool>(
             e.values = *acc;
         }
         e.mailbox = *mailbox;
+        e.planes = *planes;
         e.hand = *hand;
         e.valid = true;
     });
@@ -1776,7 +1808,15 @@ mod tests {
                     let mut full = [0i16; HALF_DIMS];
                     let mut cached = [0i16; HALF_DIMS];
                     refresh_full(&NET, perspective, king, &mut full, &mailbox, &hand);
-                    refresh_from_cache(&NET, perspective, king, &mut cached, &mailbox, &hand);
+                    refresh_from_cache(
+                        &NET,
+                        perspective,
+                        king,
+                        &mut cached,
+                        &mailbox,
+                        &planes_of(&mailbox),
+                        &hand,
+                    );
                     assert_eq!(full, cached);
                 }
                 seed = seed
@@ -1963,6 +2003,7 @@ mod tests {
                     king,
                     &mut both[p],
                     &state.mailbox,
+                    &planes_of(&state.mailbox),
                     &state.hand,
                 );
                 assert_eq!(both[p], expected, "cache TILE={TILE}");
@@ -2078,6 +2119,7 @@ mod tests {
                     king,
                     &mut cached,
                     &state.mailbox,
+                    &planes_of(&state.mailbox),
                     &state.hand,
                 );
                 assert_eq!(full, cached);
@@ -2190,6 +2232,7 @@ mod tests {
                         king,
                         &mut cached,
                         &state.mailbox,
+                        &planes_of(&state.mailbox),
                         &state.hand,
                     );
                     assert_eq!(cached, expected);
@@ -2231,6 +2274,7 @@ mod tests {
                     king,
                     cached,
                     mailbox,
+                    &planes_of(mailbox),
                     hand,
                 );
             }
@@ -2555,6 +2599,7 @@ mod tests {
                         state.kings[p],
                         &mut acc[p],
                         mailbox,
+                        &planes_of(mailbox),
                         hand,
                     );
                 }

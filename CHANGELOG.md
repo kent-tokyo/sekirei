@@ -32,6 +32,9 @@ preserves older per-change notes.
 
 ### Changed
 
+- A HalfKP refresh after a king move finds the changed squares from the board's
+  occupancy sets instead of comparing all 81 squares
+  (`HalfKpAcc::refresh_perspective_planes`). Search results are unchanged.
 - The evaluation cache holds four times as many positions and remembers that a
   position has no mate in one, so a repeated position is neither re-evaluated
   nor re-probed for mate. Search results are unchanged.
