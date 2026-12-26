@@ -207,7 +207,7 @@ class Match:
             "positions_sha256": self.identities["positions"],
             "options1": [option_identity(o) for o in self.options1],
             "options2": [option_identity(o) for o in self.options2],
-            "byoyomi": None if args.time is not None else args.byoyomi,
+            "byoyomi": args.byoyomi,
             "time": args.time,
             "inc": None if args.time is None else args.inc,
             "sprt": list(args.sprt) if args.sprt else None,
@@ -256,7 +256,7 @@ class Match:
         ]
         if self.args.time is not None:
             cmd += ["--time", str(self.args.time), "--inc", str(self.args.inc)]
-        else:
+        if self.args.byoyomi is not None:
             cmd += ["--byoyomi", str(self.args.byoyomi)]
         for option in self.options1:
             cmd += ["--engine-option1", option]
@@ -350,8 +350,11 @@ class Match:
             "match_binary_sha256": self.identities["match_binary"],
             "positions": {"path": str(self.args.positions), "count": len(self.positions),
                           "sha256": self.identities["positions"]},
-            "time_control": ({"time_ms": self.args.time, "inc_ms": self.args.inc}
-                             if self.args.time is not None else {"byoyomi_ms": self.args.byoyomi}),
+            "time_control": {key: value for key, value in (
+                ("time_ms", self.args.time),
+                ("inc_ms", None if self.args.time is None else self.args.inc),
+                ("byoyomi_ms", self.args.byoyomi),
+            ) if value is not None},
             "concurrency": self.args.concurrency,
             "pairs_limit": self.args.pairs,
             "pairs_completed": self.completed,
@@ -474,8 +477,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--positions", type=Path, required=True,
                         help="start positions, one per line; pair i uses line i modulo the count")
     parser.add_argument("--pairs", type=int, required=True, help="maximum (or, without --sprt, exact) pair count")
-    parser.add_argument("--byoyomi", type=int, default=1000, help="ms per move (default 1000)")
-    parser.add_argument("--time", type=int, help="Fischer initial ms per side (replaces --byoyomi)")
+    parser.add_argument("--byoyomi", type=int,
+                        help="ms per move (default 1000); with --time, the byoyomi after it")
+    parser.add_argument("--time", type=int, help="main ms per side (Fischer, or byoyomi after it)")
     parser.add_argument("--inc", type=int, default=0, help="Fischer increment ms (with --time)")
     parser.add_argument("--max-moves", type=int, default=320)
     parser.add_argument("--sprt", type=parse_sprt, metavar="ELO0,ELO1",
@@ -492,6 +496,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--resume", action="store_true",
                         help="continue a cut-off run; refused if any condition changed")
     args = parser.parse_args(argv)
+    if args.time is None and args.byoyomi is None:
+        args.byoyomi = 1000
+    if args.byoyomi is not None and args.time is not None and args.inc:
+        parser.error("--byoyomi cannot be combined with --inc")
     if args.concurrency is None:
         args.concurrency = default_concurrency()
     if args.concurrency < 1 or args.pairs < 1:

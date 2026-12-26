@@ -1049,3 +1049,16 @@ fn write_verdict_sidecar_reports_an_unwritable_destination() {
         write_verdict_sidecar(missing_parent.to_str().unwrap(), "{\"method\":\"sprt\"}\n").is_err()
     );
 }
+
+#[test]
+fn main_time_then_byoyomi_accounting() {
+    // Main time is used first, then the byoyomi, which does not carry over.
+    assert_eq!(byoyomi_clock_after_move(1_000, 200, 300, 50), Some(700));
+    assert_eq!(byoyomi_clock_after_move(1_000, 200, 1_250, 50), Some(0));
+    assert_eq!(byoyomi_clock_after_move(1_000, 200, 1_251, 50), None);
+    assert_eq!(byoyomi_clock_after_move(0, 200, 200, 50), Some(0));
+    assert_eq!(
+        response_timeout_budget("go btime 3000 wtime 5000 byoyomi 100"),
+        response_timeout_budget("go byoyomi 5100")
+    );
+}

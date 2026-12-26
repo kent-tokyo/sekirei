@@ -1,0 +1,61 @@
+{
+  "schema": "sekirei.nnue-release-card.v2",
+  "model_id": "sekirei-halfkp-nn-r8",
+  "development_name": "candidate F (candF)",
+  "release_version": "0.5.8",
+  "artifact": {
+    "release_asset": "sekirei-halfkp-r8-v0.5.8.bin.xz",
+    "compression": "xz",
+    "compressed_sha256": "651f86c90202a0e4e04d7a45eb7014d712c7035388d6e084404c1ea0f8753811",
+    "compressed_bytes": 24576868,
+    "filename_after_decompression": "sekirei-halfkp-r8-v0.5.8.bin",
+    "sha256": "7fec7bc92b3d11c05f57468f544c959ed0feda0d6ecb7fb8c2dc615aa173f98b",
+    "bytes": 64216971,
+    "format": "HalfKP(Friend) 256x2-32-32",
+    "version_word": "0x7AF32F16",
+    "architecture_descriptor": "Sekirei HalfKP 256x2-32-32 own training (59176084 positions, lam 1.0, fact, mirror)",
+    "fv_scale": 24,
+    "nnue_output": "absolute"
+  },
+  "license": {
+    "spdx": "CC-BY-4.0",
+    "attribution": "Sekirei project (kent-tokyo), https://github.com/kent-tokyo/sekirei",
+    "notice": "NNUE-LICENSE.md"
+  },
+  "training": {
+    "teacher": "nn_r6 (sekirei-halfkp-r6-v0.5.0.bin, SHA-256 634bdf527e7306045c8278df1d5311777561dfb09c1ebe6829ff3f4d883cc469), FV_SCALE 24",
+    "external_teacher_used": false,
+    "generator": "gensfen example at commit 6f191f4, --depth 8 --nodes 12000 --random-plies 8 --max-ply 256, 3 workers, seed 10000*w+c per 2000-game chunk",
+    "positions_total": 60383618,
+    "positions_train": 59176084,
+    "positions_validation": 1207534,
+    "split": "2% validation by whole game (scripts/split_gensfen_by_game.py, seed 1), packed with halfkp_pack",
+    "trainer": "scripts/train_halfkp.py --fact --mirror at commit 66ead68, from scratch, 4 epochs, lr 5e-4, lam 1.0, scale 400, seed 1, CPU (4 vCPU); a random half of each batch is mirrored left to right",
+    "validation_loss_final": 0.009715,
+    "generated": "2026-11-28..2026-11-30 (data), 2026-12-25 (training)",
+    "data_retention": "packed training bins kept by the owner outside Git; the raw gensfen chunks were lost (see lineage)",
+    "lineage": "docs/nnue_lineage.md"
+  },
+  "evaluation": {
+    "standard_sprt": {
+      "opponent": "nn_r7 (SHA-256 fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f), same Sekirei binary (commit 023208f, SHA-256 c76133d3f29c530f78bbaac69bce995ea3dbdaee8ecba092463f9baf3d7d507b)",
+      "settings": "Threads 1, Hash 64, byoyomi 200 ms, docs/yardstick/sprt.sfen (SHA-256 baa6dc51...), paired SPRT elo0 0, elo1 10, alpha=beta=0.05",
+      "pairs": 731,
+      "games_w_d_l": "798-8-656",
+      "llr": 2.9858,
+      "elo": "+33.9 +/- 17.9",
+      "verdict": "H1_accepted",
+      "finished": "2026-12-25"
+    },
+    "yaneuraou_gauge": {
+      "status": "not_run"
+    }
+  },
+  "distribution": {
+    "availability": "github_release_asset",
+    "experimental_opt_in": false,
+    "default_evaluator": false,
+    "recommended_default": true
+  },
+  "scope": "Recommended weight from v0.5.8. Not embedded in the executables or crates (64 MB); the USI engine loads it without EvalFile once it is installed in a search path, and otherwise uses nn_r7 or material evaluation. The SPRT applies to its recorded native 1-thread settings; it is not an external rating or a WebAssembly/mobile qualification."
+}

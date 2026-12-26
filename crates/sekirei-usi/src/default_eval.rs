@@ -11,11 +11,14 @@
 //!
 //! 1. `SEKIREI_EVAL_FILE`: a path is used as the only candidate; `none` or
 //!    `material` disables discovery (an empty value counts as unset).
-//! 2. Next to the executable: `<exe dir>/sekirei-halfkp-r7-v0.5.6.bin`, then
+//! 2. Next to the executable: `<exe dir>/sekirei-halfkp-r8-v0.5.8.bin`, then
 //!    `<exe dir>/eval/nn.bin`.
 //! 3. The user data directory: `$XDG_DATA_HOME/sekirei/<file>`, else
 //!    `$HOME/.local/share/sekirei/<file>`, and on Windows
 //!    `%LOCALAPPDATA%\sekirei\<file>`.
+//! 4. The previous recommended weight (`sekirei-halfkp-r7-v0.5.6.bin`) in the
+//!    same directories, so an upgraded engine does not fall back to material
+//!    evaluation before the new file is installed.
 //!
 //! `scripts/install_default_weights.sh` downloads, verifies and installs the
 //! file into the data directory.
@@ -23,8 +26,11 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// File name of the recommended weight (`nn_r7`, released with v0.5.6).
-pub const DEFAULT_WEIGHT_FILE: &str = "sekirei-halfkp-r7-v0.5.6.bin";
+/// File name of the recommended weight (`nn_r8`, released with v0.5.8).
+pub const DEFAULT_WEIGHT_FILE: &str = "sekirei-halfkp-r8-v0.5.8.bin";
+/// Previous recommended weight (`nn_r7`), used only when the current one is
+/// not installed anywhere.
+pub const PREVIOUS_WEIGHT_FILE: &str = "sekirei-halfkp-r7-v0.5.6.bin";
 /// Environment variable that overrides or disables discovery.
 pub const ENV_EVAL_FILE: &str = "SEKIREI_EVAL_FILE";
 
@@ -82,29 +88,27 @@ pub fn candidates(env: &SearchEnv) -> Option<Vec<PathBuf>> {
         }
         return Some(vec![PathBuf::from(value)]);
     }
+    let mut dirs = Vec::new();
+    if let Some(xdg) = non_empty(&env.xdg_data_home) {
+        dirs.push(PathBuf::from(xdg).join("sekirei"));
+    } else if let Some(home) = non_empty(&env.home) {
+        dirs.push(PathBuf::from(home).join(".local/share/sekirei"));
+    }
+    if let Some(local) = non_empty(&env.local_app_data) {
+        dirs.push(PathBuf::from(local).join("sekirei"));
+    }
     let mut paths = Vec::new();
     if let Some(dir) = &env.exe_dir {
         paths.push(dir.join(DEFAULT_WEIGHT_FILE));
         paths.push(dir.join("eval").join("nn.bin"));
     }
-    if let Some(xdg) = non_empty(&env.xdg_data_home) {
-        paths.push(PathBuf::from(xdg).join("sekirei").join(DEFAULT_WEIGHT_FILE));
-    } else if let Some(home) = non_empty(&env.home) {
-        paths.push(
-            PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("sekirei")
-                .join(DEFAULT_WEIGHT_FILE),
-        );
-    }
-    if let Some(local) = non_empty(&env.local_app_data) {
-        paths.push(
-            PathBuf::from(local)
-                .join("sekirei")
-                .join(DEFAULT_WEIGHT_FILE),
-        );
-    }
+    paths.extend(dirs.iter().map(|dir| dir.join(DEFAULT_WEIGHT_FILE)));
+    paths.extend(
+        env.exe_dir
+            .iter()
+            .chain(&dirs)
+            .map(|dir| dir.join(PREVIOUS_WEIGHT_FILE)),
+    );
     Some(paths)
 }
 
@@ -141,6 +145,8 @@ mod tests {
                 PathBuf::from("/opt/sekirei/bin").join(DEFAULT_WEIGHT_FILE),
                 PathBuf::from("/opt/sekirei/bin/eval/nn.bin"),
                 PathBuf::from("/home/u/.local/share/sekirei").join(DEFAULT_WEIGHT_FILE),
+                PathBuf::from("/opt/sekirei/bin").join(PREVIOUS_WEIGHT_FILE),
+                PathBuf::from("/home/u/.local/share/sekirei").join(PREVIOUS_WEIGHT_FILE),
             ]
         );
     }
@@ -159,7 +165,7 @@ mod tests {
             paths[3],
             PathBuf::from("/win/sekirei").join(DEFAULT_WEIGHT_FILE)
         );
-        assert_eq!(paths.len(), 4);
+        assert_eq!(paths.len(), 7);
     }
 
     #[test]
@@ -172,7 +178,7 @@ mod tests {
             assert_eq!(discover(&e), Discovery::Disabled);
         }
         e.env_eval_file = Some("".into());
-        assert_eq!(candidates(&e).unwrap().len(), 3);
+        assert_eq!(candidates(&e).unwrap().len(), 5);
     }
 
     #[test]
@@ -180,7 +186,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut e = env();
         e.exe_dir = Some(dir.path().to_path_buf());
-        assert!(matches!(discover(&e), Discovery::NotFound(paths) if paths.len() == 3));
+        assert!(matches!(discover(&e), Discovery::NotFound(paths) if paths.len() == 5));
+        std::fs::write(dir.path().join(PREVIOUS_WEIGHT_FILE), b"x").unwrap();
+        assert_eq!(
+            discover(&e),
+            Discovery::Found(dir.path().join(PREVIOUS_WEIGHT_FILE))
+        );
         std::fs::create_dir(dir.path().join("eval")).unwrap();
         std::fs::write(dir.path().join("eval/nn.bin"), b"x").unwrap();
         assert_eq!(

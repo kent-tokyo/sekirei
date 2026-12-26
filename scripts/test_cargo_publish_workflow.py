@@ -183,7 +183,7 @@ class TokenScopeTests(unittest.TestCase):
 
     def test_secret_reference_is_scoped_to_publish_steps(self):
         text = WORKFLOW_PATH.read_text()
-        self.assertEqual(text.count("secrets.CARGO_REGISTRY_TOKEN"), 7)
+        self.assertEqual(text.count("secrets.CARGO_REGISTRY_TOKEN"), 9)
 
     def test_no_workflow_level_env(self):
         self.assertNotIn("env", _load())
