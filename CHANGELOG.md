@@ -28,6 +28,9 @@ preserves older per-change notes.
 
 ### Changed
 
+- The evaluation cache holds four times as many positions and remembers that a
+  position has no mate in one, so a repeated position is neither re-evaluated
+  nor re-probed for mate. Search results are unchanged.
 - `scripts/run_tournament_client.sh` checks the SHA-256 of the `--weights` file
   before it starts `sekirei-csa` (`WEIGHTS_SHA256` selects another weight).
 - The search sorts only the quiet moves that score at least `-3000 * depth`,
