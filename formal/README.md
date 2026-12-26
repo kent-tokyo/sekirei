@@ -13,6 +13,7 @@ bash scripts/check_tla_models.sh   # Javaが必要。TLCは固定版を自動取
 |---|---|---|
 | `LazySmpAbort` | `lazy_smp.rs`の停止フラグと排他、CSAの先読み（`protocol.rs`、`ponder.rs`） | 前の停止要求が次の探索に残らない。探索は同時に2つ走らない。先読みは必ず止まる |
 | `UsiSession` | `sekirei-usi`の`go`／`stop`／`ponderhit`／`position`（`engine.rs`、`session.rs`） | `bestmove`は1問に高々1回。先読み中と`position`後は送らない。待たれている問いには答える |
+| `CsaLink` | `sekirei-csa`の相手番の待ち（`--probe-link`） | 無言で切れた回線に気づいて、時間切れの前に再接続できる（障害は1回の待ちにつき1回） |
 | `CsaSession` | `sekirei-csa`の対局ループと対局の合間（`protocol/game.rs`） | サーバーの空行（接続維持）や終局通知がいつ来ても、行を取り違えない。手番がずれない。終局には必ず気付く |
 
 `モデル名.cfg`は成功が期待値です。`モデル名.<名前>.cfg`は反例が出ることを期待する
@@ -23,6 +24,8 @@ bash scripts/check_tla_models.sh   # Javaが必要。TLCは固定版を自動取
 | `LazySmpAbort.bug` | 自分の手を探索する前の停止フラグの解除（PR #346で抜け、#360で修正） |
 | `UsiSession.nogen` | 探索スレッドの世代確認 |
 | `UsiSession.gameover` | `gameover`での探索停止 |
+| `CsaLink.noprobe` | 接続の確認（回線が切れたまま待ち、時間切れになる） |
+| `CsaLink.noresume` | サーバーが再接続からの再開を受け付ける前提（短い瞬断でも切ると負ける） |
 | `CsaSession.echolf` | 自分の手の確認を待つ間の空行の読み飛ばし（PR #388で追加） |
 | `CsaSession.headerlf` | 対局の合間の空行の読み飛ばし |
 

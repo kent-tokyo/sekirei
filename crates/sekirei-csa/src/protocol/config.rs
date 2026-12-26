@@ -54,6 +54,24 @@ pub struct Config {
     pub active_receive_deadline_override: Option<Duration>,
     /// Soft diagnostic interval while an active-game read is pending.
     pub active_receive_poll: Duration,
+    /// Probe a silent connection while the opponent thinks (off by default).
+    pub link_probe: Option<LinkProbeTiming>,
+}
+
+/// When to probe a silent connection, and how long to wait for the reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkProbeTiming {
+    pub silence: Duration,
+    pub reply: Duration,
+}
+
+impl LinkProbeTiming {
+    /// CSA 1.2.1 3.4 forbids an LF within 30 s of the last line the server
+    /// received from us; the margin covers the network delay.
+    pub const DEFAULT: Self = Self {
+        silence: Duration::from_secs(40),
+        reply: Duration::from_secs(30),
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +202,7 @@ impl Default for Config {
             root_candidates: Vec::new(),
             active_receive_deadline_override: None,
             active_receive_poll: DEFAULT_ACTIVE_READ_POLL,
+            link_probe: None,
         }
     }
 }
