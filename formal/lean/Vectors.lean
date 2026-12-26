@@ -5,6 +5,7 @@ Writes inputs and the model's outputs to the files the Rust tests compare with:
 import Sekirei.TtPack
 import Sekirei.Hand
 import Sekirei.TimeBudget
+import Sekirei.Nnue
 
 open Sekirei
 
@@ -71,4 +72,5 @@ def main (args : List String) : IO Unit := do
     IO.FS.writeFile s!"{dir}/{name}" (String.intercalate "\n" lines ++ "\n")
   write "tt.txt" ((List.range 400).mapM (fun _ => ttLine) |>.run' 1)
   write "hand.txt" (handLines 600 |>.run' 2)
+  write "nnue.txt" [s!"{Nnue.maxBias 256}", s!"{Nnue.maxBias 512}"]
   write "time.txt" (((List.range 300).mapM (fun _ => timeLines) |>.run' 3).flatten)

@@ -12,6 +12,7 @@ on:
       - "crates/sekirei-core/src/tt.rs"
       - "crates/sekirei-core/src/hand.rs"
       - "crates/sekirei-core/src/time_budget.rs"
+      - "crates/sekirei-nnue/src/halfkp.rs"
       - "crates/sekirei-core/tests/lean_vectors/**"
       - "crates/sekirei-core/src/lazy_smp.rs"
       - "crates/sekirei-usi/src/main.rs"

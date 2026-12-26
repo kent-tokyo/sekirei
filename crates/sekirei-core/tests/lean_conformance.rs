@@ -46,6 +46,14 @@ fn hand_counts_match_the_lean_model() {
 }
 
 #[test]
+fn nnue_bias_limit_matches_the_lean_model() {
+    // One line per supported transformer width: 256, then 512.
+    let limits = numbers(&include_str!("lean_vectors/nnue.txt").replace('\n', " "));
+    let limit = limits[usize::from(sekirei_core::halfkp::HALF_DIMS == 512)];
+    assert_eq!(sekirei_core::halfkp::MAX_BIAS as u64, limit);
+}
+
+#[test]
 fn time_budgets_match_the_lean_model() {
     let mut checked = 0;
     for line in include_str!("lean_vectors/time.txt").lines() {

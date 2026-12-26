@@ -12,6 +12,12 @@ preserves older per-change notes.
   which makes it about 4% faster on an Apple M4 (non-regression SPRT passed,
   +13.7±13.4 Elo).
 
+### Fixed
+
+- A HalfKP file whose dense-layer bias could overflow the `i32` layer sum is
+  now rejected on load (`halfkp::MAX_BIAS`); no distributed network is near
+  the limit.
+
 ## [0.5.8] – 2026-12-26
 
 Version 0.5.8 publishes `nn_r8` as the recommended weight: it beat `nn_r7` by
