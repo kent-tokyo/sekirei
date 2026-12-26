@@ -17,6 +17,9 @@ preserves older per-change notes.
 
 ### Fixed
 
+- `sekirei-csa` ignores a keep-alive LF between games. Before, one after an
+  aborted game made the client take that game's late result as a protocol
+  error, and it stopped the idle status updates.
 - `sekirei-csa` sends each move in one packet without delay (`TCP_NODELAY`);
   the line end could wait for the server's acknowledgement on our clock. A
   connection attempt now gives up after 10 seconds.

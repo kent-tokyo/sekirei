@@ -3193,6 +3193,111 @@ fn delayed_result_after_aborted_game_is_consumed_before_next_summary() {
 }
 
 #[test]
+fn keep_alive_lines_before_a_delayed_result_are_ignored() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(FAKE_SERVER_READ_TIMEOUT))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut line = String::new();
+
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("LOGIN test "));
+        writer.write_all(b"LOGIN: test OK\n").unwrap();
+        writer.flush().unwrap();
+
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("%%GAME delayed-terminal"));
+        writer
+            .write_all(
+                b"Game_ID:delayed-terminal-1\nYour_Turn:-\nTotal_Time:1\nByoyomi:1\nEND Game_Summary\nBEGIN Position\nPI\nEND Position\nSTART:delayed-terminal-1\n",
+            )
+            .unwrap();
+        writer.flush().unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("AGREE:delayed-terminal-1"));
+        writer.write_all(b"+7776FU\n").unwrap();
+        writer.flush().unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with('-'));
+        writer.write_all(b"#CHUDAN\n").unwrap();
+        writer.flush().unwrap();
+        thread::sleep(Duration::from_millis(10));
+        // Keep-alive LFs, then the result of the game already aborted.
+        writer.write_all(b"\n\n#LOSE\n").unwrap();
+        writer.flush().unwrap();
+
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("%%GAME delayed-terminal"));
+        writer
+            .write_all(
+                b"Game_ID:delayed-terminal-2\nYour_Turn:-\nTotal_Time:1\nByoyomi:1\nEND Game_Summary\nBEGIN Position\nPI\nEND Position\nSTART:delayed-terminal-2\n",
+            )
+            .unwrap();
+        writer.flush().unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("AGREE:delayed-terminal-2"));
+        writer.write_all(b"+7776FU\n").unwrap();
+        writer.flush().unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with('-'));
+        writer.write_all(b"#WIN\n").unwrap();
+        writer.flush().unwrap();
+    });
+
+    let root = unique_test_directory("protocol-keep-alive-terminal");
+    let record_dir = root.join("records");
+    fs::create_dir_all(&record_dir).unwrap();
+    let status_file = root.join("status.json");
+    let config = Config {
+        server: "127.0.0.1".into(),
+        port,
+        user: "test".into(),
+        password: "secret".into(),
+        game_id: "delayed-terminal".into(),
+        keep_alive: true,
+        max_games: Some(2),
+        max_depth: 1,
+        resign_score: -sekirei_core::search::MATE_SCORE,
+        record_dir: record_dir.clone(),
+        status_file: Some(status_file.clone()),
+        ..Config::default()
+    };
+    let mut client = CsaClient::connect_with_progress(config, 0).unwrap();
+    let mut completed_attempts = 0;
+    client.run(&mut completed_attempts).unwrap();
+    server.join().unwrap();
+
+    assert_eq!(completed_attempts, 2);
+    assert!(!client.has_terminal_client_error());
+    let status: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(status_file).unwrap()).unwrap();
+    assert_eq!(status["terminal_stop_reason"], "max_games_reached");
+    let mut records: Vec<PathBuf> = fs::read_dir(&record_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    records.sort();
+    assert_eq!(records.len(), 2);
+    let first = fs::read_to_string(&records[0]).unwrap();
+    let second = fs::read_to_string(&records[1]).unwrap();
+    assert!(first.contains("#CHUDAN"));
+    assert!(!first.contains("#LOSE"));
+    assert!(second.contains("#WIN"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn duplicate_final_result_fails_closed_before_the_next_game() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
