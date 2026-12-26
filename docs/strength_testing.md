@@ -156,6 +156,7 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2026-12-26 | quiet手を深さに応じた点数以上だけ並べ替える高速化（r6、非退行`-10,0`、M4で+4.0±1.4% NPS） | H1採択（LLR +2.96） → 採用 | 1,297 | +13.7±13.4 | [#379](https://github.com/kent-tokyo/sekirei/pull/379)（`3969784` vs `b2876a6`、GitHub Actionsの実行51818515977） |
 | 2026-12-26 | USIとcoreのsearch.rs・movegen.rsのファイル分割（非退行`-10,0`。固定ノード探索の結果は一致） | 上限時間で未決着（LLR +1.03）。再開は実行機のCPU不一致で失敗 → ユーザー判断で今回だけSPRTなしで採用 | 2,131 | +0.6±10.4 | [#374](https://github.com/kent-tokyo/sekirei/pull/374)（`9e396e2` vs `17b3cf4`、GitHub Actions run 51776336459） |
 | 2026-12-27 | SEARCH_V2のquiet手の並べ替えに、安い駒の利きを使う（取られるマスへの手を後回し、当たりの駒を逃がす手を先に。r6） | H1採択（LLR +2.98） → 採用 | 1,489 | +18.9±12.5 | [#407](https://github.com/kent-tokyo/sekirei/pull/407)（`3fdc149` vs `6beba95`、クラウドで`--resume`を使い実行） |
+| 2026-12-27 | 持ち時間のある対局で、最善手の安定度と評価値の下降に応じてsoft limitを伸縮する（`TM_MODE` 1、r6、持ち時間9秒＋加算0.05秒） | H1採択（LLR +2.95） → 採用 | 2,574 | +10.7±9.5 | [#406](https://github.com/kent-tokyo/sekirei/pull/406)（`1cc1124` vs `6beba95`、GitHub Actions run 51931731220） |
 
 ## 未決定の項目
 
