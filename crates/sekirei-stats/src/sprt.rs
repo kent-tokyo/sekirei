@@ -23,11 +23,11 @@ pub struct Sprt {
 }
 
 impl Default for Sprt {
-    /// The standard strength test: elo0=0, elo1=5, alpha=beta=0.05.
+    /// The standard strength test: elo0=0, elo1=10, alpha=beta=0.05.
     fn default() -> Self {
         Self {
             elo0: 0.0,
-            elo1: 5.0,
+            elo1: 10.0,
             alpha: 0.05,
             beta: 0.05,
         }
