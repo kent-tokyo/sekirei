@@ -34,6 +34,8 @@ preserves older per-change notes.
 - A HalfKP file whose dense-layer bias could overflow the `i32` layer sum is
   now rejected on load (`halfkp::MAX_BIAS`); no distributed network is near
   the limit.
+- The speculative search (`SpecTopN` above 0, or MultiPV analysis) now
+  re-bases a mate score read from the table to the current ply.
 
 ## [0.5.8] – 2026-12-26
 

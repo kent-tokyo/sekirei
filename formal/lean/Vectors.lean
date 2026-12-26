@@ -6,6 +6,7 @@ import Sekirei.TtPack
 import Sekirei.Hand
 import Sekirei.TimeBudget
 import Sekirei.Nnue
+import Sekirei.MateScore
 
 open Sekirei
 
@@ -66,6 +67,17 @@ def timeLines : StateM UInt64 (List String) := do
     s!"legacy {time} {inc} {fischer} {Time.csaLegacy time inc (fischer = 1)}",
     s!"reserve {time} {inc} {Time.csaBankReserve time inc}"]
 
+/-- `score storePly readPly stored read`, over both mate ranges and their edges. -/
+def mateLines : List String := Id.run do
+  let mut out := []
+  for s in [0, 1, 30000, 898999, 899000, 899001, 899995, 900000] do
+    for score in [(s : Int), -(s : Int)] do
+      for p in [0, 1, 7, 100] do
+        for q in [0, 3, 90] do
+          let stored := MateScore.toTt score p
+          out := s!"{score} {p} {q} {stored} {MateScore.fromTt stored q}" :: out
+  pure out.reverse
+
 def main (args : List String) : IO Unit := do
   let dir := args.headD "."
   let write (name : String) (lines : List String) :=
@@ -73,4 +85,5 @@ def main (args : List String) : IO Unit := do
   write "tt.txt" ((List.range 400).mapM (fun _ => ttLine) |>.run' 1)
   write "hand.txt" (handLines 600 |>.run' 2)
   write "nnue.txt" [s!"{Nnue.maxBias 256}", s!"{Nnue.maxBias 512}"]
+  write "mate.txt" mateLines
   write "time.txt" (((List.range 300).mapM (fun _ => timeLines) |>.run' 3).flatten)

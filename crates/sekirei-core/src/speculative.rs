@@ -235,19 +235,21 @@ fn spec_alpha_beta(
     if let Some(e) = state.tt.probe(hash)
         && u32::from(e.depth) >= depth
     {
+        // Mate scores are stored relative to the position: re-base to this ply.
+        let score = crate::search::score_from_tt(e.score, ply);
         match e.bound {
-            Bound::Exact => return e.score,
+            Bound::Exact => return score,
             Bound::Lower => {
-                if e.score >= beta {
-                    return e.score;
+                if score >= beta {
+                    return score;
                 }
-                if e.score > alpha {
-                    alpha = e.score;
+                if score > alpha {
+                    alpha = score;
                 }
             }
             Bound::Upper => {
-                if e.score <= alpha {
-                    return e.score;
+                if score <= alpha {
+                    return score;
                 }
             }
         }
@@ -638,6 +640,41 @@ mod tests {
              was {decoded}, expected {expected})",
             entry.score
         );
+    }
+
+    #[test]
+    fn a_stored_mate_is_rebased_to_the_reading_ply() {
+        let state = spec_state();
+        let abort = AtomicBool::new(false);
+        let mut board = Board::from_sfen(MATE_IN_1_SFEN).unwrap();
+        let mut search =
+            |ply| spec_alpha_beta(&state, &abort, &mut board, -1_000_000, 1_000_000, 4, ply);
+        let first = search(5);
+        // The second call answers from the entry the first one stored.
+        assert_eq!(search(2), first + 3);
+    }
+
+    #[test]
+    fn tt_score_conversion_matches_the_lean_model() {
+        let mut checked = 0;
+        for line in include_str!("../tests/lean_vectors/mate.txt").lines() {
+            let n: Vec<i32> = line.split(' ').map(|f| f.parse().unwrap()).collect();
+            let [score, store, read, stored, decoded] = n[..] else {
+                panic!("bad line: {line}");
+            };
+            assert_eq!(
+                crate::search::score_to_tt(score, store as u32),
+                stored,
+                "{line}"
+            );
+            assert_eq!(
+                crate::search::score_from_tt(stored, read as u32),
+                decoded,
+                "{line}"
+            );
+            checked += 1;
+        }
+        assert!(checked > 100);
     }
 
     // C: ordinary (non-mate-range) scores must be completely unaffected -- score_to_tt/
