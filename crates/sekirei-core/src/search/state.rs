@@ -2,19 +2,27 @@
 
 use super::*;
 
-pub(super) const EVAL_CACHE_ENTRIES: usize = 1 << 16;
+pub(super) const EVAL_CACHE_ENTRIES: usize = 1 << 18;
 
+/// `key ^ data` beside `data`, as in the transposition table: a reader that
+/// races a writer sees words that do not match and misses.
 pub(super) struct EvalCacheSlot {
-    pub(super) sequence: AtomicU64,
-    pub(super) hash: AtomicU64,
-    pub(super) score: AtomicI32,
+    pub(super) key: AtomicU64,
+    pub(super) data: AtomicU64,
+}
+
+const EVAL_CACHE_VALID: u64 = 1 << 63;
+const EVAL_CACHE_NO_MATE: u64 = 1 << 32;
+
+/// What is known about a position besides its search result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CachedEval {
+    pub(super) score: i32,
+    /// `mate_in_one` found nothing here.
+    pub(super) no_mate_in_one: bool,
 }
 
 /// Exact, nonblocking cache for repeated NNUE static evaluations.
-///
-/// The sequence guard makes a concurrent overwrite a miss rather than a
-/// mixed hash/score hit. Writers that lose the per-slot CAS simply skip the
-/// optional store, so search workers never wait for one another.
 pub(super) struct EvalCache {
     pub(super) slots: Box<[EvalCacheSlot]>,
     pub(super) mask: usize,
@@ -24,9 +32,8 @@ impl EvalCache {
     pub(super) fn new() -> Self {
         let slots = (0..EVAL_CACHE_ENTRIES)
             .map(|_| EvalCacheSlot {
-                sequence: AtomicU64::new(0),
-                hash: AtomicU64::new(0),
-                score: AtomicI32::new(0),
+                key: AtomicU64::new(0),
+                data: AtomicU64::new(0),
             })
             .collect::<Vec<_>>()
             .into_boxed_slice();
@@ -42,49 +49,29 @@ impl EvalCache {
     }
 
     #[inline]
-    pub(super) fn probe(&self, hash: u64) -> Option<i32> {
+    pub(super) fn probe(&self, hash: u64) -> Option<CachedEval> {
         let slot = self.slot(hash);
-        let before = slot.sequence.load(Ordering::Acquire);
-        if before == 0 || before & 1 != 0 {
-            return None;
-        }
-        let stored_hash = slot.hash.load(Ordering::Relaxed);
-        let score = slot.score.load(Ordering::Relaxed);
-        // An acquire load orders operations after itself, but it does not keep
-        // the preceding payload loads from moving past the validation load.
-        // The fence completes the seqlock read protocol before we re-read the
-        // sequence, so a concurrent overwrite is always observed as a miss.
-        fence(Ordering::Acquire);
-        let after = slot.sequence.load(Ordering::Relaxed);
-        (before == after && after & 1 == 0 && stored_hash == hash).then_some(score)
+        let data = slot.data.load(Ordering::Relaxed);
+        let key = slot.key.load(Ordering::Relaxed);
+        (data & EVAL_CACHE_VALID != 0 && key ^ data == hash).then_some(CachedEval {
+            score: data as u32 as i32,
+            no_mate_in_one: data & EVAL_CACHE_NO_MATE != 0,
+        })
     }
 
     #[inline]
-    pub(super) fn store(&self, hash: u64, score: i32) {
+    pub(super) fn store(&self, hash: u64, entry: CachedEval) {
         let slot = self.slot(hash);
-        let sequence = slot.sequence.load(Ordering::Relaxed);
-        if sequence & 1 != 0
-            || slot
-                .sequence
-                .compare_exchange_weak(
-                    sequence,
-                    sequence.wrapping_add(1),
-                    Ordering::AcqRel,
-                    Ordering::Relaxed,
-                )
-                .is_err()
-        {
-            return;
-        }
-        slot.hash.store(hash, Ordering::Relaxed);
-        slot.score.store(score, Ordering::Relaxed);
-        slot.sequence
-            .store(sequence.wrapping_add(2), Ordering::Release);
+        let data = EVAL_CACHE_VALID
+            | u64::from(entry.no_mate_in_one) << 32
+            | u64::from(entry.score as u32);
+        slot.key.store(hash ^ data, Ordering::Relaxed);
+        slot.data.store(data, Ordering::Relaxed);
     }
 
     pub(super) fn clear(&self) {
         for slot in &self.slots {
-            slot.sequence.store(0, Ordering::Relaxed);
+            slot.data.store(0, Ordering::Relaxed);
         }
     }
 }
@@ -131,33 +118,58 @@ impl SearchState {
 /// performed outside an explicitly requested cost profile.
 #[inline]
 pub(super) fn evaluate_for_search(state: &SearchState, board: &mut Board) -> i32 {
+    let cached = probe_eval_cache(state, board);
+    evaluate_with_cached(state, board, cached, false)
+}
+
+/// Look the position up in the evaluation cache.
+#[inline]
+pub(super) fn probe_eval_cache(state: &SearchState, board: &Board) -> Option<CachedEval> {
+    let cache = state.eval_cache.as_ref()?;
+    if let Some(diagnostics) = state.counters() {
+        diagnostics
+            .eval_cache_probes
+            .fetch_add(1, Ordering::Relaxed);
+    }
+    cache.probe(evaluation_cache_key(board.hash()))
+}
+
+/// [`evaluate_for_search`] after [`probe_eval_cache`]. `no_mate_in_one`: the
+/// caller searched this position for a mate in one and found none.
+#[inline]
+pub(super) fn evaluate_with_cached(
+    state: &SearchState,
+    board: &mut Board,
+    cached: Option<CachedEval>,
+    no_mate_in_one: bool,
+) -> i32 {
     let _timer = state.timer(|d| &d.static_evaluation_ns);
     if let Some(diagnostics) = state.counters() {
         diagnostics
             .static_evaluations
             .fetch_add(1, Ordering::Relaxed);
+        if cached.is_some() {
+            diagnostics.eval_cache_hits.fetch_add(1, Ordering::Relaxed);
+        }
     }
+    let score = match cached {
+        Some(entry) if entry.no_mate_in_one || !no_mate_in_one => return entry.score,
+        Some(entry) => entry.score,
+        None => {
+            board.materialize_hkp();
+            evaluate(board)
+        }
+    };
     if let Some(cache) = &state.eval_cache {
-        if let Some(diagnostics) = state.counters() {
-            diagnostics
-                .eval_cache_probes
-                .fetch_add(1, Ordering::Relaxed);
-        }
-        let key = evaluation_cache_key(board.hash());
-        if let Some(score) = cache.probe(key) {
-            if let Some(diagnostics) = state.counters() {
-                diagnostics.eval_cache_hits.fetch_add(1, Ordering::Relaxed);
-            }
-            return score;
-        }
-        board.materialize_hkp();
-        let score = evaluate(board);
-        cache.store(key, score);
-        score
-    } else {
-        board.materialize_hkp();
-        evaluate(board)
+        cache.store(
+            evaluation_cache_key(board.hash()),
+            CachedEval {
+                score,
+                no_mate_in_one,
+            },
+        );
     }
+    score
 }
 
 /// Keep the qsearch mate probe unchanged while measuring only its own cost.

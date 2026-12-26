@@ -34,8 +34,8 @@ use super::heuristics::{CorrKeys, HistoryTable};
 use super::params as p;
 use super::{
     MATE_SCORE, SearchHistory, SearchState, TtEntry, current_move_at, cut_at, evaluate_for_search,
-    play, probe_tt_for_search_pv, quiescence_with_pending, repetition_score, score_from_tt,
-    score_to_tt, store_tt_for_search_pv, useless_non_promotion,
+    evaluate_with_cached, play, probe_eval_cache, probe_tt_for_search_pv, quiescence_with_pending,
+    repetition_score, score_from_tt, score_to_tt, store_tt_for_search_pv, useless_non_promotion,
 };
 use crate::board::{Board, QuietHalfKpToken};
 use crate::color::Color;
@@ -1723,11 +1723,15 @@ fn node(
         return tt_score;
     }
 
+    let cached = if in_check {
+        None
+    } else {
+        probe_eval_cache(state, board)
+    };
     // A mate in one ends the node.
-    if !in_check
-        && excluded.is_none()
-        && !tt_hit
-        && p::V2_DIAG() & 4 == 0
+    let probe_mate = !in_check && excluded.is_none() && !tt_hit && p::V2_DIAG() & 4 == 0;
+    if probe_mate
+        && !cached.is_some_and(|entry| entry.no_mate_in_one)
         && let Some(mate_move) = mate_in_one(board)
     {
         diag(state, entry_depth, 6);
@@ -1755,7 +1759,7 @@ fn node(
     let (static_eval, eval) = if in_check {
         (NO_EVAL, NO_EVAL)
     } else {
-        let raw = evaluate_for_search(state, board);
+        let raw = evaluate_with_cached(state, board, cached, probe_mate);
         let keys = CorrKeys::of(board, stm);
         let mut c = state.history.correction(keys);
         if p::V2_CORR_CONT_W() != 0 {
