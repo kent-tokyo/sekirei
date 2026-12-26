@@ -106,4 +106,63 @@ theorem csaBankReserve_within_balance (main inc : Nat) :
   · simp only []
     omega
 
+/-! ## A whole game
+
+`lag` is what a move costs beyond its hard limit: search overshoot, transport
+and the server's rounding up of the consumed time. -/
+
+/-- A Fischer game from our side: `time` is the main time before the increment
+of the move about to be played, as in `clock_after_echo`. -/
+inductive Fischer (inc overhead percent lag : Nat) : Nat → List Nat → Prop
+  | done (time) : Fischer inc overhead percent lag time []
+  | move (time used rest) (mtg : Option Nat)
+      (within : used ≤ (clockLimits time inc 0 mtg overhead percent).hard + lag)
+      (next : Fischer inc overhead percent lag (time + inc - used) rest) :
+      Fischer inc overhead percent lag time (used :: rest)
+
+/-- Every move was made within the balance it had. -/
+def neverFlags (inc : Nat) : Nat → List Nat → Prop
+  | _, [] => True
+  | time, used :: rest => used ≤ time + inc ∧ neverFlags inc (time + inc - used) rest
+
+theorem fischer_move (time inc overhead percent lag used : Nat) (mtg : Option Nat)
+    (hp : percent > 0) (hlag : lag ≤ overhead) (hinc : lag + 20 ≤ inc)
+    (start : overhead + 20 ≤ time + inc)
+    (within : used ≤ (clockLimits time inc 0 mtg overhead percent).hard + lag) :
+    used ≤ time + inc ∧ overhead + 20 ≤ time + inc - used + inc := by
+  have h := hard_within_fischer_balance time inc overhead percent mtg hp
+  have hs : satAdd time inc ≤ time + inc := by
+    unfold satAdd cap; omega
+  omega
+
+/-- With an increment of at least `lag + 20` ms and `lag` covered by the
+overhead, a game of any length never runs out of time. -/
+theorem fischer_never_flags (inc overhead percent lag : Nat) (hp : percent > 0)
+    (hlag : lag ≤ overhead) (hinc : lag + 20 ≤ inc) (time : Nat) (moves : List Nat)
+    (start : overhead + 20 ≤ time + inc)
+    (game : Fischer inc overhead percent lag time moves) :
+    neverFlags inc time moves := by
+  induction game with
+  | done _ => trivial
+  | move time used rest mtg within _ ih =>
+    have h := fischer_move time inc overhead percent lag used mtg hp hlag hinc start within
+    exact ⟨h.1, ih h.2⟩
+
+/-- In byoyomi every single move fits, whatever main time is left, once the
+period covers the overhead plus the 50 ms floor. -/
+theorem byoyomi_never_flags (time inc byo overhead percent lag used : Nat)
+    (mtg : Option Nat) (hb : overhead + 50 ≤ byo) (hu : byo ≤ 2 ^ 64 - 1)
+    (hlag : lag ≤ overhead)
+    (within : used ≤ (clockLimits time inc byo mtg overhead percent).hard + lag) :
+    used ≤ time + byo := by
+  have h := hard_within_byoyomi time inc byo overhead percent mtg (by omega)
+  have hs : byo ≤ satAdd time byo ∧ satAdd time byo ≤ time + byo := by
+    unfold satAdd cap; omega
+  omega
+
+/-- Without an increment no such guarantee exists: the 20 ms floor spends
+what is left. -/
+theorem sudden_death_can_flag :
+    (clockLimits 10 0 0 none 200 75).hard = 20 := by decide
+
 end Sekirei.Time
