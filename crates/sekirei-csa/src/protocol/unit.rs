@@ -91,8 +91,8 @@ use super::time_control::{CsaTimeControl, CsaTimeControlSet, parse_decimal, pars
 use super::{
     AnalysisLog, BetweenGameReceiveWindow, Color, Config, CsaClient, EnteringKingRule,
     EvaluationMode, FischerTimePolicy, GameRecord, GameResult, HistoryClock, KachiAttribution,
-    RecordMetadata, RootCandidateRecord, RuntimeStatusDetails, ServerDialect, ServerLine,
-    SideClock, TOURNAMENT_MAX_PLIES, ThinkResult, TimePolicy, advance_tournament_ply,
+    LinkProbeTiming, RecordMetadata, RootCandidateRecord, RuntimeStatusDetails, ServerDialect,
+    ServerLine, SideClock, TOURNAMENT_MAX_PLIES, ThinkResult, TimePolicy, advance_tournament_ply,
     attribute_server_kachi, bare_server_move, classify_server_line, clock_after_echo, clock_line,
     clocks_after_position_history, csa_fischer_bank_reserve_budget_ms, csa_search_limits,
     csa_think_budget_ms, current_timestamp_ms, game_result_name, json_string,
@@ -3771,4 +3771,88 @@ fn pondering_fills_the_table_for_the_predicted_reply_and_stops() {
     }
     // Returns only after the unlimited search has stopped.
     drop(ponder);
+}
+
+/// Plays one game in which the opponent moves first and never does. The fake
+/// server answers `replies` probes, then stays silent for `silent_for` before
+/// ending the game. Returns the client's result and the probes it sent.
+fn probe_link_session(replies: usize, silent_for: Duration) -> (io::Result<()>, usize) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(FAKE_SERVER_READ_TIMEOUT))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        writer.write_all(b"LOGIN:test OK\n").unwrap();
+        writer
+            .write_all(b"BEGIN Game_Summary\nProtocol_Version:1.2\nProtocol_Mode:Server\nFormat:Shogi 1.0\nGame_ID:probe\nName+:other\nName-:test\nYour_Turn:-\nTo_Move:+\nBEGIN Time\nTime_Unit:1sec\nTotal_Time:600\nIncrement:5\nEND Time\nBEGIN Position\nPI\n+\nEND Position\nEND Game_Summary\n")
+            .unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        writer.write_all(b"START:probe\n").unwrap();
+        let mut probes = 0;
+        for _ in 0..replies {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line, "\n");
+            probes += 1;
+            writer.write_all(b"\n").unwrap();
+        }
+        thread::sleep(silent_for);
+        let _ = writer.write_all(b"#CHUDAN\n");
+        let _ = writer.shutdown(std::net::Shutdown::Write);
+        loop {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) if line == "\n" => probes += 1,
+                Ok(_) => {}
+            }
+        }
+        probes
+    });
+
+    let root = unique_test_directory("protocol-probe-link");
+    let config = Config {
+        server: "127.0.0.1".into(),
+        port,
+        dialect: ServerDialect::Csa,
+        user: "test".into(),
+        password: "secret".into(),
+        max_depth: 1,
+        record_dir: root.clone(),
+        link_probe: Some(LinkProbeTiming {
+            silence: Duration::from_millis(100),
+            reply: Duration::from_millis(500),
+        }),
+        ..Config::default()
+    };
+    let mut client = CsaClient::connect_with_progress(config, 0).unwrap();
+    let result = client.run(&mut 0);
+    drop(client);
+    let probes = server.join().unwrap();
+    let _ = fs::remove_dir_all(root);
+    (result, probes)
+}
+
+#[test]
+fn link_probe_drops_a_server_that_stops_answering() {
+    let (result, probes) = probe_link_session(2, Duration::from_secs(2));
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(error.to_string().contains("keep-alive probes"), "{error}");
+    assert_eq!(probes, 3);
+}
+
+/// A server that never replies to an LF is not dropped, and is sent only one.
+#[test]
+fn link_probe_waits_on_a_server_that_never_answers() {
+    let (result, probes) = probe_link_session(0, Duration::from_secs(1));
+    result.unwrap();
+    assert_eq!(probes, 1);
 }

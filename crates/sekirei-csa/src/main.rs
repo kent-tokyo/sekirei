@@ -30,6 +30,8 @@
 //!   --max-games <n>    stop after n completed game attempts (requires --loop)
 //!   --completed-attempts <n> resume a bounded batch from an earlier process
 //!   --active-receive-deadline-seconds <n> override the per-response active-game silence bound
+//!   --probe-link       while the opponent thinks, send an LF after 40 s of
+//!                      silence; exit if a server that answered before stops
 //! ```
 
 mod moves;
@@ -38,8 +40,8 @@ mod protocol;
 use std::time::Duration;
 
 use protocol::{
-    Config, CsaClient, EvaluationMode, FischerTimePolicy, ServerDialect, TimePolicy,
-    write_reconnect_exhausted_progress, write_runtime_status_progress,
+    Config, CsaClient, EvaluationMode, FischerTimePolicy, LinkProbeTiming, ServerDialect,
+    TimePolicy, write_reconnect_exhausted_progress, write_runtime_status_progress,
 };
 use sekirei_core::entering_king::EnteringKingRule;
 
@@ -445,6 +447,9 @@ fn parse_args_with_args(argv: Vec<String>) -> Result<Config, String> {
                     .parse::<u32>()
                     .map_err(|error| format!("--completed-attempts: {error}"))?;
             }
+            "--probe-link" => {
+                cfg.link_probe = Some(LinkProbeTiming::DEFAULT);
+            }
             "--active-receive-deadline-seconds" => {
                 i += 1;
                 let seconds = arg(&argv, i)?
@@ -656,6 +661,7 @@ fn print_usage() {
     sekirei_core::elog!("  --completed-attempts <n> resume a bounded batch (requires --loop)");
     sekirei_core::elog!(
         "  --active-receive-deadline-seconds <n> active-game response deadline override (1..=2400)"
+        "  --probe-link       send an LF to a silent server while the opponent thinks"
     );
 }
 

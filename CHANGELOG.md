@@ -11,6 +11,10 @@ preserves older per-change notes.
 - `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament
   servers such as the WCSC's, which forfeits a program that sends anything
   else. The default still asks Floodgate for games with `%%GAME`.
+- `sekirei-csa --probe-link` (off by default) sends an LF after 40 s of silence
+  while the opponent thinks, and exits if a server that answered before stops,
+  so that the restart script can resume the game. Use it only with a server
+  that lets a new login resume.
 - `scripts/run_tournament_client.sh` runs `sekirei-csa` with the WCSC settings
   and restarts it after a lost connection.
 - `sekirei-csa` shows each side's total consumed time after every move.
