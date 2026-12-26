@@ -82,6 +82,10 @@ impl CsaClient {
             } else {
                 self.recv_between_games(&between_game_window, BETWEEN_GAME_READ_POLL)?
             };
+            if line.is_empty() {
+                // A keep-alive LF is not the start of the next header.
+                continue;
+            }
             if let Some(rejected) = line.strip_prefix("REJECT:") {
                 let rejected_id = rejected.split_once(" by ").map_or(rejected, |(id, _)| id);
                 if !summary_validated || rejected_id != game_summary_id {
