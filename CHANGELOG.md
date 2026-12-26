@@ -6,21 +6,21 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
-### Changed
+## [0.5.8] – 2026-12-26
 
-- The search computes a node's HalfKP accumulator only when the node is
-  evaluated and takes it back on undo without copying. Searches are identical.
-  `Board::hkp` is now a `Box<HalfKpAcc>`, and after `do_move_for_search` call
-  `Board::materialize_hkp` before reading it.
-- The repetition filter sets two bits per position, so the search scans its
-  history less often (about 0.5% faster, same results). The
-  `repetition_filter2` feature now has no effect.
-- `sekirei-wasm` is built with WebAssembly SIMD. With a network loaded the
-  search is about 1.4 times faster and returns the same results; browsers
-  without SIMD (Safari before 16.4) can no longer load the package.
+Version 0.5.8 publishes `nn_r8` as the recommended weight: it beat `nn_r7` by
++33.9±17.9 Elo in the standard SPRT. It also retunes the search
+(+22.7±10.6 Elo, measured with r6), makes the engine use its main time in
+byoyomi games, and searches faster with a HalfKP network. `sekirei-types` and
+`sekirei-nnue` are published on crates.io for the first time.
 
 ### Added
 
+- Release asset `sekirei-halfkp-r8-v0.5.8.bin.xz` (CC BY 4.0) with its
+  [card](weights/sekirei-halfkp-r8-v0.5.8.json). It was trained on the same
+  Sekirei self-play data as r7, with a random half of the positions mirrored
+  left to right (`train_halfkp.py --mirror`); see
+  [docs/nnue_lineage.md](docs/nnue_lineage.md) (#377).
 - `sekirei-match` and `run_parallel_sprt.py` play main time plus byoyomi when
   given both `--time` and `--byoyomi`.
 - `formal/lean` proves properties of the transposition-table data word, the
@@ -37,6 +37,47 @@ preserves older per-change notes.
   Apple M4 running macOS searches about 4.7% more nodes per second.
 - `sekirei-stats verify` also checks each pair's outcome against its two games,
   and prints the game Elo with an error taken from pair scores.
+
+### Changed
+
+- Without `EvalFile`, the USI engine looks for `sekirei-halfkp-r8-v0.5.8.bin`
+  first and uses an installed `sekirei-halfkp-r7-v0.5.6.bin` when r8 is not
+  found. `scripts/install_default_weights.sh` now installs r8.
+- The search computes a node's HalfKP accumulator only when the node is
+  evaluated and takes it back on undo without copying. Searches are identical.
+  `Board::hkp` is now a `Box<HalfKpAcc>`, and after `do_move_for_search` call
+  `Board::materialize_hkp` before reading it.
+- The repetition filter sets two bits per position, so the search scans its
+  history less often (about 0.5% faster, same results). The
+  `repetition_filter2` feature now has no effect.
+- `sekirei-wasm` is built with WebAssembly SIMD. With a network loaded the
+  search is about 1.4 times faster and returns the same results; browsers
+  without SIMD (Safari before 16.4) can no longer load the package.
+- Searching with a HalfKP network is slightly faster: undoing a move copies the
+  saved accumulator back instead of recomputing it (about +1.4% nodes per
+  second on an Apple M4, identical search results).
+- The evaluation-correction keys are computed faster (about +0.9% nodes per
+  second on an Apple M4, identical search results). The Cargo features
+  `correction_key_unroll` and `pawn_key_reuse` now have no effect.
+- Sixteen more `SEARCH_V2` parameters (reductions, ProbCut margin, capture
+  futility, history bonus and malus) were tuned by SPSA: +22.7±10.6 Elo in the
+  standard SPRT.
+- Colors, pieces, squares and `Move` now live in the new `sekirei-types`
+  crate. `sekirei-core` re-exports them, so its paths are unchanged.
+- The `nnue` and `halfkp` modules now live in the new `sekirei-nnue` crate,
+  re-exported by `sekirei-core` under the same paths.
+- `sekirei-csa` uses the USI engine's time policy by default
+  (`--time-policy standard`): a hard limit plus a soft limit after which the
+  search stops once the best move is stable. Before, every move spent one
+  fixed budget (about 19 s per move at 15 min + 5 s). `--time-policy legacy`
+  restores it; `--move-overhead <ms>` (default 200) sets the transport
+  allowance. The USI option `TimePolicy CsaLegacy` plays the old budget so a
+  match can compare the two.
+- `sekirei-csa` reads `Max_Moves` from the Game_Summary. Under the standard
+  time policy, once fewer than 30 of our moves remain before that limit, the
+  clock is spread over the moves actually left instead of 30.
+  Standard SPRT (Standard vs CsaLegacy, 180:1 Fischer): H1 after 2,356 pairs,
+  +19.7±9.9 Elo (#323).
 
 ### Fixed
 
@@ -64,34 +105,6 @@ preserves older per-change notes.
   As first merged it never cleared the stop flag between turns, so every move
   after the first one was searched for a few nodes only; that is fixed too
   (no release contained it).
-
-### Changed
-
-- Searching with a HalfKP network is slightly faster: undoing a move copies the
-  saved accumulator back instead of recomputing it (about +1.4% nodes per
-  second on an Apple M4, identical search results).
-- The evaluation-correction keys are computed faster (about +0.9% nodes per
-  second on an Apple M4, identical search results). The Cargo features
-  `correction_key_unroll` and `pawn_key_reuse` now have no effect.
-- Sixteen more `SEARCH_V2` parameters (reductions, ProbCut margin, capture
-  futility, history bonus and malus) were tuned by SPSA: +22.7±10.6 Elo in the
-  standard SPRT.
-- Colors, pieces, squares and `Move` now live in the new `sekirei-types`
-  crate. `sekirei-core` re-exports them, so its paths are unchanged.
-- The `nnue` and `halfkp` modules now live in the new `sekirei-nnue` crate,
-  re-exported by `sekirei-core` under the same paths.
-- `sekirei-csa` uses the USI engine's time policy by default
-  (`--time-policy standard`): a hard limit plus a soft limit after which the
-  search stops once the best move is stable. Before, every move spent one
-  fixed budget (about 19 s per move at 15 min + 5 s). `--time-policy legacy`
-  restores it; `--move-overhead <ms>` (default 200) sets the transport
-  allowance. The USI option `TimePolicy CsaLegacy` plays the old budget so a
-  match can compare the two.
-- `sekirei-csa` reads `Max_Moves` from the Game_Summary. Under the standard
-  time policy, once fewer than 30 of our moves remain before that limit, the
-  clock is spread over the moves actually left instead of 30.
-  Standard SPRT (Standard vs CsaLegacy, 180:1 Fischer): H1 after 2,356 pairs,
-  +19.7±9.9 Elo (#323).
 
 ### Security
 

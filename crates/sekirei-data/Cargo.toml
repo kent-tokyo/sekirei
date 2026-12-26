@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-data"
-version = "0.5.7"
+version = "0.5.8"
 edition = "2024"
 description = "Position record schema for Sekirei shogi training data"
 license = "MIT OR Apache-2.0"

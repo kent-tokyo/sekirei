@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-core"
-version = "0.5.7"
+version = "0.5.8"
 edition = "2024"
 description = "Shogi engine core library — speculative parallel search and NNUE-style evaluation"
 license = "MIT OR Apache-2.0"
@@ -8,8 +8,8 @@ repository = "https://github.com/kent-tokyo/sekirei"
 
 [dependencies]
 rayon = "1"
-sekirei-nnue = { version = "0.5.7", path = "../sekirei-nnue" }
-sekirei-types = { version = "0.5.7", path = "../sekirei-types" }
+sekirei-nnue = { version = "0.5.8", path = "../sekirei-nnue" }
+sekirei-types = { version = "0.5.8", path = "../sekirei-types" }
 web-time = "1.1"
 
 # cargo-semver-checks cannot follow a re-export into another crate
