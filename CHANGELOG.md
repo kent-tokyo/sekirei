@@ -6,19 +6,6 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
-### Changed
-
-- The search computes a node's HalfKP accumulator only when the node is
-  evaluated and takes it back on undo without copying. Searches are identical.
-  `Board::hkp` is now a `Box<HalfKpAcc>`, and after `do_move_for_search` call
-  `Board::materialize_hkp` before reading it.
-- The repetition filter sets two bits per position, so the search scans its
-  history less often (about 0.5% faster, same results). The
-  `repetition_filter2` feature now has no effect.
-- `sekirei-wasm` is built with WebAssembly SIMD. With a network loaded the
-  search is about 1.4 times faster and returns the same results; browsers
-  without SIMD (Safari before 16.4) can no longer load the package.
-
 ### Added
 
 - `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament
@@ -27,6 +14,30 @@ preserves older per-change notes.
 - `scripts/run_tournament_client.sh` runs `sekirei-csa` with the WCSC settings
   and restarts it after a lost connection.
 - `sekirei-csa` shows each side's total consumed time after every move.
+
+### Fixed
+
+- `sekirei-csa` sends each move in one packet without delay (`TCP_NODELAY`);
+  the line end could wait for the server's acknowledgement on our clock. A
+  connection attempt now gives up after 10 seconds.
+- A keep-alive line that reached `sekirei-csa` before the echo of its own move
+  was taken for the echo, which broke the clock and the game.
+
+## [0.5.8] – 2026-12-26
+
+Version 0.5.8 publishes `nn_r8` as the recommended weight: it beat `nn_r7` by
++33.9±17.9 Elo in the standard SPRT. It also retunes the search
+(+22.7±10.6 Elo, measured with r6), makes the engine use its main time in
+byoyomi games, and searches faster with a HalfKP network. `sekirei-types` and
+`sekirei-nnue` are published on crates.io for the first time.
+
+### Added
+
+- Release asset `sekirei-halfkp-r8-v0.5.8.bin.xz` (CC BY 4.0) with its
+  [card](weights/sekirei-halfkp-r8-v0.5.8.json). It was trained on the same
+  Sekirei self-play data as r7, with a random half of the positions mirrored
+  left to right (`train_halfkp.py --mirror`); see
+  [docs/nnue_lineage.md](docs/nnue_lineage.md) (#377).
 - `sekirei-match` and `run_parallel_sprt.py` play main time plus byoyomi when
   given both `--time` and `--byoyomi`.
 - `formal/lean` proves properties of the transposition-table data word, the
@@ -44,40 +55,21 @@ preserves older per-change notes.
 - `sekirei-stats verify` also checks each pair's outcome against its two games,
   and prints the game Elo with an error taken from pair scores.
 
-### Fixed
-
-- `sekirei-csa` sends each move in one packet without delay (`TCP_NODELAY`);
-  the line end could wait for the server's acknowledgement on our clock. A
-  connection attempt now gives up after 10 seconds.
-- A keep-alive line that reached `sekirei-csa` before the echo of its own move
-  was taken for the echo, which broke the clock and the game.
-- With main time left and byoyomi, the engine and `sekirei-csa` now use the
-  main time. A move was capped at one byoyomi period, so the main time went
-  almost unused.
-- `sekirei-mcp` starts a new game before analyzing a position that does not
-  follow from the last one, so earlier analyses no longer influence it.
-- USI `gameover` now stops a running search; a ponder search kept running
-  until the next `position` or `usinewgame`.
-- `sekirei-match` counts draws in its Elo error and LOS, which it computed as
-  if every game were a win or a loss. An unbounded error is written as `null`.
-- `sekirei-train` skips CSA games it would replay wrongly: handicap or custom
-  setups without an SFEN comment, and move lines that are garbled or name the
-  wrong side (some of which crashed it).
-- The opening book now treats positions reached by a different move order as
-  one position (book schema 2; books written earlier still load and behave as
-  before, and older engines refuse schema 2).
-- `sekirei-train --build-book` no longer swaps wins and losses for games that
-  start with White to move.
-- `sekirei-csa` now searches the game move with Lazy SMP when it has more than
-  one Rayon worker (the default). It previously read the tree below the root on
-  one thread. In a 4-thread match of the two USI search modes, Lazy SMP scored
-  +246±41 Elo (SPRT H1 after 205 pairs).
-  As first merged it never cleared the stop flag between turns, so every move
-  after the first one was searched for a few nodes only; that is fixed too
-  (no release contained it).
-
 ### Changed
 
+- Without `EvalFile`, the USI engine looks for `sekirei-halfkp-r8-v0.5.8.bin`
+  first and uses an installed `sekirei-halfkp-r7-v0.5.6.bin` when r8 is not
+  found. `scripts/install_default_weights.sh` now installs r8.
+- The search computes a node's HalfKP accumulator only when the node is
+  evaluated and takes it back on undo without copying. Searches are identical.
+  `Board::hkp` is now a `Box<HalfKpAcc>`, and after `do_move_for_search` call
+  `Board::materialize_hkp` before reading it.
+- The repetition filter sets two bits per position, so the search scans its
+  history less often (about 0.5% faster, same results). The
+  `repetition_filter2` feature now has no effect.
+- `sekirei-wasm` is built with WebAssembly SIMD. With a network loaded the
+  search is about 1.4 times faster and returns the same results; browsers
+  without SIMD (Safari before 16.4) can no longer load the package.
 - Searching with a HalfKP network is slightly faster: undoing a move copies the
   saved accumulator back instead of recomputing it (about +1.4% nodes per
   second on an Apple M4, identical search results).
@@ -103,6 +95,33 @@ preserves older per-change notes.
   clock is spread over the moves actually left instead of 30.
   Standard SPRT (Standard vs CsaLegacy, 180:1 Fischer): H1 after 2,356 pairs,
   +19.7±9.9 Elo (#323).
+
+### Fixed
+
+- With main time left and byoyomi, the engine and `sekirei-csa` now use the
+  main time. A move was capped at one byoyomi period, so the main time went
+  almost unused.
+- `sekirei-mcp` starts a new game before analyzing a position that does not
+  follow from the last one, so earlier analyses no longer influence it.
+- USI `gameover` now stops a running search; a ponder search kept running
+  until the next `position` or `usinewgame`.
+- `sekirei-match` counts draws in its Elo error and LOS, which it computed as
+  if every game were a win or a loss. An unbounded error is written as `null`.
+- `sekirei-train` skips CSA games it would replay wrongly: handicap or custom
+  setups without an SFEN comment, and move lines that are garbled or name the
+  wrong side (some of which crashed it).
+- The opening book now treats positions reached by a different move order as
+  one position (book schema 2; books written earlier still load and behave as
+  before, and older engines refuse schema 2).
+- `sekirei-train --build-book` no longer swaps wins and losses for games that
+  start with White to move.
+- `sekirei-csa` now searches the game move with Lazy SMP when it has more than
+  one Rayon worker (the default). It previously read the tree below the root on
+  one thread. In a 4-thread match of the two USI search modes, Lazy SMP scored
+  +246±41 Elo (SPRT H1 after 205 pairs).
+  As first merged it never cleared the stop flag between turns, so every move
+  after the first one was searched for a few nodes only; that is fixed too
+  (no release contained it).
 
 ### Security
 
