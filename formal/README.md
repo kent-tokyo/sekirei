@@ -12,7 +12,7 @@ bash scripts/check_tla_models.sh   # Javaが必要。TLCは固定版を自動取
 | モデル | 対応するコード | 確かめること |
 |---|---|---|
 | `LazySmpAbort` | `lazy_smp.rs`の停止フラグと排他、CSAの先読み（`protocol.rs`、`ponder.rs`） | 前の停止要求が次の探索に残らない。探索は同時に2つ走らない。先読みは必ず止まる |
-| `UsiSession` | `sekirei-usi`の`go`／`stop`／`ponderhit`／`position`（`main.rs`、`session.rs`） | `bestmove`は1問に高々1回。先読み中と`position`後は送らない。待たれている問いには答える |
+| `UsiSession` | `sekirei-usi`の`go`／`stop`／`ponderhit`／`position`（`engine.rs`、`session.rs`） | `bestmove`は1問に高々1回。先読み中と`position`後は送らない。待たれている問いには答える |
 
 `モデル名.cfg`は成功が期待値です。`モデル名.<名前>.cfg`は反例が出ることを期待する
 実行で、モデルがその欠陥を検出できることを示します。

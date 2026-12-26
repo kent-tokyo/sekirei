@@ -1,6 +1,6 @@
 ----------------------------- MODULE UsiSession -----------------------------
 (* The go / stop / ponderhit / position handling of the USI command loop     *)
-(* (crates/sekirei-usi/src/main.rs and session.rs). One "question" is one    *)
+(* (crates/sekirei-usi/src/engine.rs and session.rs). One "question" is one    *)
 (* `go`; the engine owes it at most one `bestmove`.                          *)
 EXTENDS Naturals, FiniteSets
 
