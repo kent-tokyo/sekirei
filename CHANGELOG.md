@@ -8,6 +8,8 @@ preserves older per-change notes.
 
 ### Added
 
+- A browser GUI (`gui/`, React and shadcn/ui) to play and analyse with Sekirei
+  through `sekirei-wasm`.
 - `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament
   servers such as the WCSC's, which forfeits a program that sends anything
   else. The default still asks Floodgate for games with `%%GAME`.
@@ -32,8 +34,14 @@ preserves older per-change notes.
 
 ### Changed
 
+<<<<<<< HEAD
 - With main time, the soft time limit now follows how long the best move has
   been stable and how far the score has fallen (`TM_MODE` 1).
+=======
+- Search: quiet moves onto a square that a cheaper enemy piece attacks are tried
+  later, and moves that take a piece off such a square earlier
+  (`V2_QTO_PENALTY`, `V2_QTO_ESCAPE`).
+>>>>>>> origin/main
 - SEARCH_V2's exchange thresholds stop the static exchange evaluation as soon
   as the answer is known. Search results are unchanged.
 - A HalfKP refresh after a king move finds the changed squares from the board's

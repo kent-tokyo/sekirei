@@ -58,6 +58,8 @@ Install the browser package with `npm install sekirei-wasm@0.5.8`.
 It accepts caller-supplied evaluator bytes and bundles no weights.
 Package identity is recorded in the [distribution guide](docs/releases/npm_wasm.md).
 
+To play and analyse in the browser, see the [GUI](gui/README.md).
+
 Opening books require the `opening-book` Cargo feature, `BookFile`, and
 `UseBook=true`; no default book is shipped. The optional 27-point entering-king
 declaration works at the root. Its rules-aware reference search is not

@@ -1,8 +1,7 @@
-# Standard SPRT (docs/strength_testing.md) on a hosted runner, for runs that
-# take hours. Results and the two binaries are kept as the `sprt-state`
-# artifact. A run that reached the time limit without a verdict is continued by
-# dispatching again with `resume_run_id`. The runner refuses to resume on a
-# different CPU model; dispatch the same resume again in that case.
+# Standard SPRT (docs/strength_testing.md) on hosted runners. Each round plays
+# for an hour on eight runners and then judges all pairs so far, so a clear
+# result ends early. Four rounds cover the limit of 10000 pairs. The verdict is
+# in each judge job's summary.
 name: SPRT
 
 on:
@@ -18,10 +17,10 @@ on:
         description: "elo0,elo1 (strength: 0,10; non-regression: -10,0)"
         required: true
         default: "-10,0"
-      resume_run_id:
-        description: "Run to continue (empty for a new test)"
-        required: false
-        default: ""
+      clock:
+        description: "Time control options of run_parallel_sprt.py"
+        required: true
+        default: "--byoyomi 200"
 
 permissions:
   contents: read
@@ -32,33 +31,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sprt:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 355
     env:
       BASE_SHA: ${{ inputs.base_sha }}
       CANDIDATE_SHA: ${{ inputs.candidate_sha }}
-      SPRT: ${{ inputs.sprt }}
-      RESUME_RUN_ID: ${{ inputs.resume_run_id }}
-      # Portable code, so that a resumed run can use the same binaries.
+      # One build serves every runner, whatever its CPU.
       RUSTFLAGS: "-C target-cpu=x86-64-v3"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-
-      - name: Restore the run to continue
-        if: inputs.resume_run_id != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$RESUME_RUN_ID" --name sprt-state --dir state
-          chmod +x state/baseline state/candidate state/sekirei-match
-          test "$(cat state/commits)" = "$BASE_SHA $CANDIDATE_SHA $SPRT"
-
       - name: Build both engines and the match runner
-        if: inputs.resume_run_id == ''
         run: |
           set -euo pipefail
           git fetch origin '+refs/heads/*:refs/remotes/origin/*'
@@ -70,34 +55,44 @@ jobs:
           done
           cargo build --release --locked -p sekirei-match-runner
           cp target/release/sekirei-match state/
-          echo "$BASE_SHA $CANDIDATE_SHA $SPRT" > state/commits
-
-      - name: Fetch the r6 weight
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/r6.bin.xz" \
-            https://github.com/kent-tokyo/sekirei/releases/download/v0.5.0/sekirei-halfkp-r6-v0.5.0.bin.xz
-          xz -d "$RUNNER_TEMP/r6.bin.xz"
-          sha=$(python3 -c 'import json; print(json.load(open("weights/sekirei-halfkp-r6-v0.5.0.json"))["artifact"]["sha256"])')
-          echo "$sha  $RUNNER_TEMP/r6.bin" | sha256sum -c
-
-      - name: Play until a verdict or the time limit
-        run: |
-          resume=""
-          [ -f state/out/summary.json ] && resume=--resume
-          status=0
-          timeout -s INT 320m python3 scripts/run_parallel_sprt.py \
-            --engine1 state/candidate --engine2 state/baseline \
-            --option-both EvalFile="$RUNNER_TEMP/r6.bin" --option-both FV_SCALE=24 \
-            --positions docs/yardstick/sprt.sfen --byoyomi 200 \
-            --sprt="$SPRT" --pairs 10000 --concurrency 3 \
-            --match-binary state/sekirei-match --out-dir state/out $resume || status=$?
-          # 124: time limit; continue with resume_run_id.
-          [ "$status" = 0 ] || [ "$status" = 124 ] || exit "$status"
-          cat state/out/summary.json >> "$GITHUB_STEP_SUMMARY"
-
+          echo "$BASE_SHA $CANDIDATE_SHA" > state/commits
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
         with:
-          name: sprt-state
+          name: sprt-binaries
           path: state
           retention-days: 30
+
+  round0:
+    needs: build
+    uses: ./.github/workflows/sprt-round.yml
+    with:
+      round: 0
+      sprt: ${{ inputs.sprt }}
+      clock: ${{ inputs.clock }}
+
+  round1:
+    needs: round0
+    if: ${{ !cancelled() && needs.round0.outputs.verdict == 'running' }}
+    uses: ./.github/workflows/sprt-round.yml
+    with:
+      round: 1
+      sprt: ${{ inputs.sprt }}
+      clock: ${{ inputs.clock }}
+
+  round2:
+    needs: round1
+    if: ${{ !cancelled() && needs.round1.outputs.verdict == 'running' }}
+    uses: ./.github/workflows/sprt-round.yml
+    with:
+      round: 2
+      sprt: ${{ inputs.sprt }}
+      clock: ${{ inputs.clock }}
+
+  round3:
+    needs: round2
+    if: ${{ !cancelled() && needs.round2.outputs.verdict == 'running' }}
+    uses: ./.github/workflows/sprt-round.yml
+    with:
+      round: 3
+      sprt: ${{ inputs.sprt }}
+      clock: ${{ inputs.clock }}
