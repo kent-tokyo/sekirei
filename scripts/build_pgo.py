@@ -7,7 +7,7 @@ counts and moves equal those of a normal release build; only the speed differs.
 Ordinary `cargo build` settings stay as they are: fat LTO made x86 builds slower.
 
     rustup component add llvm-tools
-    python3 scripts/build_pgo.py --evalfile /path/to/sekirei-halfkp-r7-v0.5.6.bin
+    python3 scripts/build_pgo.py --evalfile /path/to/sekirei-halfkp-r8-v0.5.8.bin
 
 The results are in `target/pgo/<host triple>/release/`. `sekirei-csa` shares the
 search crates with `sekirei`, so the same profile covers its search.

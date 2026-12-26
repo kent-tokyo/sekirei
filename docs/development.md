@@ -50,7 +50,7 @@ x86ではFat LTOで遅くなったため、通常の`cargo build --release`の�
 
 ```bash
 rustup component add llvm-tools
-python3 scripts/build_pgo.py --evalfile /absolute/path/sekirei-halfkp-r7-v0.5.6.bin
+python3 scripts/build_pgo.py --evalfile /absolute/path/sekirei-halfkp-r8-v0.5.8.bin
 ```
 
 出力は`target/pgo/<ホストのtriple>/release/`の`sekirei`と`sekirei-csa`です。

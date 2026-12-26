@@ -151,6 +151,12 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(main(self.argv("--pairs", "4", "--resume", *option)), 2)
         self.assertEqual(main(self.argv("--pairs", "3", "--resume", *option)), 0)
 
+    def test_byoyomi_after_main_time(self):
+        args = parse_args(self.argv("--pairs", "1", "--time", "15000", "--byoyomi", "200"))
+        self.assertEqual((args.time, args.byoyomi), (15000, 200))
+        self.assertIsNone(parse_args(self.argv("--pairs", "1", "--time", "9000")).byoyomi)
+        self.assertEqual(parse_args(self.argv("--pairs", "1")).byoyomi, 1000)
+
     def test_rejects_non_empty_out_dir(self):
         self.out.mkdir()
         (self.out / "x").write_text("")
