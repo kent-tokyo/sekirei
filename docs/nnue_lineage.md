@@ -105,7 +105,7 @@ short screening runs did not predict the full-length result.
 | Network | HalfKP 256x2-32-32, SHA-256 `7fec7bc92b3d11c05f57468f544c959ed0feda0d6ecb7fb8c2dc615aa173f98b`, final validation loss 0.009715 (`nn_r7` 0.010275) |
 | Verdict | Standard SPRT vs `nn_r7` (2026-12-26 JST): H1 accepted, 731 pairs, +33.9±17.9 Elo (both `023208f`, 200 ms) |
 | Published | `sekirei-halfkp-r8-v0.5.8.bin` in v0.5.8 ([card](../weights/sekirei-halfkp-r8-v0.5.8.json)), the same bytes as candidate F |
-| Archive | The weight is the public v0.5.8 release asset. The log and match records are only in the project's shared files so far, not yet on the SSD or in `sekirei-data-archive` |
+| Archive | The weight is the public v0.5.8 release asset. The compressed weight, training log, command and match records are in `candF-20261226/` on the SSD (hashes verified, 2026-12-26). Not yet in `sekirei-data-archive` |
 
 `--mirror` mirrors a random half of each training batch left to right (both
 kings and all board features; hands, score and result are unchanged). Its

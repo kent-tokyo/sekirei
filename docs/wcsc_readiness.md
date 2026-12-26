@@ -167,7 +167,9 @@ USIエンジン`sekirei`は`EvalFile`がなければr8（なければr7）を既
 大会で使う版ごとに、次をまとめて外付けSSD（`/Volumes/ESD-EPA/Projects/sekirei_data`）へ
 保存し、SHA-256を記録します。決勝の翌日から1年間は削除しません。
 
-- Gitのタグとコミット（思考部のソース全体）と、`cargo build --release`の実行ファイル
+- Gitのタグとコミット（思考部のソース全体）と、大会で実際に使う実行ファイル。対局用は
+  [`scripts/build_pgo.py`](../scripts/build_pgo.py)で作る（M4で通常の`cargo build --release`より
+  約6%速く、探索結果は同じ。手順は[開発ガイド](development.md)の「対局用の高速ビルド」）
 - 評価関数ファイルと`FV_SCALE`、起動設定（`--run-manifest`の出力）
 - 教師データ（圧縮済みのgensfen出力）と学習ログ。r7は原データと学習ログが失われたため、変換済みの学習データを保存する
 - 大会中の棋譜・クライアントログ
