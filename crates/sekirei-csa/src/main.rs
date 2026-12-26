@@ -660,8 +660,8 @@ fn print_usage() {
     sekirei_core::elog!("  --max-games <n>    stop after n game attempts (requires --loop)");
     sekirei_core::elog!("  --completed-attempts <n> resume a bounded batch (requires --loop)");
     sekirei_core::elog!(
-        "  --active-receive-deadline-seconds <n> active-game response deadline override (1..=2400)"
-        "  --probe-link       send an LF to a silent server while the opponent thinks"
+        "  --active-receive-deadline-seconds <n> active-game response deadline override (1..=2400)\n\
+         \x20 --probe-link       send an LF to a silent server while the opponent thinks"
     );
 }
 
