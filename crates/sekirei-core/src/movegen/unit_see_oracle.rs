@@ -91,12 +91,14 @@ fn exchange_oracle_covers_promotions_drops_and_king_stop_rule() {
                         scalar_exchange_oracle(&board, mv),
                         "{color:?} {moved:?} takes {victim:?} promote={promote}"
                     );
+                    assert_threshold_agrees(&board, mv);
                 }
                 let drop = Move::drop(sq(5, 7), PieceKind::Gin);
                 assert_eq!(
                     see_exchange(&board, drop),
                     scalar_exchange_oracle(&board, drop)
                 );
+                assert_threshold_agrees(&board, drop);
             }
         }
         // King has value zero and is selected before a silver. If that
@@ -115,7 +117,21 @@ fn exchange_oracle_covers_promotions_drops_and_king_stop_rule() {
             let expected = if protected { 100 } else { -940 };
             assert_eq!(scalar_exchange_oracle(&board, mv), expected);
             assert_eq!(see_exchange(&board, mv), expected);
+            assert_threshold_agrees(&board, mv);
         }
+    }
+}
+
+/// The threshold form must agree with the exact exchange on both sides of it.
+fn assert_threshold_agrees(board: &Board, mv: Move) {
+    let exact = see_exchange(board, mv);
+    for t in [exact - 1, exact, exact + 1, -1000, -100, 0, 1, 100, 1000] {
+        assert_eq!(
+            see_at_least(board, mv, t),
+            exact >= t,
+            "{mv:?} threshold {t} (exchange {exact}) in {}",
+            crate::sfen::board_to_sfen(board)
+        );
     }
 }
 
@@ -148,6 +164,7 @@ fn legal_differential(visits: u64, all_moves: bool) -> (u64, u64, u64, u64) {
                 "SEE differs for {mv:?} in {}",
                 crate::sfen::board_to_sfen(&board)
             );
+            assert_threshold_agrees(&board, mv);
         };
         if all_moves {
             for &mv in moves.as_slice() {

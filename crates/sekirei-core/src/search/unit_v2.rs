@@ -1091,7 +1091,7 @@ fn see_bound_keeps_unknown_exact_and_positive_thresholds_distinct() {
                 let calls = Cell::new(0);
                 let result = see_below(cached, proven, threshold, || {
                     calls.set(calls.get() + 1);
-                    exact_value
+                    exact_value < threshold
                 });
                 assert_eq!(result, exact_value < threshold);
                 assert_eq!(calls.get(), usize::from(cached == i32::MIN));
@@ -1105,7 +1105,7 @@ fn see_bound_keeps_unknown_exact_and_positive_thresholds_distinct() {
             let calls = Cell::new(0);
             let result = see_below(i32::MIN, true, threshold, || {
                 calls.set(calls.get() + 1);
-                exact_value
+                exact_value < threshold
             });
             assert_eq!(result, exact_value < threshold);
             assert_eq!(calls.get(), usize::from(threshold > 0));
@@ -1141,7 +1141,7 @@ fn see_bound_matches_exact_legal_capture_corpus_and_eliminates_calls() {
                 let calls = Cell::new(0);
                 let actual = see_below(i32::MIN, proven, threshold, || {
                     calls.set(calls.get() + 1);
-                    see2(board, m)
+                    !see2_at_least(board, m, threshold)
                 });
                 assert_eq!(actual, exact < threshold, "{m:?} threshold={threshold}");
                 assert_eq!(calls.get(), usize::from(!proven || threshold > 0));

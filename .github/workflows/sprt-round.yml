@@ -1,0 +1,93 @@
+# One round of the SPRT workflow: eight runners play their own pairs of the
+# same test, then one job pools every round so far and judges them.
+name: SPRT round
+
+on:
+  workflow_call:
+    inputs:
+      round:
+        required: true
+        type: number
+      sprt:
+        required: true
+        type: string
+      clock:
+        required: true
+        type: string
+    outputs:
+      verdict:
+        value: ${{ jobs.judge.outputs.verdict }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ROUND: ${{ inputs.round }}
+      SHARD: ${{ matrix.shard }}
+      CLOCK: ${{ inputs.clock }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Fetch the binaries and the r6 weight
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name sprt-binaries --dir state
+          chmod +x state/baseline state/candidate state/sekirei-match
+          curl -sSfL -o "$RUNNER_TEMP/r6.bin.xz" \
+            https://github.com/kent-tokyo/sekirei/releases/download/v0.5.0/sekirei-halfkp-r6-v0.5.0.bin.xz
+          xz -d "$RUNNER_TEMP/r6.bin.xz"
+          sha=$(python3 -c 'import json; print(json.load(open("weights/sekirei-halfkp-r6-v0.5.0.json"))["artifact"]["sha256"])')
+          echo "$sha  $RUNNER_TEMP/r6.bin" | sha256sum -c
+
+      - name: Play this shard's pairs
+        run: |
+          # Each round and shard has its own block of pair numbers.
+          start=$((ROUND * 8000 + SHARD))
+          stop=$(((ROUND + 1) * 8000))
+          read -r -a clock <<< "$CLOCK"
+          status=0
+          timeout -s INT 60m python3 scripts/run_parallel_sprt.py \
+            --engine1 state/candidate --engine2 state/baseline \
+            --option-both EvalFile="$RUNNER_TEMP/r6.bin" --option-both FV_SCALE=24 \
+            --positions docs/yardstick/sprt.sfen "${clock[@]}" \
+            --pairs 1000 --only "$start:$stop:8" --concurrency 3 \
+            --match-binary state/sekirei-match --out-dir out || status=$?
+          # 124: the round's time is up.
+          [ "$status" = 0 ] || [ "$status" = 124 ] || exit "$status"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sprt-shard-${{ inputs.round }}-${{ matrix.shard }}
+          path: |
+            out/summary.json
+            out/pairs.jsonl
+          retention-days: 30
+
+  judge:
+    needs: play
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    outputs:
+      verdict: ${{ steps.judge.outputs.verdict }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SPRT: ${{ inputs.sprt }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - id: judge
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --pattern 'sprt-shard-*' --dir shards
+          python3 scripts/judge_sprt_shards.py --sprt="$SPRT" --out verdict.json shards/*
+          echo "verdict=$(python3 -c 'import json; print(json.load(open("verdict.json"))["verdict"])')" >> "$GITHUB_OUTPUT"
+          { echo '```json'; cat verdict.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

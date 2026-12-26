@@ -1,0 +1,303 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Engine } from "@/engine/client";
+import type { Analysis, EvaluatorInfo, PositionState } from "@/engine/protocol";
+import { outcomeOf, parsePositionText, type Outcome, type Ply } from "@/shogi/game";
+import { parseSfen, type Color } from "@/shogi/sfen";
+
+export const LEVELS = {
+  weak: { label: "弱", depth: 2, nodes: 2_000 },
+  normal: { label: "中", depth: 4, nodes: 20_000 },
+  strong: { label: "強（ブラウザ版の上限）", depth: 8, nodes: 100_000 },
+} as const;
+export type Level = keyof typeof LEVELS;
+
+/** "none" lets the user move both sides (analysis and free play). */
+export type EngineSide = Color | "none";
+
+const toPly = (state: PositionState, usi?: string): Ply => ({
+  sfen: state.sfen,
+  usi,
+  inCheck: state.inCheck,
+  noMoves: state.legalMoves.length === 0,
+});
+
+const report = (error: unknown) => toast.error((error as Error).message);
+
+export function useGame() {
+  const [engine, setEngine] = useState<Engine | null>(null);
+  const [startSfen, setStartSfen] = useState("");
+  const [version, setVersion] = useState("");
+  const [evaluator, setEvaluator] = useState<EvaluatorInfo>({ id: "material" });
+  const [plies, setPlies] = useState<Ply[]>([]);
+  const [cursor, setCursor] = useState(0);
+  const [legalMoves, setLegalMoves] = useState<string[]>([]);
+  const [engineSide, setEngineSide] = useState<EngineSide>("w");
+  const [level, setLevel] = useState<Level>("normal");
+  const [resigned, setResigned] = useState<Outcome | null>(null);
+  const [analysisOn, setAnalysisOn] = useState(false);
+  const [lines, setLines] = useState(3);
+  const [analysis, setAnalysis] = useState<{ sfen: string; result: Analysis } | null>(null);
+  /** Sente-view evaluation per ply index. */
+  const [evals, setEvals] = useState<Record<number, number>>({});
+  const [review, setReview] = useState<number | null>(null);
+  const [thinking, setThinking] = useState(false);
+  /** Bumped whenever the game is replaced, to drop late engine answers. */
+  const generation = useRef(0);
+
+  const current = plies[cursor];
+  const atEnd = cursor === plies.length - 1;
+  const outcome = useMemo(
+    () => (plies.length ? (outcomeOf(plies.slice(0, cursor + 1)) ?? (atEnd ? resigned : null)) : null),
+    [plies, cursor, atEnd, resigned],
+  );
+  const side: Color = current ? parseSfen(current.sfen).side : "b";
+  const engineTurn = !!current && atEnd && !outcome && side === engineSide;
+
+  const boot = useCallback(async () => {
+    const next = new Engine();
+    const info = await next.call("init", undefined);
+    return { next, info };
+  }, []);
+
+  const load = useCallback(
+    async (target: Engine, sfen: string, moves: string[]) => {
+      const loaded: Ply[] = [toPly(await target.call("inspect", { sfen }))];
+      for (const usi of moves) {
+        const previous = loaded[loaded.length - 1];
+        const state = await target.call("inspect", { sfen: previous.sfen });
+        if (!state.legalMoves.includes(usi)) throw new Error(`${loaded.length}手目 ${usi} は指せません`);
+        loaded.push(toPly(await target.call("apply", { sfen: previous.sfen, usi }), usi));
+      }
+      generation.current++;
+      setPlies(loaded);
+      setCursor(loaded.length - 1);
+      setResigned(null);
+      setEvals({});
+      setAnalysis(null);
+      setReview(null);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    let created: Engine | null = null;
+    boot()
+      .then(async ({ next, info }) => {
+        created = next;
+        if (cancelled) return next.terminate();
+        setEngine(next);
+        setStartSfen(info.startSfen);
+        setVersion(info.engineVersion);
+        await load(next, info.startSfen, []);
+      })
+      .catch((error) => !cancelled && report(error));
+    return () => {
+      cancelled = true;
+      created?.terminate();
+    };
+  }, [boot, load]);
+
+  // Legal moves of the shown position.
+  useEffect(() => {
+    setLegalMoves([]);
+    if (!engine || !current || outcome) return;
+    let cancelled = false;
+    engine
+      .call("inspect", { sfen: current.sfen })
+      .then((state) => !cancelled && setLegalMoves(state.legalMoves))
+      .catch((error) => !cancelled && report(error));
+    return () => {
+      cancelled = true;
+    };
+  }, [engine, current, outcome]);
+
+  const play = useCallback(
+    async (usi: string) => {
+      if (!engine || !current) return;
+      const game = generation.current;
+      const state = await engine.call("apply", { sfen: current.sfen, usi });
+      if (game !== generation.current) return;
+      // Playing from an earlier position replaces the rest of the record.
+      setPlies([...plies.slice(0, cursor + 1), toPly(state, usi)]);
+      setCursor(cursor + 1);
+      setResigned(null);
+      // The record changed, so a running review is obsolete.
+      generation.current++;
+      setReview(null);
+      setEvals((old) => Object.fromEntries(Object.entries(old).filter(([i]) => Number(i) <= cursor)));
+    },
+    [engine, current, plies, cursor],
+  );
+
+  // Computer's turn.
+  const playRef = useRef(play);
+  playRef.current = play;
+  useEffect(() => {
+    if (!engine || !engineTurn || !current) return;
+    let cancelled = false;
+    setThinking(true);
+    const { depth, nodes } = LEVELS[level];
+    engine
+      .call("think", { sfen: current.sfen, depth, nodes })
+      .then(({ usi }) => (cancelled ? undefined : playRef.current(usi)))
+      .catch((error) => !cancelled && report(error))
+      .finally(() => !cancelled && setThinking(false));
+    return () => {
+      cancelled = true;
+      setThinking(false);
+    };
+  }, [engine, engineTurn, current, level]);
+
+  const evaluate = useCallback(
+    async (target: Engine, sfen: string, count: number, lastMove?: string) => {
+      const result = await target.call("analyze", { sfen, depth: 8, nodes: 100_000, lines: count, lastMove });
+      const best = result.candidates[0];
+      const sign = parseSfen(sfen).side === "b" ? 1 : -1;
+      let score: number | undefined;
+      if (best?.scoreCp !== undefined) score = sign * best.scoreCp;
+      else if (best?.winner) score = best.winner === "b" ? 30_000 : -30_000;
+      return { result, score };
+    },
+    [],
+  );
+
+  // Live analysis of the shown position.
+  useEffect(() => {
+    if (!engine || !current || !analysisOn || outcome || review !== null) return;
+    let cancelled = false;
+    evaluate(engine, current.sfen, lines, current.usi)
+      .then(({ result, score }) => {
+        if (cancelled) return;
+        setAnalysis({ sfen: current.sfen, result });
+        if (score !== undefined) setEvals((old) => ({ ...old, [cursor]: score }));
+      })
+      .catch((error) => !cancelled && report(error));
+    return () => {
+      cancelled = true;
+    };
+  }, [engine, current, cursor, analysisOn, outcome, lines, review, evaluate]);
+
+  const reviewGame = useCallback(async () => {
+    if (!engine) return;
+    const game = generation.current;
+    try {
+      for (let i = 0; i < plies.length; i++) {
+        setReview(i);
+        if (plies[i].noMoves) continue;
+        const { score } = await evaluate(engine, plies[i].sfen, 1);
+        if (game !== generation.current) return;
+        if (score !== undefined) setEvals((old) => ({ ...old, [i]: score }));
+      }
+    } catch (error) {
+      report(error);
+    } finally {
+      if (game === generation.current) setReview(null);
+    }
+  }, [engine, plies, evaluate]);
+
+  const newGame = useCallback(
+    async (next: EngineSide) => {
+      if (!engine) return;
+      setEngineSide(next);
+      await load(engine, startSfen, []).catch(report);
+    },
+    [engine, startSfen, load],
+  );
+
+  const importText = useCallback(
+    async (text: string) => {
+      if (!engine) return false;
+      try {
+        const { sfen, moves } = parsePositionText(text, startSfen);
+        await load(engine, sfen, moves);
+        setEngineSide("none");
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      }
+    },
+    [engine, startSfen, load],
+  );
+
+  /** Take back to the previous human turn. */
+  const undo = useCallback(() => {
+    let target = cursor - 1;
+    while (target > 0 && parseSfen(plies[target].sfen).side === engineSide) target--;
+    if (target < 0) return;
+    generation.current++;
+    setPlies(plies.slice(0, target + 1));
+    setCursor(target);
+    setResigned(null);
+    setReview(null);
+    setEvals((old) => Object.fromEntries(Object.entries(old).filter(([i]) => Number(i) <= target)));
+  }, [cursor, plies, engineSide]);
+
+  const resign = useCallback(() => {
+    const loser = engineSide === "none" ? side : engineSide === "b" ? "w" : "b";
+    generation.current++;
+    setResigned({ winner: loser === "b" ? "w" : "b", reason: "投了" });
+    setCursor(plies.length - 1);
+  }, [engineSide, side, plies.length]);
+
+  /** Networks can be loaded only once per wasm instance, so start a new worker. */
+  const loadNetwork = useCallback(
+    async (file: File) => {
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const { next } = await boot();
+        const info = await next.call("loadEvaluator", { bytes }).catch((error) => {
+          next.terminate();
+          throw error;
+        });
+        engine?.terminate();
+        setEngine(next);
+        setEvaluator(info);
+        setAnalysis(null);
+        setEvals({});
+        setReview(null);
+        generation.current++;
+        toast.success(`評価関数を読み込みました: ${file.name}`);
+      } catch (error) {
+        report(error);
+      }
+    },
+    [boot, engine],
+  );
+
+  return {
+    version,
+    startSfen,
+    evaluator,
+    plies,
+    cursor,
+    setCursor,
+    current,
+    side,
+    legalMoves,
+    outcome,
+    engineSide,
+    setEngineSide,
+    level,
+    setLevel,
+    thinking,
+    humanTurn: !engineTurn && !outcome,
+    analysisOn,
+    setAnalysisOn,
+    lines,
+    setLines,
+    analysis: analysis && analysis.sfen === current?.sfen ? analysis.result : null,
+    evals,
+    review,
+    reviewGame,
+    play,
+    newGame,
+    importText,
+    undo,
+    resign,
+    loadNetwork,
+  };
+}
+export type Game = ReturnType<typeof useGame>;

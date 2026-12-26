@@ -43,7 +43,7 @@ use crate::color::Color;
 use crate::eval::PIECE_VALUE;
 use crate::movegen::{
     CheckSquares, MoveBuffer, attacks_by_class, is_in_check, is_legal_move, mate_in_one,
-    see_exchange, threat_class,
+    see_at_least, see_exchange, threat_class,
 };
 use crate::mv::{Move, MoveToken};
 use crate::piece::PieceKind;
@@ -382,6 +382,13 @@ fn see2(board: &Board, m: Move) -> i32 {
     2 * see_exchange(board, m)
 }
 
+/// `see2(board, m) >= threshold`, without playing the exchange out further
+/// than the answer needs.
+#[inline]
+fn see2_at_least(board: &Board, m: Move, threshold: i32) -> bool {
+    see_at_least(board, m, threshold.saturating_add(1).div_euclid(2))
+}
+
 /// What [`see2`] cannot fall below: the victim, less the piece that moved, as
 /// if it were lost at once. It settles most shallow thresholds without the
 /// exchange search.
@@ -402,14 +409,14 @@ fn see_below(
     cached: i32,
     proven_non_negative: bool,
     threshold: i32,
-    exact: impl FnOnce() -> i32,
+    below: impl FnOnce() -> bool,
 ) -> bool {
     if cached != i32::MIN {
         cached < threshold
     } else if proven_non_negative && threshold <= 0 {
         false
     } else {
-        exact() < threshold
+        below()
     }
 }
 
@@ -1049,7 +1056,7 @@ pub(super) fn order_root(state: &SearchState, board: &Board, moves: &mut [Move],
                     i32::MAX
                 } else if is_tactical(board, m) {
                     let s = p::V2_MVV_W() * victim_value(board, m) + d.capt_score(board, stm, m);
-                    if see2(board, m) >= -s / p::V2_GOODCAP_DIV().max(1) {
+                    if see2_at_least(board, m, -s / p::V2_GOODCAP_DIV().max(1)) {
                         1_000_000_000 + s
                     } else {
                         -1_000_000_000 + s
@@ -1062,7 +1069,7 @@ pub(super) fn order_root(state: &SearchState, board: &Board, moves: &mut [Move],
                         + p::V2_LOWPLY_W() * i32::from(d.low[ft]);
                     if checks.gives_direct_check(m)
                         && p::V2_CHECK_BONUS() > 0
-                        && see2(board, m) >= -p::V2_CHECK_SEE()
+                        && see2_at_least(board, m, -p::V2_CHECK_SEE())
                     {
                         s += p::V2_CHECK_BONUS();
                     }
@@ -1433,7 +1440,10 @@ fn qs2_with_pending(
                         continue;
                     }
                 }
-                if !gives_check && !captures_up(board, m) && see2(board, m) < -p::V2_QS_SEE() {
+                if !gives_check
+                    && !captures_up(board, m)
+                    && !see2_at_least(board, m, -p::V2_QS_SEE())
+                {
                     continue;
                 }
             } else if !capture {
@@ -1442,7 +1452,7 @@ fn qs2_with_pending(
                 let h = 2 * i32::from(d.main[ft_key(stm, m)])
                     + d.cont_at(i, 1, pt)
                     + d.cont_at(i, 2, pt);
-                if h < -p::V2_QS_EVH() || see2(board, m) < 0 {
+                if h < -p::V2_QS_EVH() || !see2_at_least(board, m, 0) {
                     continue;
                 }
             }
@@ -2074,7 +2084,7 @@ fn node(
         }
         caps.sort_unstable_by_key(|&(k, _, _, _)| std::cmp::Reverse(k));
         for &(_, m, _, _) in caps.iter() {
-            if see2(board, m) < pc_beta - static_eval {
+            if !see2_at_least(board, m, pc_beta - static_eval) {
                 continue;
             }
             d.ss[i].mv = Some(m);
@@ -2412,7 +2422,7 @@ fn node(
                     see_cached,
                     p::V2_SEE_BOUND_CACHE() != 0 && check_flag & 8 != 0,
                     threshold,
-                    || see2(board, m),
+                    || !see2_at_least(board, m, threshold),
                 )
         };
         idx += 1;
