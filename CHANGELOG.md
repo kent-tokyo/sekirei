@@ -37,6 +37,8 @@ preserves older per-change notes.
 
 ### Changed
 
+- With main time, the soft time limit now follows how long the best move has
+  been stable and how far the score has fallen (`TM_MODE` 1).
 - Search: quiet moves onto a square that a cheaper enemy piece attacks are tried
   later, and moves that take a piece off such a square earlier
   (`V2_QTO_PENALTY`, `V2_QTO_ESCAPE`).
