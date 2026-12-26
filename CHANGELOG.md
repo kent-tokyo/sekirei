@@ -34,6 +34,8 @@ preserves older per-change notes.
 
 - With main time, the soft time limit now follows how long the best move has
   been stable and how far the score has fallen (`TM_MODE` 1).
+- SEARCH_V2's exchange thresholds stop the static exchange evaluation as soon
+  as the answer is known. Search results are unchanged.
 - A HalfKP refresh after a king move finds the changed squares from the board's
   occupancy sets instead of comparing all 81 squares
   (`HalfKpAcc::refresh_perspective_planes`). Search results are unchanged.
