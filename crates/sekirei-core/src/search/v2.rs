@@ -3290,6 +3290,8 @@ mod tests {
                 }
                 assert!(game.outcome_at_current_position().is_none());
             }
+            // Search moves update HalfKP lazily; compare applied values.
+            board.materialize_hkp();
             let parent = board.clone();
             let usi = if checking {
                 "8e9e"
@@ -3303,6 +3305,7 @@ mod tests {
             let m = move_from_usi(usi, &board).unwrap();
             let mut eager_child = parent.clone();
             let _ = eager_child.do_move_for_search(m);
+            eager_child.materialize_hkp();
             let history = SearchHistory::root(&game);
             crate::board::reset_quiet_halfkp_counts();
             reset_quiet_halfkp_qs_tt_skips();
@@ -3431,7 +3434,11 @@ mod tests {
                     assert_eq!(board.hkp.king, parent.hkp.king);
                     assert_eq!(board.hkp.dirty, [true; 2]);
                 } else {
-                    assert_eq!(board.hkp, eager_child.hkp);
+                    // The eager arm may not have evaluated the child yet;
+                    // apply a copy so the search's board stays as it was.
+                    let mut applied = board.clone();
+                    applied.materialize_hkp();
+                    assert_eq!(applied.hkp, eager_child.hkp);
                 }
                 let counts = crate::board::quiet_halfkp_counts();
                 assert_eq!(counts.made, u64::from(enabled != 0));
