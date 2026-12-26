@@ -48,9 +48,15 @@
     "asset": "sekirei-wasm-0.5.8.tgz",
     "url": "https://github.com/kent-tokyo/sekirei/releases/download/v0.5.8/sekirei-wasm-0.5.8.tgz",
     "status": "verified",
-    "npm_registry_status": "not_published",
+    "npm_registry_status": "published",
     "sha256": "42e0a36bca921c81d01113cd5042c2963c05c6859a705cb068d79d16265d74e0",
-    "size": 663071
+    "size": 663071,
+    "npm_publish_attempt": {
+      "workflow_run": "51890900513",
+      "result": "verified"
+    },
+    "npm_registry_version": "0.5.8",
+    "npm_registry_integrity": "sha512-IIe1K4GVjzraiQPwZkFFF137+LWQCSZby+N/igGozkRkQTuPqIQrfd5DBHwrd525YMORHIZlqqs5jNUVS9Do8w=="
   },
   "internal_measurement": {
     "spec_top_n": 0,
