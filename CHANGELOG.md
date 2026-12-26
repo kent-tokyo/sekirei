@@ -21,6 +21,12 @@ preserves older per-change notes.
 
 ### Added
 
+- `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament
+  servers such as the WCSC's, which forfeits a program that sends anything
+  else. The default still asks Floodgate for games with `%%GAME`.
+- `scripts/run_tournament_client.sh` runs `sekirei-csa` with the WCSC settings
+  and restarts it after a lost connection.
+- `sekirei-csa` shows each side's total consumed time after every move.
 - `sekirei-match` and `run_parallel_sprt.py` play main time plus byoyomi when
   given both `--time` and `--byoyomi`.
 - `formal/lean` proves properties of the transposition-table data word, the
@@ -40,6 +46,11 @@ preserves older per-change notes.
 
 ### Fixed
 
+- `sekirei-csa` sends each move in one packet without delay (`TCP_NODELAY`);
+  the line end could wait for the server's acknowledgement on our clock. A
+  connection attempt now gives up after 10 seconds.
+- A keep-alive line that reached `sekirei-csa` before the echo of its own move
+  was taken for the echo, which broke the clock and the game.
 - With main time left and byoyomi, the engine and `sekirei-csa` now use the
   main time. A move was capped at one byoyomi period, so the main time went
   almost unused.

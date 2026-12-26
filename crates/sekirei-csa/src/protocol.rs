@@ -2,7 +2,7 @@
 //!
 //! Protocol flow:
 //!   1. LOGIN {user} {password}
-//!   2. %%GAME {game_id} *
+//!   2. %%GAME {game_id} * (Floodgate only; skipped with `--protocol csa`)
 //!   3. BEGIN → position lines → START
 //!   4. Game loop: recv opponent's move / send our move / recv time
 //!   5. #WIN / #LOSE / #DRAW / #CHUDAN → game over
@@ -10,7 +10,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -60,7 +60,25 @@ const BETWEEN_GAME_READ_TIMEOUT: Duration = Duration::from_secs(70 * 60);
 // Keep the supervisor's 120-second status freshness window valid while idle.
 const BETWEEN_GAME_READ_POLL: Duration = Duration::from_secs(30);
 const DEFAULT_ACTIVE_READ_POLL: Duration = Duration::from_secs(20);
+/// Give up on an unanswered connection attempt instead of the OS default,
+/// which exceeds a minute.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const OWN_MOVE_ECHO_DEADLINE: Duration = Duration::from_secs(2 * 60);
+
+fn connect(server: &str, port: u16) -> io::Result<TcpStream> {
+    let mut last_error = None;
+    for address in (server, port).to_socket_addrs()? {
+        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            Ok(stream) => {
+                // The server clock runs until a move's final LF arrives.
+                stream.set_nodelay(true)?;
+                return Ok(stream);
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| io::Error::other("server name has no address")))
+}
 
 fn opponent_receive_deadline(main_ms: u64, period_ms: u64) -> Duration {
     // This is a silence-detection bound, not an opponent clock adjudication.
@@ -235,7 +253,7 @@ impl CsaClient {
         let addr = format!("{}:{}", config.server, config.port);
         sekirei_core::elog!("[csa] connecting to {addr}");
         write_runtime_status_progress(&config, "connecting", None, completed_attempts, None);
-        let stream = TcpStream::connect(&addr)?;
+        let stream = connect(&config.server, config.port)?;
         // The inter-game wait may span a skipped pairing slot. Active reads use short
         // diagnostic ticks and a separate absolute deadline after START.
         stream.set_read_timeout(Some(BETWEEN_GAME_READ_TIMEOUT))?;
@@ -282,7 +300,7 @@ impl CsaClient {
             }
             self.reader.set_read_timeout(BETWEEN_GAME_READ_TIMEOUT)?;
             self.set_status("waiting_for_game", None);
-            if request_game {
+            if request_game && self.config.dialect == ServerDialect::Floodgate {
                 self.request_game()?;
             }
             let result = self.play_game()?;
@@ -447,7 +465,8 @@ impl CsaClient {
 
     fn send(&mut self, msg: &str) -> io::Result<()> {
         sekirei_core::elog!("[csa] >> {msg}");
-        writeln!(self.writer, "{msg}")?;
+        // One write, so that the LF is not held back behind the text.
+        self.writer.write_all(format!("{msg}\n").as_bytes())?;
         self.writer.flush()
     }
 
@@ -844,14 +863,26 @@ impl CsaClient {
                 resumed_opponent
             );
         }
+        let (our_used_ms, opponent_used_ms) = used_in_position_history(
+            &position_lines,
+            our_color,
+            parsed_time_control.unit_ms,
+            opponent_time_control.unit_ms,
+        );
         time_left_ms = resumed_ours;
         opponent_time_left_ms = resumed_opponent;
         display_position(
             &board,
             ply_count,
             our_color,
-            time_left_ms,
-            opponent_time_left_ms,
+            SideClock {
+                left_ms: time_left_ms,
+                used_ms: our_used_ms,
+            },
+            SideClock {
+                left_ms: opponent_time_left_ms,
+                used_ms: opponent_used_ms,
+            },
         );
 
         if let Some(path) = self.config.run_manifest.as_deref()
@@ -895,10 +926,12 @@ impl CsaClient {
             max_moves,
             record,
             time_left_ms,
+            used_ms: our_used_ms,
             increment_or_byoyomi_ms,
             is_fischer,
             unit_ms: parsed_time_control.unit_ms,
             opponent_time_left_ms,
+            opponent_used_ms,
             opponent_period_ms,
             opponent_fischer_increment,
             opponent_unit_ms: opponent_time_control.unit_ms,
