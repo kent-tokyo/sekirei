@@ -25,6 +25,8 @@ preserves older per-change notes.
 
 ### Changed
 
+- `scripts/run_tournament_client.sh` checks the SHA-256 of the `--weights` file
+  before it starts `sekirei-csa` (`WEIGHTS_SHA256` selects another weight).
 - The search sorts only the quiet moves that score at least `-3000 * depth`,
   which makes it about 4% faster on an Apple M4 (non-regression SPRT passed,
   +13.7±13.4 Elo).

@@ -9,10 +9,14 @@
 # Every option after OUTPUT_DIR goes to sekirei-csa and may override the
 # settings below. Records, the run manifest and the log go to OUTPUT_DIR.
 # SEKIREI_CSA selects another binary. Stop with Ctrl-C between games.
+#
+# The --weights file is checked against a SHA-256 before the client starts, so
+# a wrong or damaged net is never played. The default is the recommended
+# weight; set WEIGHTS_SHA256 to play another one.
 set -u
 
 if [ $# -lt 1 ] || [ "${1#-}" != "$1" ]; then
-  sed -n '2,12s/^# \{0,1\}//p' "$0" >&2
+  sed -n '2,16s/^# \{0,1\}//p' "$0" >&2
   exit 2
 fi
 out=$1
@@ -21,6 +25,27 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 binary=${SEKIREI_CSA:-$root/target/release/sekirei-csa}
 [ -x "$binary" ] || { echo "not executable: $binary" >&2; exit 2; }
 mkdir -p "$out/records" || exit 2
+
+# nn_r8, the recommended weight (see scripts/install_default_weights.sh).
+expected=${WEIGHTS_SHA256:-7fec7bc92b3d11c05f57468f544c959ed0feda0d6ecb7fb8c2dc615aa173f98b}
+weights=
+previous=
+for arg in "$@"; do
+  [ "$previous" != --weights ] || weights=$arg
+  previous=$arg
+done
+[ -f "$weights" ] || { echo "--weights must name an existing file: ${weights:-(missing)}" >&2; exit 2; }
+if command -v sha256sum >/dev/null 2>&1; then
+  actual=$(sha256sum < "$weights")
+else
+  actual=$(shasum -a 256 < "$weights")
+fi
+actual=${actual%% *}
+if [ "$actual" != "$expected" ]; then
+  echo "weight SHA-256 mismatch: $weights is $actual, expected $expected" >&2
+  exit 2
+fi
+echo "[run] weights $weights sha256 $actual" | tee -a "$out/client.log" >&2
 
 stop=0
 child=
