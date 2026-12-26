@@ -1426,17 +1426,24 @@ fn repetition_scores_are_oriented_to_the_current_side() {
     );
 }
 
+fn cached(score: i32, no_mate_in_one: bool) -> CachedEval {
+    CachedEval {
+        score,
+        no_mate_in_one,
+    }
+}
+
 #[test]
 fn eval_cache_round_trips_signed_scores_and_rejects_collisions() {
     let cache = EvalCache::new();
     let first = 0x1234_5678_0000_0042;
     let collision = first ^ (1 << 32);
     assert_eq!(cache.probe(first), None);
-    cache.store(first, -12_345);
-    assert_eq!(cache.probe(first), Some(-12_345));
+    cache.store(first, cached(-12_345, false));
+    assert_eq!(cache.probe(first), Some(cached(-12_345, false)));
     assert_eq!(cache.probe(collision), None);
-    cache.store(collision, 67_890);
-    assert_eq!(cache.probe(collision), Some(67_890));
+    cache.store(collision, cached(67_890, true));
+    assert_eq!(cache.probe(collision), Some(cached(67_890, true)));
     assert_eq!(cache.probe(first), None);
     cache.clear();
     assert_eq!(cache.probe(collision), None);
@@ -1449,12 +1456,12 @@ fn eval_cache_concurrent_collision_never_returns_another_hash_score() {
         for worker in 0..4u64 {
             let cache = cache.clone();
             scope.spawn(move || {
-                let hash = 0xfeed_0000_0000_002au64 ^ (worker << 32);
-                let score = worker as i32 * 1_000 - 1_500;
+                let hash = 0xfeed_0000_0000_002au64 ^ (worker << 40);
+                let entry = cached(worker as i32 * 1_000 - 1_500, worker % 2 == 0);
                 for _ in 0..10_000 {
-                    cache.store(hash, score);
+                    cache.store(hash, entry);
                     if let Some(observed) = cache.probe(hash) {
-                        assert_eq!(observed, score);
+                        assert_eq!(observed, entry);
                     }
                 }
             });
@@ -1464,7 +1471,7 @@ fn eval_cache_concurrent_collision_never_returns_another_hash_score() {
 
 #[test]
 fn eval_cache_stays_within_preregistered_memory_budget() {
-    assert!(std::mem::size_of::<EvalCacheSlot>() * EVAL_CACHE_ENTRIES <= 2 * 1024 * 1024);
+    assert!(std::mem::size_of::<EvalCacheSlot>() * EVAL_CACHE_ENTRIES <= 4 * 1024 * 1024);
 }
 
 #[test]
@@ -2443,4 +2450,28 @@ fn root_mate_safety_respects_the_hard_node_budget() {
         hash,
         "an aborted root filter must restore the board"
     );
+}
+
+#[test]
+fn cached_evaluation_remembers_a_failed_mate_in_one_probe() {
+    let state = SearchState {
+        tt: Tt::new(1),
+        budget: Arc::new(Budget::new(None, None, Arc::new(AtomicBool::new(false)))),
+        killers: KillerTable::new(),
+        history: Arc::new(HistoryTable::new()),
+        countermoves: Arc::new(CountermoveTable::new()),
+        diagnostics: None,
+        eval_cache: Some(Arc::new(EvalCache::new())),
+        pruning: PruningConfig::default(),
+        retirement: None,
+    };
+    let mut board = Board::startpos();
+    let score = evaluate_for_search(&state, &mut board);
+    assert_eq!(probe_eval_cache(&state, &board), Some(cached(score, false)));
+    // A later node that ruled out the mate adds the fact without changing the
+    // score, and a plain evaluation afterwards keeps it.
+    let known = probe_eval_cache(&state, &board);
+    assert_eq!(evaluate_with_cached(&state, &mut board, known, true), score);
+    assert_eq!(evaluate_for_search(&state, &mut board), score);
+    assert_eq!(probe_eval_cache(&state, &board), Some(cached(score, true)));
 }

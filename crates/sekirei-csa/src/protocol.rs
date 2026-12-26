@@ -134,6 +134,48 @@ struct ActiveReceiveWindow {
     duration: Duration,
 }
 
+/// Stop-and-wait probe of the connection during one opponent turn. A new LF is
+/// sent only after a line has arrived since the last one, so a delayed network
+/// never delivers two close together.
+struct LinkProbe<'a> {
+    timing: LinkProbeTiming,
+    heard: Instant,
+    sent: Option<Instant>,
+    /// Whether this server has replied to a probe in this game. Silence only
+    /// means a dead connection for a server that does.
+    answered: &'a mut bool,
+}
+
+impl<'a> LinkProbe<'a> {
+    fn new(timing: LinkProbeTiming, answered: &'a mut bool) -> Self {
+        Self {
+            timing,
+            heard: Instant::now(),
+            sent: None,
+            answered,
+        }
+    }
+
+    fn line_received(&mut self, line: &str) {
+        self.heard = Instant::now();
+        if line.is_empty() && self.sent.is_some() {
+            *self.answered = true;
+            self.sent = None;
+        } else if self.sent.is_some() {
+            self.sent = Some(self.heard);
+        }
+    }
+
+    /// Time until the next probe action, if one is due at all.
+    fn next_wait(&self) -> Option<Duration> {
+        match self.sent {
+            None => Some(self.timing.silence.saturating_sub(self.heard.elapsed())),
+            Some(sent) if *self.answered => Some(self.timing.reply.saturating_sub(sent.elapsed())),
+            Some(_) => None,
+        }
+    }
+}
+
 struct BetweenGameReceiveWindow {
     started: Instant,
     started_ms: u128,
@@ -573,6 +615,7 @@ impl CsaClient {
         &mut self,
         phase: &'static str,
         window: &ActiveReceiveWindow,
+        mut probe: Option<&mut LinkProbe<'_>>,
     ) -> io::Result<String> {
         self.status_details.active_receive_phase = Some(phase);
         self.status_details.active_receive_wait_started_ms = Some(window.started_ms);
@@ -596,11 +639,29 @@ impl CsaClient {
                     ),
                 ));
             }
-            let poll = self
+            let mut poll = self
                 .config
                 .active_receive_poll
-                .min(window.duration - elapsed)
-                .max(Duration::from_millis(1));
+                .min(window.duration - elapsed);
+            if let Some(probe) = probe.as_deref_mut() {
+                if probe.next_wait().is_some_and(|wait| wait.is_zero()) {
+                    if probe.sent.is_some() {
+                        self.status_details.terminal_stop_reason =
+                            Some("link_probe_unanswered".into());
+                        self.set_status("connection_error", Some("link_probe_unanswered"));
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "the server stopped answering keep-alive probes",
+                        ));
+                    }
+                    self.send("")?;
+                    probe.sent = Some(Instant::now());
+                }
+                if let Some(wait) = probe.next_wait() {
+                    poll = poll.min(wait);
+                }
+            }
+            let poll = poll.max(Duration::from_millis(1));
             self.reader.set_read_timeout(poll)?;
             let received = self.reader.read_line_until(Some(window.deadline()));
             match received {
@@ -637,7 +698,11 @@ impl CsaClient {
                     if result.is_ok() {
                         self.clear_active_receive_wait();
                     }
-                    return self.process_received(result);
+                    let line = self.process_received(result)?;
+                    if let Some(probe) = probe {
+                        probe.line_received(&line);
+                    }
+                    return Ok(line);
                 }
             }
         }
@@ -938,6 +1003,7 @@ impl CsaClient {
             resigned: false,
             declared: false,
             pending_kachi_event: false,
+            probe_answered: false,
         };
         loop {
             let our_turn = game.board.side_to_move == our_color

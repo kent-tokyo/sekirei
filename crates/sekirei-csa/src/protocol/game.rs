@@ -37,6 +37,8 @@ pub(super) struct Game {
     pub(super) resigned: bool,
     pub(super) declared: bool,
     pub(super) pending_kachi_event: bool,
+    /// The server has replied to a `--probe-link` LF in this game.
+    pub(super) probe_answered: bool,
 }
 
 impl CsaClient {
@@ -285,7 +287,7 @@ impl CsaClient {
             let mut our_used_units: Option<u64> = None;
             let echo_window = self.active_receive_window(OWN_MOVE_ECHO_DEADLINE);
             loop {
-                let t_line = self.recv_active("own_move_echo_or_result", &echo_window)?;
+                let t_line = self.recv_active("own_move_echo_or_result", &echo_window, None)?;
                 if t_line.is_empty() {
                     // A keep-alive LF is not the echo of our move.
                     continue;
@@ -441,13 +443,21 @@ impl CsaClient {
             game.opponent_time_left_ms,
             opponent_period_ms,
         ));
+        let mut probe = self
+            .config
+            .link_probe
+            .map(|timing| LinkProbe::new(timing, &mut game.probe_answered));
         loop {
-            let line = match self.recv_active("opponent_move_or_result", &opponent_window) {
+            let received =
+                self.recv_active("opponent_move_or_result", &opponent_window, probe.as_mut());
+            let line = match received {
                 Ok(line) => line,
                 Err(_)
                     if awaiting_opponent_adjudication.is_some()
-                        && self.status_details.terminal_stop_reason.as_deref()
-                            != Some("active_receive_deadline") =>
+                        && !matches!(
+                            self.status_details.terminal_stop_reason.as_deref(),
+                            Some("active_receive_deadline" | "link_probe_unanswered")
+                        ) =>
                 {
                     self.stop_for_protocol_error(
                         awaiting_opponent_adjudication.expect("checked above"),

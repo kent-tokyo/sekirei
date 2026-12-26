@@ -11,6 +11,10 @@ preserves older per-change notes.
 - `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament
   servers such as the WCSC's, which forfeits a program that sends anything
   else. The default still asks Floodgate for games with `%%GAME`.
+- `sekirei-csa --probe-link` (off by default) sends an LF after 40 s of silence
+  while the opponent thinks, and exits if a server that answered before stops,
+  so that the restart script can resume the game. Use it only with a server
+  that lets a new login resume.
 - `scripts/run_tournament_client.sh` runs `sekirei-csa` with the WCSC settings
   and restarts it after a lost connection.
 - `sekirei-csa` shows each side's total consumed time after every move.
@@ -31,6 +35,9 @@ preserves older per-change notes.
 - A HalfKP refresh after a king move finds the changed squares from the board's
   occupancy sets instead of comparing all 81 squares
   (`HalfKpAcc::refresh_perspective_planes`). Search results are unchanged.
+- The evaluation cache holds four times as many positions and remembers that a
+  position has no mate in one, so a repeated position is neither re-evaluated
+  nor re-probed for mate. Search results are unchanged.
 - `scripts/run_tournament_client.sh` checks the SHA-256 of the `--weights` file
   before it starts `sekirei-csa` (`WEIGHTS_SHA256` selects another weight).
 - The search sorts only the quiet moves that score at least `-3000 * depth`,

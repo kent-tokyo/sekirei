@@ -194,7 +194,10 @@ pub(super) fn quiescence_with_pending(
     if !in_check {
         // Standing pat must not hide a mate in one at the horizon.
         let qstyle = p::QS_STYLE();
-        if (qply == 0 || qstyle & 2 != 0)
+        let cached = probe_eval_cache(state, board);
+        let probe_mate = qply == 0 || qstyle & 2 != 0;
+        if probe_mate
+            && !cached.is_some_and(|entry| entry.no_mate_in_one)
             && let Some(mate_move) = mate_in_one_for_qsearch(state, board)
         {
             if let Some(diagnostics) = state.counters() {
@@ -213,7 +216,7 @@ pub(super) fn quiescence_with_pending(
             );
             return score;
         }
-        let raw = evaluate_for_search(state, board);
+        let raw = evaluate_with_cached(state, board, cached, probe_mate);
         let mut stand_pat = raw;
         if qstyle & 1 != 0 {
             let keys = CorrKeys::of(board, board.side_to_move);
