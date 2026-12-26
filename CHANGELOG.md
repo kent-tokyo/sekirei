@@ -28,6 +28,9 @@ preserves older per-change notes.
 
 ### Changed
 
+- A HalfKP refresh after a king move finds the changed squares from the board's
+  occupancy sets instead of comparing all 81 squares
+  (`HalfKpAcc::refresh_perspective_planes`). Search results are unchanged.
 - `scripts/run_tournament_client.sh` checks the SHA-256 of the `--weights` file
   before it starts `sekirei-csa` (`WEIGHTS_SHA256` selects another weight).
 - The search sorts only the quiet moves that score at least `-3000 * depth`,
