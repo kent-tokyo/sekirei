@@ -10,11 +10,11 @@
 # Requires curl, xz and sha256sum or shasum.
 set -euo pipefail
 
-TAG="v0.5.6"
-ASSET="sekirei-halfkp-r7-v0.5.6.bin.xz"
-FILE="sekirei-halfkp-r7-v0.5.6.bin"
-XZ_SHA256="ee749c9b4abd02b2cf0e39dedff1408850e9a74f53999d4d4b0500f159c950cd"
-BIN_SHA256="fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f"
+TAG="v0.5.8"
+ASSET="sekirei-halfkp-r8-v0.5.8.bin.xz"
+FILE="sekirei-halfkp-r8-v0.5.8.bin"
+XZ_SHA256="651f86c90202a0e4e04d7a45eb7014d712c7035388d6e084404c1ea0f8753811"
+BIN_SHA256="7fec7bc92b3d11c05f57468f544c959ed0feda0d6ecb7fb8c2dc615aa173f98b"
 URL="https://github.com/kent-tokyo/sekirei/releases/download/${TAG}/${ASSET}"
 
 DEST="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/sekirei}"

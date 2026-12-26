@@ -400,7 +400,7 @@ fn differential_positions(target_positions: usize) {
         if !is_in_check(&board, side) {
             let tactical = MoveBuffer::v2_tacticals_outside_check(&mut board);
             let cached_tactical = MoveBuffer::v2_tacticals_after_validated_quiet_tt(&mut board);
-            let quiet = MoveBuffer::v2_quiets_outside_check(&mut board);
+            let quiet = MoveBuffer::v2_quiets_outside_check(&mut board, |_| true);
             let tactical_expected: Vec<_> = legal
                 .iter()
                 .copied()

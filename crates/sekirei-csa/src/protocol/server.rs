@@ -29,6 +29,7 @@ pub(crate) fn is_adjudication_marker(line: &str) -> bool {
         "#RESIGN"
             | "#TIME_UP"
             | "#ILLEGAL_MOVE"
+            | "#ILLEGAL_ACTION"
             | "#SENNICHITE"
             | "#OUTE_SENNICHITE"
             | "#JISHOGI"
@@ -36,32 +37,73 @@ pub(crate) fn is_adjudication_marker(line: &str) -> bool {
     )
 }
 
-/// Show the operator the current position and both remaining main times.
+/// One side's clock as shown to the operator.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SideClock {
+    pub(crate) left_ms: u64,
+    /// Time consumed so far in the game.
+    pub(crate) used_ms: u64,
+}
+
+/// Show the operator the current position and each side's remaining and
+/// consumed time.
 pub(crate) fn display_position(
     board: &Board,
     ply: usize,
     our_color: Color,
-    ours_ms: u64,
-    theirs_ms: u64,
+    ours: SideClock,
+    theirs: SideClock,
 ) {
-    let (black_ms, white_ms) = if our_color == Color::Black {
-        (ours_ms, theirs_ms)
+    let (black, white) = if our_color == Color::Black {
+        (ours, theirs)
     } else {
-        (theirs_ms, ours_ms)
+        (theirs, ours)
     };
-    let mut text = format!(
-        "[csa] position ply {ply} remaining black {}.{:03}s white {}.{:03}s\n",
-        black_ms / 1000,
-        black_ms % 1000,
-        white_ms / 1000,
-        white_ms % 1000
-    );
+    let mut text = clock_line(ply, black, white);
     for line in crate::moves::board_to_csa_diagram(board) {
         text.push_str("[csa]   ");
         text.push_str(&line);
         text.push('\n');
     }
     let _ = sekirei_core::diag::write_stderr_text(&text);
+}
+
+pub(crate) fn clock_line(ply: usize, black: SideClock, white: SideClock) -> String {
+    let seconds = |ms: u64| format!("{}.{:03}s", ms / 1000, ms % 1000);
+    format!(
+        "[csa] position ply {ply} remaining black {} white {} | used black {} white {}\n",
+        seconds(black.left_ms),
+        seconds(white.left_ms),
+        seconds(black.used_ms),
+        seconds(white.used_ms),
+    )
+}
+
+/// Time each side consumed in the moves of a resumed game's position block, as
+/// `(ours, theirs)`. Call it only after [`clocks_after_position_history`]
+/// accepted the same lines.
+pub(crate) fn used_in_position_history(
+    position_lines: &[String],
+    our_color: Color,
+    our_unit_ms: u64,
+    opponent_unit_ms: u64,
+) -> (u64, u64) {
+    let (mut ours, mut theirs) = (0u64, 0u64);
+    for line in position_lines {
+        let Some((token, time)) = line.split_once(',') else {
+            continue;
+        };
+        let units = time.strip_prefix('T').and_then(|t| t.parse::<u64>().ok());
+        let Some(units) = units.filter(|_| is_csa_move_token(token)) else {
+            continue;
+        };
+        if token.starts_with('+') == (our_color == Color::Black) {
+            ours = ours.saturating_add(units.saturating_mul(our_unit_ms));
+        } else {
+            theirs = theirs.saturating_add(units.saturating_mul(opponent_unit_ms));
+        }
+    }
+    (ours, theirs)
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -291,6 +291,9 @@ mod tests {
                 for applications in [0, 1, 2] {
                     let mut eager = parent.clone();
                     let eager_token = eager.do_move_for_search(m);
+                    // Search moves update HalfKP lazily; apply it so the
+                    // reference holds the child values.
+                    eager.materialize_hkp();
                     let mut deferred = parent.clone();
                     let mut token = deferred
                         .try_do_quiet_halfkp_for_search(m)
@@ -387,11 +390,20 @@ mod tests {
             let m = move_from_usi(usi, &board).unwrap();
             rejected_unchanged(&mut board, m);
         }
-        for dirty in [[true, false], [false, true], [true; 2]] {
-            let mut board = Board::startpos();
-            board.hkp.dirty = dirty;
-            let m = move_from_usi("7g7f", &board).unwrap();
-            rejected_unchanged(&mut board, m);
+        // A pending lazy accumulator is materialized before the edge defers
+        // on top of it, so stale flags no longer reject the move.
+        if !cfg!(feature = "king_relative_b_small") {
+            for dirty in [[true, false], [false, true], [true; 2]] {
+                let mut board = Board::startpos();
+                let clean = board.clone();
+                board.hkp.dirty = dirty;
+                let m = move_from_usi("7g7f", &board).unwrap();
+                let token = board
+                    .try_do_quiet_halfkp_for_search(m)
+                    .expect("materialized parent");
+                board.undo_quiet_halfkp_for_search(token);
+                assert_same(&board, &clean);
+            }
         }
         let mut board = Board::startpos();
         for m in [
@@ -527,6 +539,7 @@ mod tests {
                 && board.piece_at(m.to).is_none();
             let mut eager = board.clone();
             let eager_token = eager.do_move_for_search(m);
+            eager.materialize_hkp();
             let mut deferred = board.clone();
             let token = deferred.try_do_quiet_halfkp_for_search(m);
             assert_eq!(token.is_some(), expected_eligible);
@@ -577,6 +590,7 @@ mod tests {
                 capture_fallbacks += u64::from(board.piece_at(m.to).is_some());
                 drop_fallbacks += u64::from(m.from.is_none());
                 let normal = deferred.do_move_for_search(m);
+                deferred.materialize_hkp();
                 assert_complete_fields_equal(&deferred, &eager);
                 deferred.undo_move_for_search(normal);
             }

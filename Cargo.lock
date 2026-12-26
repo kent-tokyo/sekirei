@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "rayon",
  "sekirei-book",
@@ -639,19 +639,18 @@ dependencies = [
 
 [[package]]
 name = "sekirei-bench"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "criterion",
  "rayon",
  "rsshogi",
  "sekirei-core",
  "serde_json",
- "shogi_core",
 ]
 
 [[package]]
 name = "sekirei-book"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -659,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-core"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "rayon",
  "sekirei-nnue",
@@ -669,7 +668,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-csa"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "dotenvy",
  "rayon",
@@ -679,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-data"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -687,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-match-runner"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "sekirei-core",
  "sekirei-stats",
@@ -696,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-mcp"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "sekirei-core",
  "serde_json",
@@ -704,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "sekirei-nnue"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "sekirei-core",
  "sekirei-types",
@@ -712,21 +711,21 @@ dependencies = [
 
 [[package]]
 name = "sekirei-selfplay"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "sekirei-core",
 ]
 
 [[package]]
 name = "sekirei-stats"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "sekirei-train"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "flate2",
  "ruzstd",
@@ -741,11 +740,11 @@ dependencies = [
 
 [[package]]
 name = "sekirei-types"
-version = "0.5.7"
+version = "0.5.8"
 
 [[package]]
 name = "sekirei-wasm"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "js-sys",
  "sekirei-core",
@@ -813,12 +812,6 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
-
-[[package]]
-name = "shogi_core"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d0a7de4ff7c66bf0b6346bda1d530c94a496f8aa3317938923886c58191aa14"
 
 [[package]]
 name = "simd-adler32"

@@ -18,7 +18,8 @@ use std::time::Duration;
 /// `our_time_ms` is the main time left before this move, `increment_ms` the
 /// Fischer increment credited for this move, and `byoyomi_ms` the byoyomi
 /// period. The soft limit is `None` in byoyomi panic mode, where the whole
-/// period is used because unused byoyomi is lost.
+/// period is used because unused byoyomi is lost. With main time left and
+/// byoyomi, a move gets the period plus a share of the main time.
 pub fn clock_limits(
     our_time_ms: u64,
     increment_ms: u64,
@@ -37,14 +38,21 @@ pub fn clock_limits(
     };
     let from_byo = byoyomi_ms.saturating_mul(13) / 20;
     let panic = our_time_ms < 5_000 && byoyomi_ms > 0;
+    // Main time left ahead of a byoyomi period that would be lost if unused.
+    let main_then_byo = byoyomi_ms > 0 && !panic && our_time_ms > 0;
     let base = if panic {
         byoyomi_ms
+    } else if main_then_byo {
+        from_main.saturating_add(byoyomi_ms)
     } else {
         from_main.max(from_byo)
     };
     let base = base.saturating_sub(overhead_ms).max(50);
     let byo_safe = byoyomi_ms.saturating_sub(overhead_ms).max(50);
-    let hard_ms = if byoyomi_ms > 0 {
+    let hard_ms = if main_then_byo {
+        let available = our_time_ms.saturating_add(byoyomi_ms);
+        (base.saturating_mul(3) / 2).min(available.saturating_sub(overhead_ms))
+    } else if byoyomi_ms > 0 {
         (base.saturating_mul(3) / 2).min(byo_safe)
     } else {
         base.saturating_mul(3) / 2
@@ -56,6 +64,12 @@ pub fn clock_limits(
         hard_ms
     };
     let soft_ms = base.saturating_mul(4) / 5;
+    let soft_ms = if main_then_byo {
+        // Stopping inside the period would save nothing.
+        soft_ms.max(byo_safe).min(hard_ms)
+    } else {
+        soft_ms
+    };
     (
         Duration::from_millis(hard_ms),
         (!panic).then(|| Duration::from_millis(soft_ms)),
@@ -121,6 +135,37 @@ mod tests {
 
         let (hard, _) = clock_limits(100, 5_000, 0, None, 200, 75);
         assert!(hard <= Duration::from_millis(4_900));
+    }
+
+    #[test]
+    fn main_time_is_spent_on_top_of_the_byoyomi() {
+        let ms = |(hard, soft): (Duration, Option<Duration>)| {
+            (hard.as_millis(), soft.unwrap().as_millis())
+        };
+        // 600 s / 30 moves on top of a 10 s period.
+        assert_eq!(
+            ms(clock_limits(600_000, 0, 10_000, None, 200, 75)),
+            (44_700, 23_840)
+        );
+        // Little main time left: the hard limit stops at main time plus byoyomi.
+        assert_eq!(
+            ms(clock_limits(6_000, 0, 10_000, None, 200, 75)),
+            (15_000, 9_800)
+        );
+        // The soft limit is never inside the period.
+        assert_eq!(
+            ms(clock_limits(5_000, 0, 1_000, None, 200, 75)),
+            (1_449, 800)
+        );
+        // Byoyomi alone, and a clock without byoyomi, are unchanged.
+        assert_eq!(
+            clock_limits(0, 0, 10_000, None, 200, 75),
+            (Duration::from_millis(9_800), None)
+        );
+        assert_eq!(
+            ms(clock_limits(900_000, 0, 0, None, 200, 75)),
+            (44_700, 23_840)
+        );
     }
 
     #[test]

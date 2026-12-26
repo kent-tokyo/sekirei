@@ -25,6 +25,7 @@ cloud: nn_g10_base (init nn_gen9.pt) -> nn_g11 -> nn_g12e1 -> nn_g14 -> nn_pool
        -> nn_r1 -> nn_r2 -> nn_r3 -> nn_r4 -> nn_r6                  (teachers nn_g10_base..nn_r4, data gen11..gen65)
 Mac (2026-11-28..): r6 self-play, 60.4M positions -> candidate A (256x2) = nn_r7 (published v0.5.6), candidate B (512x2, rejected)
 Mac (2026-12-08..12-11): r7 self-play, 60.3M positions -> candidate C (256x2, lost before a verdict)
+cloud (2026-12-25): the r6 self-play data again, half of each batch mirrored -> candidate F (256x2) = nn_r8 (published v0.5.8)
 ```
 
 ## Sources
@@ -49,7 +50,7 @@ Mac (2026-12-08..12-11): r7 self-play, 60.3M positions -> candidate C (256x2, lo
 | Candidate A = `nn_r7` | HalfKP 256x2-32-32, SHA-256 `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f`, final validation loss 0.010275 (epoch 4); standard SPRT vs r6 H1 on 2026-12-01 (1,315 pairs, 1439-19-1172, +35.4±13.3 Elo); YaneuraOu gauge +200.2±56.9 on 2026-12-06. Published as `sekirei-halfkp-r7-v0.5.6.bin` in v0.5.6 ([card](../weights/sekirei-halfkp-r7-v0.5.6.json)) |
 | Candidate B | HalfKP 512x2-32-32 (`--half 512`, engine feature `halfkp_l1_512`); SPRT vs candidate A reached the 5,000-pair cap on 2026-12-03 (LLR +2.42, +8.6±6.8 Elo), so it was rejected. Not published |
 
-From v0.5.7, the USI engine loads `nn_r7` by default when the
+v0.5.7 loads `nn_r7` by default, and v0.5.8 loads `nn_r8` (then `nn_r7`), when the
 file is installed in one of its search paths ([weights/README.md](../weights/README.md)).
 That changes only how the file is found; its identity is still checked by the
 SHA-256 values above (`scripts/install_default_weights.sh` verifies both).
@@ -94,6 +95,23 @@ on 2026-12-25 (same engine, 200 ms; not an SPRT), so the cloud CPU pipeline
 reproduces `nn_r7` within the measurement error. Two earlier 200-pair matches
 between 10M-position nets had not shown the effect of `--lam` (+16±35 Elo):
 short screening runs did not predict the full-length result.
+
+## Candidate F = `nn_r8`: left-right mirrored training positions (published in v0.5.8)
+
+| Item | Value |
+|---|---|
+| Data | The 2026-11-28 r6 self-play bins above (59,176,084 training, 1,207,534 validation positions), the same as `nn_r7` |
+| Training | `scripts/train_halfkp.py --fact --mirror --lam 1.0 --scale 400 --epochs 4 --lr 5e-4 --seed 1`, from scratch, CPU (4 vCPU), commit `66ead68` ([#377](https://github.com/kent-tokyo/sekirei/pull/377)) |
+| Network | HalfKP 256x2-32-32, SHA-256 `7fec7bc92b3d11c05f57468f544c959ed0feda0d6ecb7fb8c2dc615aa173f98b`, final validation loss 0.009715 (`nn_r7` 0.010275) |
+| Verdict | Standard SPRT vs `nn_r7` (2026-12-26 JST): H1 accepted, 731 pairs, +33.9±17.9 Elo (both `023208f`, 200 ms) |
+| Published | `sekirei-halfkp-r8-v0.5.8.bin` in v0.5.8 ([card](../weights/sekirei-halfkp-r8-v0.5.8.json)), the same bytes as candidate F |
+| Archive | The weight is the public v0.5.8 release asset. The compressed weight, training log, command and match records are in `candF-20261226/` on the SSD (hashes verified, 2026-12-26). Not yet in `sekirei-data-archive` |
+
+`--mirror` mirrors a random half of each training batch left to right (both
+kings and all board features; hands, score and result are unchanged). Its
+output was checked against the engine's `halfkp_pack` on 20,000 mirrored
+positions. Apart from it, the recipe and seed match the `--lam 1.0` control
+under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
 
 ## Known gaps
 

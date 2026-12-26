@@ -70,6 +70,10 @@ const MAX_ARCHITECTURE_BYTES: usize = 4_096;
 pub const MAX_FILE_BYTES: usize = file_len(MAX_ARCHITECTURE_BYTES);
 /// Right shift applied to hidden-layer sums before clipping.
 const WEIGHT_SCALE_BITS: u32 = 6;
+/// Largest accepted magnitude of a dense-layer bias. A layer sums at most
+/// `2 * HALF_DIMS` products of an `i8` weight and an input in `0..=127`, so
+/// within this bound no sum overflows `i32` (`formal/lean/Sekirei/Nnue.lean`).
+pub const MAX_BIAS: i32 = i32::MAX - 128 * 127 * 2 * HALF_DIMS as i32;
 
 // ---- Structural hashes ----
 //
@@ -325,6 +329,14 @@ impl HalfKpNetwork {
         let [out_bias] = r.i32s::<1>()?;
         let out_weights: [i8; HIDDEN] = r.i8s(HIDDEN)?.try_into().unwrap();
         debug_assert_eq!(r.pos, bytes.len());
+        if l1_bias
+            .iter()
+            .chain(&l2_bias)
+            .chain([&out_bias])
+            .any(|bias| bias.unsigned_abs() > MAX_BIAS as u32)
+        {
+            return Err(invalid("HalfKP bias could overflow the i32 layer sum"));
+        }
 
         Ok(Self {
             architecture,
@@ -725,6 +737,19 @@ pub fn set_fv_scale(scale: i32) -> Result<(), &'static str> {
 
 // ---- Accumulator ----
 
+/// Occupied squares as bit sets, by `[color][kind]`.
+pub type Planes = [[u128; PieceKind::COUNT]; 2];
+
+fn planes_of(mailbox: &[Option<Piece>; 81]) -> Planes {
+    let mut planes = [[0; PieceKind::COUNT]; 2];
+    for (i, cell) in mailbox.iter().enumerate() {
+        if let Some(piece) = cell {
+            planes[piece.color.index()][piece.kind.index()] |= 1 << i;
+        }
+    }
+    planes
+}
+
 /// Per-perspective feature-transformer sums, updated incrementally.
 ///
 /// A king move changes every feature of its own perspective, so that
@@ -844,21 +869,30 @@ impl HalfKpAcc {
         mailbox: &[Option<Piece>; 81],
         hand: &[[u8; 7]; 2],
     ) {
+        self.refresh_perspective_planes(net, perspective, mailbox, &planes_of(mailbox), hand);
+    }
+
+    /// [`Self::refresh_perspective`] for a caller that already holds the
+    /// occupancy of each colour and kind. `planes` must describe `mailbox`;
+    /// comparing them finds the changed squares without walking the board.
+    pub fn refresh_perspective_planes(
+        &mut self,
+        net: &HalfKpNetwork,
+        perspective: Color,
+        mailbox: &[Option<Piece>; 81],
+        planes: &Planes,
+        hand: &[[u8; 7]; 2],
+    ) {
+        debug_assert!(*planes == planes_of(mailbox), "planes differ from mailbox");
         let p = perspective.index();
-        for (i, cell) in mailbox.iter().enumerate() {
-            if let Some(Piece {
-                kind: PieceKind::Ou,
-                color,
-            }) = cell
-                && *color == perspective
-            {
-                self.king[p] = Square(i as u8);
-            }
+        let own_king = planes[p][PieceKind::Ou.index()];
+        if own_king != 0 {
+            self.king[p] = Square((127 - own_king.leading_zeros()) as u8);
         }
         let king = self.king[p];
         let acc = &mut self.values[p];
         if crate::tunables::NNUE_FINNY() != 0 {
-            refresh_from_cache(net, perspective, king, acc, mailbox, hand);
+            refresh_from_cache(net, perspective, king, acc, mailbox, planes, hand);
         } else {
             refresh_full(net, perspective, king, acc, mailbox, hand);
         }
@@ -1146,6 +1180,7 @@ fn refresh_full_impl<const TILE: bool>(
 #[derive(Clone)]
 struct RefreshEntry {
     values: [i16; HALF_DIMS],
+    planes: Planes,
     mailbox: [Option<Piece>; 81],
     hand: [[u8; 7]; 2],
     valid: bool,
@@ -1172,12 +1207,13 @@ fn refresh_from_cache(
     king: Square,
     acc: &mut [i16; HALF_DIMS],
     mailbox: &[Option<Piece>; 81],
+    planes: &Planes,
     hand: &[[u8; 7]; 2],
 ) {
     if crate::tunables::NNUE_REFRESH_TILE() != 0 {
-        refresh_from_cache_impl::<true>(net, perspective, king, acc, mailbox, hand);
+        refresh_from_cache_impl::<true>(net, perspective, king, acc, mailbox, planes, hand);
     } else {
-        refresh_from_cache_impl::<false>(net, perspective, king, acc, mailbox, hand);
+        refresh_from_cache_impl::<false>(net, perspective, king, acc, mailbox, planes, hand);
     }
 }
 
@@ -1188,12 +1224,13 @@ fn refresh_from_cache_impl<const TILE: bool>(
     king: Square,
     acc: &mut [i16; HALF_DIMS],
     mailbox: &[Option<Piece>; 81],
+    planes: &Planes,
     hand: &[[u8; 7]; 2],
 ) {
     if cfg!(feature = "nnue_finny_inplace") || crate::tunables::NNUE_FINNY_INPLACE() != 0 {
-        refresh_from_cache_mode::<TILE, true>(net, perspective, king, acc, mailbox, hand);
+        refresh_from_cache_mode::<TILE, true>(net, perspective, king, acc, mailbox, planes, hand);
     } else {
-        refresh_from_cache_mode::<TILE, false>(net, perspective, king, acc, mailbox, hand);
+        refresh_from_cache_mode::<TILE, false>(net, perspective, king, acc, mailbox, planes, hand);
     }
 }
 
@@ -1203,6 +1240,7 @@ fn refresh_from_cache_mode<const TILE: bool, const INPLACE: bool>(
     king: Square,
     acc: &mut [i16; HALF_DIMS],
     mailbox: &[Option<Piece>; 81],
+    planes: &Planes,
     hand: &[[u8; 7]; 2],
 ) {
     REFRESH_CACHE.with(|cell| {
@@ -1214,6 +1252,7 @@ fn refresh_from_cache_mode<const TILE: bool, const INPLACE: bool>(
                     RefreshEntry {
                         values: [0; HALF_DIMS],
                         mailbox: [None; 81],
+                        planes: [[0; PieceKind::COUNT]; 2],
                         hand: [[0; 7]; 2],
                         valid: false,
                     };
@@ -1243,10 +1282,14 @@ fn refresh_from_cache_mode<const TILE: bool, const INPLACE: bool>(
             refresh_full_impl::<TILE>(net, perspective, king, target, mailbox, hand);
         } else {
             let mut columns = RefreshColumns::new();
-            for (i, (old, new)) in e.mailbox.iter().zip(mailbox.iter()).enumerate() {
-                if old == new {
-                    continue;
-                }
+            let mut changed = 0u128;
+            for (before, now) in e.planes.as_flattened().iter().zip(planes.as_flattened()) {
+                changed |= before ^ now;
+            }
+            while changed != 0 {
+                let i = changed.trailing_zeros() as usize;
+                changed &= changed - 1;
+                let (old, new) = (&e.mailbox[i], &mailbox[i]);
                 let sq = Square(i as u8);
                 if let Some(piece) = old
                     && let Some(f) = board_feature(king, sq, piece.kind, piece.color, perspective)
@@ -1289,6 +1332,7 @@ fn refresh_from_cache_mode<const TILE: bool, const INPLACE: bool>(
             e.values = *acc;
         }
         e.mailbox = *mailbox;
+        e.planes = *planes;
         e.hand = *hand;
         e.valid = true;
     });
@@ -1764,7 +1808,15 @@ mod tests {
                     let mut full = [0i16; HALF_DIMS];
                     let mut cached = [0i16; HALF_DIMS];
                     refresh_full(&NET, perspective, king, &mut full, &mailbox, &hand);
-                    refresh_from_cache(&NET, perspective, king, &mut cached, &mailbox, &hand);
+                    refresh_from_cache(
+                        &NET,
+                        perspective,
+                        king,
+                        &mut cached,
+                        &mailbox,
+                        &planes_of(&mailbox),
+                        &hand,
+                    );
                     assert_eq!(full, cached);
                 }
                 seed = seed
@@ -1951,6 +2003,7 @@ mod tests {
                     king,
                     &mut both[p],
                     &state.mailbox,
+                    &planes_of(&state.mailbox),
                     &state.hand,
                 );
                 assert_eq!(both[p], expected, "cache TILE={TILE}");
@@ -2066,6 +2119,7 @@ mod tests {
                     king,
                     &mut cached,
                     &state.mailbox,
+                    &planes_of(&state.mailbox),
                     &state.hand,
                 );
                 assert_eq!(full, cached);
@@ -2178,6 +2232,7 @@ mod tests {
                         king,
                         &mut cached,
                         &state.mailbox,
+                        &planes_of(&state.mailbox),
                         &state.hand,
                     );
                     assert_eq!(cached, expected);
@@ -2219,6 +2274,7 @@ mod tests {
                     king,
                     cached,
                     mailbox,
+                    &planes_of(mailbox),
                     hand,
                 );
             }
@@ -2543,6 +2599,7 @@ mod tests {
                         state.kings[p],
                         &mut acc[p],
                         mailbox,
+                        &planes_of(mailbox),
                         hand,
                     );
                 }
@@ -2717,6 +2774,39 @@ mod tests {
         let mut trailing = bytes;
         trailing.push(0);
         assert!(HalfKpNetwork::from_bytes(&trailing).is_err());
+    }
+
+    #[test]
+    fn biases_at_the_limit_load_and_cannot_overflow_a_layer_sum() {
+        let bytes = NET.to_bytes();
+        // The dense network is the file's tail.
+        let out_bias = bytes.len() - HIDDEN - 4;
+        let l2_bias = out_bias - HIDDEN * HIDDEN - 4 * HIDDEN;
+        let l1_bias = l2_bias - HIDDEN * 2 * HALF_DIMS - 4 * HIDDEN;
+        let patched = |at: usize, bias: i32, weight: i8| {
+            let mut bytes = bytes.clone();
+            bytes[at..at + 4].copy_from_slice(&bias.to_le_bytes());
+            // Every weight of every dense layer, biases left as they are.
+            let fill = weight as u8;
+            bytes[l1_bias + 4 * HIDDEN..l2_bias].fill(fill);
+            bytes[l2_bias + 4 * HIDDEN..out_bias].fill(fill);
+            bytes[out_bias + 4..].fill(fill);
+            HalfKpNetwork::from_bytes(&bytes)
+        };
+        let saturated = [i16::MAX; HALF_DIMS];
+        for at in [l1_bias, l2_bias, out_bias] {
+            for (bias, weight) in [(MAX_BIAS, i8::MAX), (-MAX_BIAS, i8::MIN)] {
+                let net = patched(at, bias, weight).unwrap();
+                // Test builds panic on integer overflow.
+                assert_eq!(
+                    net.forward_dense(&saturated, &saturated),
+                    net.forward_pairs(&saturated, &saturated)
+                );
+            }
+            for bias in [MAX_BIAS + 1, -MAX_BIAS - 1, i32::MIN, i32::MAX] {
+                assert!(patched(at, bias, 0).is_err(), "bias {bias} at {at}");
+            }
+        }
     }
 
     #[test]

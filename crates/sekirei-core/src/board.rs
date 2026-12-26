@@ -642,8 +642,13 @@ impl Board {
             let hand_counts = hand_counts_array(&self.hand);
             for p in [Color::Black, Color::White] {
                 if self.hkp.dirty[p.index()] {
-                    self.hkp
-                        .refresh_perspective(net, p, &self.mailbox, &hand_counts);
+                    self.hkp.refresh_perspective_planes(
+                        net,
+                        p,
+                        &self.mailbox,
+                        &self.piece_bb.map(|kinds| kinds.map(|bb| bb.0)),
+                        &hand_counts,
+                    );
                 }
             }
         }

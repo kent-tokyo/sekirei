@@ -4,6 +4,8 @@ use super::*;
 pub struct Config {
     pub server: String,
     pub port: u16,
+    /// Commands the server understands (Floodgate by default).
+    pub dialect: ServerDialect,
     pub user: String,
     pub password: String,
     pub game_id: String,
@@ -52,12 +54,70 @@ pub struct Config {
     pub active_receive_deadline_override: Option<Duration>,
     /// Soft diagnostic interval while an active-game read is pending.
     pub active_receive_poll: Duration,
+    /// Probe a silent connection while the opponent thinks (off by default).
+    pub link_probe: Option<LinkProbeTiming>,
+}
+
+/// When to probe a silent connection, and how long to wait for the reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkProbeTiming {
+    pub silence: Duration,
+    pub reply: Duration,
+}
+
+impl LinkProbeTiming {
+    /// CSA 1.2.1 3.4 forbids an LF within 30 s of the last line the server
+    /// received from us; the margin covers the network delay.
+    pub const DEFAULT: Self = Self {
+        silence: Duration::from_secs(40),
+        reply: Duration::from_secs(30),
+    };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvaluationMode {
     Material,
     Nnue,
+}
+
+/// Which server commands the client may send.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ServerDialect {
+    /// Floodgate's extended mode: `%%GAME` asks for each game.
+    #[default]
+    Floodgate,
+    /// Only the CSA server protocol 1.2.1. After login the client waits for
+    /// the server to announce a game. The WCSC forfeits a program that sends
+    /// anything outside the protocol.
+    Csa,
+}
+
+impl ServerDialect {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Floodgate => "floodgate",
+            Self::Csa => "csa",
+        }
+    }
+
+    /// The reply that accepts a game. The protocol writes `AGREE <GameID>`;
+    /// Floodgate has always been sent the colon form.
+    pub(crate) fn agree(self, game_id: &str) -> String {
+        match self {
+            Self::Floodgate => format!("AGREE:{game_id}"),
+            Self::Csa if game_id.is_empty() => "AGREE".into(),
+            Self::Csa => format!("AGREE {game_id}"),
+        }
+    }
+
+    /// Seconds to wait before connection attempt `attempts + 1`. A lost
+    /// connection costs clock time in a tournament game, so retry quickly.
+    pub fn retry_wait_seconds(self, attempts: u32) -> u64 {
+        match self {
+            Self::Floodgate => u64::from(30 * attempts.min(4)),
+            Self::Csa => u64::from(attempts.min(5)),
+        }
+    }
 }
 
 /// Default transport allowance for the standard time policy. It matches the
@@ -114,6 +174,7 @@ impl Default for Config {
         Config {
             server: "wdoor.c.u-tokyo.ac.jp".into(),
             port: 4081,
+            dialect: ServerDialect::Floodgate,
             user: "anonymous".into(),
             password: "anonymous".into(),
             game_id: "floodgate-300-10F".into(),
@@ -141,6 +202,7 @@ impl Default for Config {
             root_candidates: Vec::new(),
             active_receive_deadline_override: None,
             active_receive_poll: DEFAULT_ACTIVE_READ_POLL,
+            link_probe: None,
         }
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! Protocol flow:
 //!   1. LOGIN {user} {password}
-//!   2. %%GAME {game_id} *
+//!   2. %%GAME {game_id} * (Floodgate only; skipped with `--protocol csa`)
 //!   3. BEGIN → position lines → START
 //!   4. Game loop: recv opponent's move / send our move / recv time
 //!   5. #WIN / #LOSE / #DRAW / #CHUDAN → game over
@@ -10,7 +10,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -60,7 +60,25 @@ const BETWEEN_GAME_READ_TIMEOUT: Duration = Duration::from_secs(70 * 60);
 // Keep the supervisor's 120-second status freshness window valid while idle.
 const BETWEEN_GAME_READ_POLL: Duration = Duration::from_secs(30);
 const DEFAULT_ACTIVE_READ_POLL: Duration = Duration::from_secs(20);
+/// Give up on an unanswered connection attempt instead of the OS default,
+/// which exceeds a minute.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const OWN_MOVE_ECHO_DEADLINE: Duration = Duration::from_secs(2 * 60);
+
+fn connect(server: &str, port: u16) -> io::Result<TcpStream> {
+    let mut last_error = None;
+    for address in (server, port).to_socket_addrs()? {
+        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            Ok(stream) => {
+                // The server clock runs until a move's final LF arrives.
+                stream.set_nodelay(true)?;
+                return Ok(stream);
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| io::Error::other("server name has no address")))
+}
 
 fn opponent_receive_deadline(main_ms: u64, period_ms: u64) -> Duration {
     // This is a silence-detection bound, not an opponent clock adjudication.
@@ -114,6 +132,48 @@ struct ActiveReceiveWindow {
     started: Instant,
     started_ms: u128,
     duration: Duration,
+}
+
+/// Stop-and-wait probe of the connection during one opponent turn. A new LF is
+/// sent only after a line has arrived since the last one, so a delayed network
+/// never delivers two close together.
+struct LinkProbe<'a> {
+    timing: LinkProbeTiming,
+    heard: Instant,
+    sent: Option<Instant>,
+    /// Whether this server has replied to a probe in this game. Silence only
+    /// means a dead connection for a server that does.
+    answered: &'a mut bool,
+}
+
+impl<'a> LinkProbe<'a> {
+    fn new(timing: LinkProbeTiming, answered: &'a mut bool) -> Self {
+        Self {
+            timing,
+            heard: Instant::now(),
+            sent: None,
+            answered,
+        }
+    }
+
+    fn line_received(&mut self, line: &str) {
+        self.heard = Instant::now();
+        if line.is_empty() && self.sent.is_some() {
+            *self.answered = true;
+            self.sent = None;
+        } else if self.sent.is_some() {
+            self.sent = Some(self.heard);
+        }
+    }
+
+    /// Time until the next probe action, if one is due at all.
+    fn next_wait(&self) -> Option<Duration> {
+        match self.sent {
+            None => Some(self.timing.silence.saturating_sub(self.heard.elapsed())),
+            Some(sent) if *self.answered => Some(self.timing.reply.saturating_sub(sent.elapsed())),
+            Some(_) => None,
+        }
+    }
 }
 
 struct BetweenGameReceiveWindow {
@@ -235,7 +295,7 @@ impl CsaClient {
         let addr = format!("{}:{}", config.server, config.port);
         sekirei_core::elog!("[csa] connecting to {addr}");
         write_runtime_status_progress(&config, "connecting", None, completed_attempts, None);
-        let stream = TcpStream::connect(&addr)?;
+        let stream = connect(&config.server, config.port)?;
         // The inter-game wait may span a skipped pairing slot. Active reads use short
         // diagnostic ticks and a separate absolute deadline after START.
         stream.set_read_timeout(Some(BETWEEN_GAME_READ_TIMEOUT))?;
@@ -282,7 +342,7 @@ impl CsaClient {
             }
             self.reader.set_read_timeout(BETWEEN_GAME_READ_TIMEOUT)?;
             self.set_status("waiting_for_game", None);
-            if request_game {
+            if request_game && self.config.dialect == ServerDialect::Floodgate {
                 self.request_game()?;
             }
             let result = self.play_game()?;
@@ -447,7 +507,8 @@ impl CsaClient {
 
     fn send(&mut self, msg: &str) -> io::Result<()> {
         sekirei_core::elog!("[csa] >> {msg}");
-        writeln!(self.writer, "{msg}")?;
+        // One write, so that the LF is not held back behind the text.
+        self.writer.write_all(format!("{msg}\n").as_bytes())?;
         self.writer.flush()
     }
 
@@ -554,6 +615,7 @@ impl CsaClient {
         &mut self,
         phase: &'static str,
         window: &ActiveReceiveWindow,
+        mut probe: Option<&mut LinkProbe<'_>>,
     ) -> io::Result<String> {
         self.status_details.active_receive_phase = Some(phase);
         self.status_details.active_receive_wait_started_ms = Some(window.started_ms);
@@ -577,11 +639,29 @@ impl CsaClient {
                     ),
                 ));
             }
-            let poll = self
+            let mut poll = self
                 .config
                 .active_receive_poll
-                .min(window.duration - elapsed)
-                .max(Duration::from_millis(1));
+                .min(window.duration - elapsed);
+            if let Some(probe) = probe.as_deref_mut() {
+                if probe.next_wait().is_some_and(|wait| wait.is_zero()) {
+                    if probe.sent.is_some() {
+                        self.status_details.terminal_stop_reason =
+                            Some("link_probe_unanswered".into());
+                        self.set_status("connection_error", Some("link_probe_unanswered"));
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "the server stopped answering keep-alive probes",
+                        ));
+                    }
+                    self.send("")?;
+                    probe.sent = Some(Instant::now());
+                }
+                if let Some(wait) = probe.next_wait() {
+                    poll = poll.min(wait);
+                }
+            }
+            let poll = poll.max(Duration::from_millis(1));
             self.reader.set_read_timeout(poll)?;
             let received = self.reader.read_line_until(Some(window.deadline()));
             match received {
@@ -618,7 +698,11 @@ impl CsaClient {
                     if result.is_ok() {
                         self.clear_active_receive_wait();
                     }
-                    return self.process_received(result);
+                    let line = self.process_received(result)?;
+                    if let Some(probe) = probe {
+                        probe.line_received(&line);
+                    }
+                    return Ok(line);
                 }
             }
         }
@@ -844,14 +928,26 @@ impl CsaClient {
                 resumed_opponent
             );
         }
+        let (our_used_ms, opponent_used_ms) = used_in_position_history(
+            &position_lines,
+            our_color,
+            parsed_time_control.unit_ms,
+            opponent_time_control.unit_ms,
+        );
         time_left_ms = resumed_ours;
         opponent_time_left_ms = resumed_opponent;
         display_position(
             &board,
             ply_count,
             our_color,
-            time_left_ms,
-            opponent_time_left_ms,
+            SideClock {
+                left_ms: time_left_ms,
+                used_ms: our_used_ms,
+            },
+            SideClock {
+                left_ms: opponent_time_left_ms,
+                used_ms: opponent_used_ms,
+            },
         );
 
         if let Some(path) = self.config.run_manifest.as_deref()
@@ -895,16 +991,19 @@ impl CsaClient {
             max_moves,
             record,
             time_left_ms,
+            used_ms: our_used_ms,
             increment_or_byoyomi_ms,
             is_fischer,
             unit_ms: parsed_time_control.unit_ms,
             opponent_time_left_ms,
+            opponent_used_ms,
             opponent_period_ms,
             opponent_fischer_increment,
             opponent_unit_ms: opponent_time_control.unit_ms,
             resigned: false,
             declared: false,
             pending_kachi_event: false,
+            probe_answered: false,
         };
         loop {
             let our_turn = game.board.side_to_move == our_color

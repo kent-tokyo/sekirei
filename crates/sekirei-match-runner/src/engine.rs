@@ -356,8 +356,11 @@ impl UsiEngine {
 
 /// The response wait budget used by `go`, also recorded on a failed move.
 pub(crate) fn response_timeout_budget(go_cmd: &str) -> Duration {
-    parse_byoyomi_ms(go_cmd)
-        .or_else(|| parse_clock_ms(go_cmd))
+    let byoyomi = parse_byoyomi_ms(go_cmd);
+    // With both, a move may use the rest of the clock and then the byoyomi.
+    parse_clock_ms(go_cmd)
+        .map(|clock| clock.saturating_add(byoyomi.unwrap_or(0)))
+        .or(byoyomi)
         .map(|ms| Duration::from_millis(ms) + MOVE_GRACE)
         .unwrap_or(MOVE_FALLBACK)
 }

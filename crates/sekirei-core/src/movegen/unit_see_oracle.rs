@@ -1,5 +1,4 @@
 use super::*;
-use crate::eval::PIECE_VALUE;
 use crate::piece::Piece;
 
 // Frozen pre-candidate implementation: independent selector, exchange
@@ -58,53 +57,6 @@ fn scalar_exchange_oracle(board: &Board, m: Move) -> i32 {
     gain[0]
 }
 
-fn scalar_attacker(board: &Board, attackers: Bitboard) -> Option<(Square, i32, PieceKind)> {
-    let mut remaining = attackers;
-    let mut least = None;
-    while let Some(square) = remaining.pop_lsb() {
-        let Some(piece) = board.piece_at(square) else {
-            continue;
-        };
-        let value = PIECE_VALUE[piece.kind.index()];
-        if least.is_none_or(|(_, best, _)| value < best) {
-            least = Some((square, value, piece.kind));
-        }
-    }
-    least
-}
-
-#[test]
-fn grouped_selection_matches_every_kind_subset_and_square_tie() {
-    // All 2^14 subsets include empty, single, same-value and mixed-value
-    // sets. Two permutations prevent kind order from masking square ties.
-    for color in [Color::Black, Color::White] {
-        for offset in [0usize, 17] {
-            let mut board = Board::empty();
-            let mut squares = [Square::from_index(0); PieceKind::COUNT];
-            for (index, square) in squares.iter_mut().enumerate() {
-                *square = Square::from_index(((index * 23 + offset) % 81) as u8);
-                board.setup_piece(
-                    *square,
-                    Piece::new(color, PieceKind::from_u8(index as u8).unwrap()),
-                );
-            }
-            for subset in 0..1u32 << PieceKind::COUNT {
-                let mut attackers = Bitboard::EMPTY;
-                for (index, &square) in squares.iter().enumerate() {
-                    if subset & (1 << index) != 0 {
-                        attackers |= Bitboard::from_square(square);
-                    }
-                }
-                assert_eq!(
-                    least_attacker_grouped(&board, color, attackers),
-                    scalar_attacker(&board, attackers),
-                    "{color:?} offset={offset} subset={subset:#x}"
-                );
-            }
-        }
-    }
-}
-
 fn orient(square: Square, color: Color) -> Square {
     if color == Color::Black {
         square
@@ -139,12 +91,14 @@ fn exchange_oracle_covers_promotions_drops_and_king_stop_rule() {
                         scalar_exchange_oracle(&board, mv),
                         "{color:?} {moved:?} takes {victim:?} promote={promote}"
                     );
+                    assert_threshold_agrees(&board, mv);
                 }
                 let drop = Move::drop(sq(5, 7), PieceKind::Gin);
                 assert_eq!(
                     see_exchange(&board, drop),
                     scalar_exchange_oracle(&board, drop)
                 );
+                assert_threshold_agrees(&board, drop);
             }
         }
         // King has value zero and is selected before a silver. If that
@@ -163,7 +117,21 @@ fn exchange_oracle_covers_promotions_drops_and_king_stop_rule() {
             let expected = if protected { 100 } else { -940 };
             assert_eq!(scalar_exchange_oracle(&board, mv), expected);
             assert_eq!(see_exchange(&board, mv), expected);
+            assert_threshold_agrees(&board, mv);
         }
+    }
+}
+
+/// The threshold form must agree with the exact exchange on both sides of it.
+fn assert_threshold_agrees(board: &Board, mv: Move) {
+    let exact = see_exchange(board, mv);
+    for t in [exact - 1, exact, exact + 1, -1000, -100, 0, 1, 100, 1000] {
+        assert_eq!(
+            see_at_least(board, mv, t),
+            exact >= t,
+            "{mv:?} threshold {t} (exchange {exact}) in {}",
+            crate::sfen::board_to_sfen(board)
+        );
     }
 }
 
@@ -196,6 +164,7 @@ fn legal_differential(visits: u64, all_moves: bool) -> (u64, u64, u64, u64) {
                 "SEE differs for {mv:?} in {}",
                 crate::sfen::board_to_sfen(&board)
             );
+            assert_threshold_agrees(&board, mv);
         };
         if all_moves {
             for &mv in moves.as_slice() {
@@ -220,10 +189,6 @@ fn legal_differential(visits: u64, all_moves: bool) -> (u64, u64, u64, u64) {
 fn legal_playout_exact_see_differential() {
     let (comparisons, captures, promotions, drops) = legal_differential(512, true);
     assert!(comparisons > 512 && captures > 0 && promotions > 0 && drops > 0);
-    println!(
-        "SEE LVA legal differential: feature={} visits=512 comparisons={comparisons} captures={captures} promotions={promotions} drops={drops}",
-        cfg!(feature = "see_lva_groups")
-    );
 }
 
 #[test]
@@ -231,26 +196,4 @@ fn selected_move_playout_exact_see_differential() {
     let (comparisons, captures, promotions, drops) = legal_differential(512, false);
     assert_eq!(comparisons, 512);
     assert!(captures > 0 && promotions > 0 && drops > 0);
-}
-
-#[test]
-#[ignore = "isolated material-only legal-position SEE stress; explicit count for formal qualification"]
-// Keep a runtime rejection when this ignored test is explicitly run without the feature.
-#[allow(clippy::assertions_on_constants)]
-fn grouped_see_10m_legal_position_differential() {
-    assert!(
-        cfg!(feature = "see_lva_groups"),
-        "stress must exercise the candidate"
-    );
-    assert!(!crate::nnue::weights_active() && !crate::halfkp::is_active());
-    let visits = std::env::var("SEKIREI_SEE_LVA_POSITIONS").map_or(1_000_000, |value| {
-        value.parse::<u64>().expect("positive visit count")
-    });
-    assert!(visits > 0);
-    let (comparisons, captures, promotions, drops) = legal_differential(visits, false);
-    assert_eq!(comparisons, visits);
-    assert!(captures > 0 && promotions > 0 && drops > 0);
-    println!(
-        "SEE LVA legal visits completed: visits={visits} comparisons={comparisons} captures={captures} promotions={promotions} drops={drops} feature=true"
-    );
 }

@@ -112,6 +112,7 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 |---|---|
 | Paired local A/B or SPRT ([standard test](../docs/strength_testing.md)) | `run_ab_match.py` |
 | Parallel colour-reversed pairs, SPRT or fixed-count Elo | `run_parallel_sprt.py` |
+| One SPRT over several runners | `judge_sprt_shards.py` |
 | Offline self-play and replay audit | `run_local_selfplay.py`, `build_selfplay_ledger.py`, `profile_nnue_transcript.py` |
 | Search-parameter tuning (SPSA; `--baseline nnue --eval-file <r6>`, resumable through `--state`) | `spsa.py` |
 | One-shot process observation | `run_observed_process.py` |
@@ -119,11 +120,12 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 | Bounded Floodgate operation | `launch_floodgate_once.py`, `floodgate_supervisor.py` |
 | CSA identity and terminal records | `record_floodgate_manifest.py`, `finalize_csa_run_manifest.py` |
 | Offline CSA recovery rehearsal | `run_denryu_rehearsal.py`; [instructions](DENRYU_REHEARSAL.md) |
-| WCSC-style soak and resume test (15 min + 5 s) | `local_csa_server.py`; [WCSC readiness](../docs/wcsc_readiness.md) |
+| Play a tournament (WCSC) with automatic restart | `run_tournament_client.sh`; [WCSC readiness](../docs/wcsc_readiness.md) |
+| WCSC-style soak and resume test (10 min + 5 s, `--total 60` for the final) | `local_csa_server.py`; [WCSC readiness](../docs/wcsc_readiness.md) |
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain
 its manifest, status journal, CSA files, and terminal receipt. Pass the weight's
-declared `--fv-scale` (`nn_r7` and `nn_r6`: 24, the client default since
+declared `--fv-scale` (`nn_r8`, `nn_r7` and `nn_r6`: 24, the client default since
 v0.5.7; v0.5.6 and earlier clients default to 16). Supply credentials only
 at runtime; never put `FLOODGATE_TRIP` in Git, commands, manifests, or logs.
 

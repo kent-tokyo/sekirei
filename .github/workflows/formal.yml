@@ -12,12 +12,17 @@ on:
       - "crates/sekirei-core/src/tt.rs"
       - "crates/sekirei-core/src/hand.rs"
       - "crates/sekirei-core/src/time_budget.rs"
+      - "crates/sekirei-nnue/src/halfkp.rs"
+      - "crates/sekirei-core/src/search.rs"
+      - "crates/sekirei-core/src/speculative.rs"
+      - "crates/sekirei-csa/src/protocol/server.rs"
       - "crates/sekirei-core/tests/lean_vectors/**"
       - "crates/sekirei-core/src/lazy_smp.rs"
-      - "crates/sekirei-usi/src/main.rs"
+      - "crates/sekirei-usi/src/engine.rs"
       - "crates/sekirei-usi/src/session.rs"
       - "crates/sekirei-csa/src/protocol.rs"
       - "crates/sekirei-csa/src/protocol/ponder.rs"
+      - "crates/sekirei-csa/src/protocol/game.rs"
       - ".github/workflows/formal.yml"
 
 concurrency:

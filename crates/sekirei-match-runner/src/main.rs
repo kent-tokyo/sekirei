@@ -33,8 +33,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine::{SearchInfo, UsiEngine, response_timeout_budget};
 use game::{
-    EndReason, Outcome, end_reason_for_go_error, engine1_to_move, fischer_clock_after_move,
-    gameover_results, repetition_result,
+    EndReason, Outcome, byoyomi_clock_after_move, end_reason_for_go_error, engine1_to_move,
+    fischer_clock_after_move, gameover_results, repetition_result,
 };
 #[cfg(test)]
 use sekirei_core::sfen::RepetitionOutcome;

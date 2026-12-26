@@ -23,6 +23,24 @@ fn resumed_position_debits_both_fischer_clocks() {
 }
 
 #[test]
+fn consumed_time_is_totalled_per_side_and_shown() {
+    let lines = history_lines(&["PI", "+", "+7776FU,T12", "-3334FU,T7", "+2726FU,T30"]);
+    assert_eq!(
+        used_in_position_history(&lines, Color::Black, 1_000, 1_000),
+        (42_000, 7_000)
+    );
+    assert_eq!(
+        used_in_position_history(&lines, Color::White, 100, 1_000),
+        (700, 42_000)
+    );
+    let clock = |left_ms, used_ms| SideClock { left_ms, used_ms };
+    assert_eq!(
+        clock_line(3, clock(568_000, 42_000), clock(598_000, 7_000)),
+        "[csa] position ply 3 remaining black 568.000s white 598.000s | used black 42.000s white 7.000s\n"
+    );
+}
+
+#[test]
 fn resumed_position_respects_time_unit_and_untimed_moves() {
     let lines = history_lines(&["PI", "+", "+7776FU", "-3334FU,T15"]);
     let ours = HistoryClock {
@@ -73,15 +91,16 @@ use super::time_control::{CsaTimeControl, CsaTimeControlSet, parse_decimal, pars
 use super::{
     AnalysisLog, BetweenGameReceiveWindow, Color, Config, CsaClient, EnteringKingRule,
     EvaluationMode, FischerTimePolicy, GameRecord, GameResult, HistoryClock, KachiAttribution,
-    RecordMetadata, RootCandidateRecord, RuntimeStatusDetails, ServerLine, TOURNAMENT_MAX_PLIES,
-    ThinkResult, TimePolicy, advance_tournament_ply, attribute_server_kachi, bare_server_move,
-    classify_server_line, clock_after_echo, clocks_after_position_history,
-    csa_fischer_bank_reserve_budget_ms, csa_search_limits, csa_think_budget_ms,
-    current_timestamp_ms, game_result_name, json_string, opponent_receive_deadline, our_moves_left,
-    parse_game_end, parse_max_moves, parse_our_color, parse_time_from_echo, pv_to_csa,
-    root_candidates_json, score_kind, should_declare, update_run_manifest_game,
-    update_run_manifest_progress, write_reconnect_exhausted_progress,
-    write_runtime_status_progress, write_runtime_status_snapshot,
+    LinkProbeTiming, RecordMetadata, RootCandidateRecord, RuntimeStatusDetails, ServerDialect,
+    ServerLine, SideClock, TOURNAMENT_MAX_PLIES, ThinkResult, TimePolicy, advance_tournament_ply,
+    attribute_server_kachi, bare_server_move, classify_server_line, clock_after_echo, clock_line,
+    clocks_after_position_history, csa_fischer_bank_reserve_budget_ms, csa_search_limits,
+    csa_think_budget_ms, current_timestamp_ms, game_result_name, json_string,
+    opponent_receive_deadline, our_moves_left, parse_game_end, parse_max_moves, parse_our_color,
+    parse_time_from_echo, pv_to_csa, root_candidates_json, score_kind, should_declare,
+    update_run_manifest_game, update_run_manifest_progress, used_in_position_history,
+    write_reconnect_exhausted_progress, write_runtime_status_progress,
+    write_runtime_status_snapshot,
 };
 use sekirei_core::board::Board;
 use sekirei_core::color::Color as CoreColor;
@@ -2602,6 +2621,86 @@ fn active_receive_deadline_preserves_bounded_progress_and_partial_line() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// A tournament server speaks only CSA 1.2.1: it is sent no `%%GAME`, games
+/// follow one another on one connection, and a keep-alive LF may arrive before
+/// the echo of our move.
+#[test]
+fn csa_dialect_sends_only_protocol_commands() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(FAKE_SERVER_READ_TIMEOUT))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut received = Vec::new();
+        let mut receive = || {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            received.push(line.trim_end().to_string());
+            line.trim_end().to_string()
+        };
+        receive();
+        writer.write_all(b"LOGIN:test OK\n").unwrap();
+        for (game, end) in [
+            ("wcsc-1", "#MAX_MOVES\n#CENSORED"),
+            ("wcsc-2", "#RESIGN\n#WIN"),
+        ] {
+            writer
+                .write_all(
+                    format!(
+                        "BEGIN Game_Summary\nProtocol_Version:1.2\nProtocol_Mode:Server\nFormat:Shogi 1.0\nDeclaration:Jishogi 1.1\nGame_ID:{game}\nName+:test\nName-:other\nYour_Turn:+\nRematch_On_Draw:NO\nTo_Move:+\nMax_Moves:320\nBEGIN Time\nTime_Unit:1sec\nTotal_Time:60\nIncrement:5\nEND Time\nBEGIN Position\nPI\n+\nEND Position\nEND Game_Summary\n"
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+            assert_eq!(receive(), format!("AGREE {game}"));
+            writer
+                .write_all(format!("START:{game}\n").as_bytes())
+                .unwrap();
+            let our_move = receive();
+            writer
+                .write_all(format!("\n{our_move},T3\n{end}\n").as_bytes())
+                .unwrap();
+        }
+        received
+    });
+
+    let root = unique_test_directory("protocol-csa-dialect");
+    let config = Config {
+        server: "127.0.0.1".into(),
+        port,
+        dialect: ServerDialect::Csa,
+        user: "test".into(),
+        password: "secret".into(),
+        keep_alive: true,
+        max_games: Some(2),
+        max_depth: 1,
+        resign_score: -sekirei_core::search::MATE_SCORE,
+        record_dir: root.clone(),
+        ..Config::default()
+    };
+    let mut completed_attempts = 0;
+    let mut client = CsaClient::connect_with_progress(config, completed_attempts).unwrap();
+    client.run(&mut completed_attempts).unwrap();
+    let received = server.join().unwrap();
+    assert_eq!(completed_attempts, 2);
+    assert_eq!(received.len(), 5, "{received:?}");
+    assert_eq!(received[0], "LOGIN test secret");
+    let records: Vec<String> = fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect();
+    assert_eq!(records.len(), 2);
+    assert!(
+        records.iter().all(|record| record.contains(",T3\n")),
+        "{records:?}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn fourteen_game_rehearsal_preserves_progress_across_client_restart() {
     const FIRST_STOP: u32 = 7;
@@ -3094,6 +3193,111 @@ fn delayed_result_after_aborted_game_is_consumed_before_next_summary() {
 }
 
 #[test]
+fn keep_alive_lines_before_a_delayed_result_are_ignored() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(FAKE_SERVER_READ_TIMEOUT))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut line = String::new();
+
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("LOGIN test "));
+        writer.write_all(b"LOGIN: test OK\n").unwrap();
+        writer.flush().unwrap();
+
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("%%GAME delayed-terminal"));
+        writer
+            .write_all(
+                b"Game_ID:delayed-terminal-1\nYour_Turn:-\nTotal_Time:1\nByoyomi:1\nEND Game_Summary\nBEGIN Position\nPI\nEND Position\nSTART:delayed-terminal-1\n",
+            )
+            .unwrap();
+        writer.flush().unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("AGREE:delayed-terminal-1"));
+        writer.write_all(b"+7776FU\n").unwrap();
+        writer.flush().unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with('-'));
+        writer.write_all(b"#CHUDAN\n").unwrap();
+        writer.flush().unwrap();
+        thread::sleep(Duration::from_millis(10));
+        // Keep-alive LFs, then the result of the game already aborted.
+        writer.write_all(b"\n\n#LOSE\n").unwrap();
+        writer.flush().unwrap();
+
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("%%GAME delayed-terminal"));
+        writer
+            .write_all(
+                b"Game_ID:delayed-terminal-2\nYour_Turn:-\nTotal_Time:1\nByoyomi:1\nEND Game_Summary\nBEGIN Position\nPI\nEND Position\nSTART:delayed-terminal-2\n",
+            )
+            .unwrap();
+        writer.flush().unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("AGREE:delayed-terminal-2"));
+        writer.write_all(b"+7776FU\n").unwrap();
+        writer.flush().unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with('-'));
+        writer.write_all(b"#WIN\n").unwrap();
+        writer.flush().unwrap();
+    });
+
+    let root = unique_test_directory("protocol-keep-alive-terminal");
+    let record_dir = root.join("records");
+    fs::create_dir_all(&record_dir).unwrap();
+    let status_file = root.join("status.json");
+    let config = Config {
+        server: "127.0.0.1".into(),
+        port,
+        user: "test".into(),
+        password: "secret".into(),
+        game_id: "delayed-terminal".into(),
+        keep_alive: true,
+        max_games: Some(2),
+        max_depth: 1,
+        resign_score: -sekirei_core::search::MATE_SCORE,
+        record_dir: record_dir.clone(),
+        status_file: Some(status_file.clone()),
+        ..Config::default()
+    };
+    let mut client = CsaClient::connect_with_progress(config, 0).unwrap();
+    let mut completed_attempts = 0;
+    client.run(&mut completed_attempts).unwrap();
+    server.join().unwrap();
+
+    assert_eq!(completed_attempts, 2);
+    assert!(!client.has_terminal_client_error());
+    let status: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(status_file).unwrap()).unwrap();
+    assert_eq!(status["terminal_stop_reason"], "max_games_reached");
+    let mut records: Vec<PathBuf> = fs::read_dir(&record_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    records.sort();
+    assert_eq!(records.len(), 2);
+    let first = fs::read_to_string(&records[0]).unwrap();
+    let second = fs::read_to_string(&records[1]).unwrap();
+    assert!(first.contains("#CHUDAN"));
+    assert!(!first.contains("#LOSE"));
+    assert!(second.contains("#WIN"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn duplicate_final_result_fails_closed_before_the_next_game() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -3567,4 +3771,88 @@ fn pondering_fills_the_table_for_the_predicted_reply_and_stops() {
     }
     // Returns only after the unlimited search has stopped.
     drop(ponder);
+}
+
+/// Plays one game in which the opponent moves first and never does. The fake
+/// server answers `replies` probes, then stays silent for `silent_for` before
+/// ending the game. Returns the client's result and the probes it sent.
+fn probe_link_session(replies: usize, silent_for: Duration) -> (io::Result<()>, usize) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(FAKE_SERVER_READ_TIMEOUT))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        writer.write_all(b"LOGIN:test OK\n").unwrap();
+        writer
+            .write_all(b"BEGIN Game_Summary\nProtocol_Version:1.2\nProtocol_Mode:Server\nFormat:Shogi 1.0\nGame_ID:probe\nName+:other\nName-:test\nYour_Turn:-\nTo_Move:+\nBEGIN Time\nTime_Unit:1sec\nTotal_Time:600\nIncrement:5\nEND Time\nBEGIN Position\nPI\n+\nEND Position\nEND Game_Summary\n")
+            .unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        writer.write_all(b"START:probe\n").unwrap();
+        let mut probes = 0;
+        for _ in 0..replies {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(line, "\n");
+            probes += 1;
+            writer.write_all(b"\n").unwrap();
+        }
+        thread::sleep(silent_for);
+        let _ = writer.write_all(b"#CHUDAN\n");
+        let _ = writer.shutdown(std::net::Shutdown::Write);
+        loop {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) if line == "\n" => probes += 1,
+                Ok(_) => {}
+            }
+        }
+        probes
+    });
+
+    let root = unique_test_directory("protocol-probe-link");
+    let config = Config {
+        server: "127.0.0.1".into(),
+        port,
+        dialect: ServerDialect::Csa,
+        user: "test".into(),
+        password: "secret".into(),
+        max_depth: 1,
+        record_dir: root.clone(),
+        link_probe: Some(LinkProbeTiming {
+            silence: Duration::from_millis(100),
+            reply: Duration::from_millis(500),
+        }),
+        ..Config::default()
+    };
+    let mut client = CsaClient::connect_with_progress(config, 0).unwrap();
+    let result = client.run(&mut 0);
+    drop(client);
+    let probes = server.join().unwrap();
+    let _ = fs::remove_dir_all(root);
+    (result, probes)
+}
+
+#[test]
+fn link_probe_drops_a_server_that_stops_answering() {
+    let (result, probes) = probe_link_session(2, Duration::from_secs(2));
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    assert!(error.to_string().contains("keep-alive probes"), "{error}");
+    assert_eq!(probes, 3);
+}
+
+/// A server that never replies to an LF is not dropped, and is sent only one.
+#[test]
+fn link_probe_waits_on_a_server_that_never_answers() {
+    let (result, probes) = probe_link_session(0, Duration::from_secs(1));
+    result.unwrap();
+    assert_eq!(probes, 1);
 }

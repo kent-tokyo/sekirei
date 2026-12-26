@@ -1,9 +1,6 @@
 //! Small, repeatable cross-library benchmark.
 //!
-//! `shogi_core` intentionally does not provide a legality checker or move
-//! generator, so its result is reported only for the shared fixed move/update
-//! primitive.  The `shogi_core` row must not be read as a move-generation or
-//! Perft comparison; `rsshogi` exposes both APIs and is measured separately.
+//! `rsshogi` is the external library it is compared against.
 
 use rsshogi::board::{
     Move32List, generate_legal_all_move32, init as rsshogi_init,

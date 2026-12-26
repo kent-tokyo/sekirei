@@ -141,6 +141,95 @@ pub(crate) fn reused_teacher_cache(args: &Args, teacher_identity: &str) -> HashM
     }
 }
 
+/// Writes the weights, Adam state and resume state of a finished epoch.
+/// `saved` is the word the calling mode adds to its progress lines. Returns the
+/// quantized weights and the checkpoint's hash (0 if it could not be read).
+pub(crate) fn save_epoch_checkpoint(
+    trainer: &Trainer,
+    checkpoint: &Path,
+    epoch: usize,
+    resume_fingerprint: &str,
+    teacher_cache: &HashMap<String, i32>,
+    saved: &str,
+) -> (sekirei_core::nnue::NnueWeights, u64) {
+    let w = trainer.weights.to_nnue_weights();
+    let mut ckpt_hash = 0u64;
+    match save_weights(&w, checkpoint) {
+        Ok(_) => {
+            eprintln!("  checkpoint{saved} → {:?}", checkpoint);
+            match fs::read(checkpoint) {
+                Ok(bytes) => ckpt_hash = checkpoint_hash(&bytes),
+                Err(e) => eprintln!("  checkpoint hash read failed: {e}"),
+            }
+        }
+        Err(e) => eprintln!("  checkpoint save failed: {e}"),
+    }
+    let adam_checkpoint = checkpoint.with_extension("adam.json");
+    if let Err(e) = trainer.weights.save_adam_checkpoint(&adam_checkpoint) {
+        eprintln!("  Adam checkpoint save failed: {e}");
+    } else {
+        eprintln!("  Adam checkpoint{saved} → {:?}", adam_checkpoint);
+    }
+    let resume_checkpoint = checkpoint.with_extension("resume.json");
+    if let Err(e) = trainer.weights.save_resume_checkpoint_with_cache(
+        &resume_checkpoint,
+        epoch as u64,
+        0,
+        resume_fingerprint,
+        teacher_cache,
+    ) {
+        eprintln!("  resume checkpoint save failed: {e}");
+    } else {
+        eprintln!("  resume checkpoint{saved} → {:?}", resume_checkpoint);
+    }
+    (w, ckpt_hash)
+}
+
+/// The per-epoch `diag:` progress line.
+pub(crate) fn diag_line(diag: &diagnostics::EpochDiagnostics) -> String {
+    format!(
+        "  diag: ft_active={:.3}  l2_ever_active={:.3}  ft_sat={:.3}  l2_ever_sat={:.3}  l2_dead={}  l2_act_freq={:.3}  l2_sat_freq={:.3}  out_mean={:.3}  out_std={:.3}  ft_zero={:.3}  update_norm={}",
+        diag.ft_active_ratio,
+        diag.l2_ever_active_ratio,
+        diag.ft_saturation_ratio,
+        diag.l2_ever_saturated_ratio,
+        diag.l2_dead_neurons,
+        diag.l2_activation_frequency_mean,
+        diag.l2_saturation_frequency_mean,
+        diag.output_mean,
+        diag.output_std,
+        diag.quantized_ft_zero_ratio,
+        diag.param_update_norm
+            .map(|n| format!("{n:.4}"))
+            .unwrap_or_else(|| "n/a".to_string()),
+    )
+}
+
+/// Writes the optional traces and weight snapshots collected during an epoch.
+/// `pad` aligns the trace line with the calling mode's other lines.
+pub(crate) fn save_epoch_traces(trainer: &Trainer, checkpoint: &Path, pad: &str) {
+    let trace_path = checkpoint.with_extension("trace.json");
+    if let Err(e) = save_trace_json(&trace_path, &trainer.trace_snapshots) {
+        eprintln!("  trace save failed: {e}");
+    } else if !trainer.trace_snapshots.is_empty() {
+        eprintln!("  trace    {pad}→ {:?}", trace_path);
+    }
+
+    let sample_grad_path = checkpoint.with_extension("sample_grad.jsonl");
+    if let Err(e) = save_sample_grad_jsonl(&sample_grad_path, &trainer.sample_grad_records) {
+        eprintln!("  sample-grad trace save failed: {e}");
+    } else if !trainer.sample_grad_records.is_empty() {
+        eprintln!("  sample_grad → {:?}", sample_grad_path);
+    }
+    let shadow_trace_path = checkpoint.with_extension("shadow_trace.jsonl");
+    if let Err(e) = save_shadow_trace_jsonl(&shadow_trace_path, &trainer.shadow_trace_records) {
+        eprintln!("  shadow trace save failed: {e}");
+    } else if !trainer.shadow_trace_records.is_empty() {
+        eprintln!("  shadow_trace → {:?}", shadow_trace_path);
+    }
+    save_weight_snapshots(checkpoint, &trainer.weight_snapshots);
+}
+
 /// Copies the best-validation checkpoint and writes the final weights.
 pub(crate) fn save_final_outputs(
     args: &Args,

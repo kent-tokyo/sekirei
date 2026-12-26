@@ -20,6 +20,10 @@ fi
 echo "$SHA256  $JAR" | sha256sum -c - >/dev/null
 
 declare -A EXPECTED=(
+  [CsaLink.noprobe]=NeverFlags
+  [CsaLink.noresume]=NeverForfeits
+  [CsaSession.echolf]=NoMisread
+  [CsaSession.headerlf]=NoMisread
   [LazySmpAbort.bug]=NoStaleStop
   [UsiSession.gameover]=GameOverStopsSearch
   [UsiSession.nogen]=NothingEarlyOrStale

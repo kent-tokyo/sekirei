@@ -408,44 +408,6 @@ cargo llvm-cov -p sekirei-core \
   --exact \
   --test-threads=1
 
-# Isolate lazy LMR history reads: exact material/synthetic search identity
-# and test-only mechanism counts. No timing counters enter native builds.
-cargo llvm-cov -p sekirei-core \
-  --features tune \
-  --test lmr_stat_lazy \
-  --no-clean \
-  --json \
-  --summary-only \
-  --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
-  --output-path "${COVERAGE_DIR}/tuned-lmr-stat-identity-summary.json" \
-  -- --ignored --test-threads=1
-cargo llvm-cov -p sekirei-core \
-  --features tune \
-  --lib \
-  --no-clean \
-  --json \
-  --summary-only \
-  --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
-  --output-path "${COVERAGE_DIR}/tuned-lmr-stat-mechanism-summary.json" \
-  -- search::v2::tests::lmr_stat_lazy_search_reaches_skipped_and_consumed_paths \
-  --ignored --exact --test-threads=1
-
-# The default-off ProbCut SEE shortcut must exercise its real search branch
-# under the runtime tuning flag. This isolated material-only test owns the
-# process-wide tuning state and verifies the shortcut preserves exact results.
-cargo llvm-cov -p sekirei-core \
-  --features tune \
-  --lib \
-  --no-clean \
-  --json \
-  --summary-only \
-  --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
-  --output-path "${COVERAGE_DIR}/tuned-probcut-see-bound-summary.json" \
-  -- search::v2::tests::probcut_see_bound_preserves_material_search_and_reaches_comparator \
-  --ignored \
-  --exact \
-  --test-threads=1
-
 # Isolate the completed-score aspiration flag while checking real activation,
 # fixed-root/MultiPV exclusions and observer noninterference.
 cargo llvm-cov -p sekirei-core \
@@ -458,32 +420,6 @@ cargo llvm-cov -p sekirei-core \
   -- search::aspiration::tests::adaptive_root_windows_preserve_contracts_and_observer_noninterference \
   --ignored \
   --exact
-
-# Exercise the compile-time least-attacker picker against the scalar oracle.
-# Preserve the existing exclusions and 98% coverage threshold.
-cargo llvm-cov -p sekirei-core \
-  --features see_lva_groups \
-  --lib \
-  --no-clean \
-  --json \
-  --summary-only \
-  --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
-  --output-path "${COVERAGE_DIR}/see-lva-groups-summary.json" \
-  -- see_lva_groups \
-  --test-threads=1
-
-# The repetition filter is a compile-time CPU experiment: exercise its
-# alternative bit rule without a runtime mode change or release counters.
-cargo llvm-cov -p sekirei-core \
-  --features repetition_filter2 \
-  --lib \
-  --no-clean \
-  --json \
-  --summary-only \
-  --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
-  --output-path "${COVERAGE_DIR}/repetition-filter2-summary.json" \
-  -- repetition_filter \
-  --test-threads=1
 
 # Preserve the historical correction-key fold while exercising the opt-in
 # fixed-kind expansion. No coverage exclusions or thresholds are changed.

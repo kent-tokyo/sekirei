@@ -1,0 +1,82 @@
+{
+  "schema": "sekirei.release-manifest.v1",
+  "release": "v0.5.8",
+  "commit": "b9de2c97a1acce88182463a9a8c8d9aaa888d8e6",
+  "branch_at_release": "main",
+  "candidate_state": "released from the verified release-preparation commit",
+  "packages": {
+    "sekirei": "0.5.8",
+    "sekirei-types": "0.5.8",
+    "sekirei-nnue": "0.5.8",
+    "sekirei-core": "0.5.8",
+    "sekirei-stats": "0.5.8",
+    "sekirei-data": "0.5.8",
+    "sekirei-book": "0.5.8",
+    "sekirei-bench": "0.5.8",
+    "sekirei-csa": "0.5.8",
+    "sekirei-match-runner": "0.5.8",
+    "sekirei-train": "0.5.8"
+  },
+  "dependencies": {},
+  "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25); crates.io workflow uses stable",
+  "binary": {
+    "path": "target/release/sekirei",
+    "sha256": "73f2aa283a7f0ca6c1c3f984e68f63076ea547282a549939186ab6f99f0a92f3"
+  },
+  "publish": {
+    "workflow_run": "51882520959",
+    "registry": "crates.io",
+    "status": "verified",
+    "crates": [
+      "sekirei",
+      "sekirei-types",
+      "sekirei-nnue",
+      "sekirei-core",
+      "sekirei-stats",
+      "sekirei-data",
+      "sekirei-book",
+      "sekirei-bench",
+      "sekirei-csa",
+      "sekirei-match-runner",
+      "sekirei-train"
+    ]
+  },
+  "webassembly": {
+    "package": "sekirei-wasm",
+    "version": "0.5.8",
+    "registry": "github-release",
+    "asset": "sekirei-wasm-0.5.8.tgz",
+    "url": "https://github.com/kent-tokyo/sekirei/releases/download/v0.5.8/sekirei-wasm-0.5.8.tgz",
+    "status": "verified",
+    "npm_registry_status": "published",
+    "sha256": "42e0a36bca921c81d01113cd5042c2963c05c6859a705cb068d79d16265d74e0",
+    "size": 663071,
+    "npm_publish_attempt": {
+      "workflow_run": "51890900513",
+      "result": "verified"
+    },
+    "npm_registry_version": "0.5.8",
+    "npm_registry_integrity": "sha512-IIe1K4GVjzraiQPwZkFFF137+LWQCSZby+N/igGozkRkQTuPqIQrfd5DBHwrd525YMORHIZlqqs5jNUVS9Do8w=="
+  },
+  "internal_measurement": {
+    "spec_top_n": 0,
+    "threads": 1,
+    "parallel": 1,
+    "status": "release_preparation",
+    "strength_claim": false,
+    "evaluator": "native USI smoke with material and with nn_r8",
+    "results": "The release-mode USI binary built from preparation commit b9de2c97a1acce88182463a9a8c8d9aaa888d8e6 answered usiok and readyok, searched with material evaluation, and loaded sekirei-halfkp-r8-v0.5.8.bin without EvalFile from the user data directory. Playing-strength evidence is the standard SPRTs recorded in docs/strength_testing.md (nn_r8 against nn_r7, #377; search parameters, #356), not this smoke test."
+  },
+  "external_opponents": {
+    "status": "excluded_from_release_evidence",
+    "configuration": "No external engine, evaluator, weights, labels or derived positions were used to train nn_r8 or to tune or accept the search parameters; all games were Sekirei against Sekirei with Sekirei's own nn_r6, nn_r7 and nn_r8."
+  },
+  "known_limitations": [
+    "Local binary checksum identifies the preparation build, not distributed byte identity or playing strength.",
+    "nn_r8 is a separate v0.5.8 release asset; executables and crates do not embed it. Without it the USI engine uses an installed nn_r7, and otherwise material evaluation.",
+    "nn_r8 was compared with nn_r7 on commit 023208f at one thread and 200 ms per move; more threads and longer time controls were not measured.",
+    "The search retuning was measured with nn_r6 at one thread and 200 ms per move; its effect with nn_r8 was not measured.",
+    "The YaneuraOu gauge was not run for v0.5.8 or nn_r8.",
+    "Parallel search can vary by scheduler; deterministic diagnostics require one thread and SpecTopN=0."
+  ]
+}

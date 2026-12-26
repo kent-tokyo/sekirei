@@ -24,16 +24,21 @@ pub(super) struct Game {
     pub(super) max_moves: Option<usize>,
     pub(super) record: Option<GameRecord>,
     pub(super) time_left_ms: u64,
+    /// Time we have consumed in this game.
+    pub(super) used_ms: u64,
     pub(super) increment_or_byoyomi_ms: u64,
     pub(super) is_fischer: bool,
     pub(super) unit_ms: u64,
     pub(super) opponent_time_left_ms: u64,
+    pub(super) opponent_used_ms: u64,
     pub(super) opponent_period_ms: u64,
     pub(super) opponent_fischer_increment: Option<u64>,
     pub(super) opponent_unit_ms: u64,
     pub(super) resigned: bool,
     pub(super) declared: bool,
     pub(super) pending_kachi_event: bool,
+    /// The server has replied to a `--probe-link` LF in this game.
+    pub(super) probe_answered: bool,
 }
 
 impl CsaClient {
@@ -79,6 +84,10 @@ impl CsaClient {
             } else {
                 self.recv_between_games(&between_game_window, BETWEEN_GAME_READ_POLL)?
             };
+            if line.is_empty() {
+                // A keep-alive LF is not the start of the next header.
+                continue;
+            }
             if let Some(rejected) = line.strip_prefix("REJECT:") {
                 let rejected_id = rejected.split_once(" by ").map_or(rejected, |(id, _)| id);
                 if !summary_validated || rejected_id != game_summary_id {
@@ -185,7 +194,7 @@ impl CsaClient {
                     }
                 };
                 summary_validated = true;
-                self.send(&format!("AGREE:{}", game_summary_id))?;
+                self.send(&self.config.dialect.agree(&game_summary_id))?;
             } else if let Some(start_id) = line.strip_prefix("START:") {
                 if !summary_validated || start_id != game_summary_id {
                     sekirei_core::elog!(
@@ -278,7 +287,11 @@ impl CsaClient {
             let mut our_used_units: Option<u64> = None;
             let echo_window = self.active_receive_window(OWN_MOVE_ECHO_DEADLINE);
             loop {
-                let t_line = self.recv_active("own_move_echo_or_result", &echo_window)?;
+                let t_line = self.recv_active("own_move_echo_or_result", &echo_window, None)?;
+                if t_line.is_empty() {
+                    // A keep-alive LF is not the echo of our move.
+                    continue;
+                }
                 if is_adjudication_marker(&t_line) {
                     if let Some(record) = record.as_mut() {
                         if !our_move_recorded && let Some(csa_move) = result.csa_move.as_deref() {
@@ -342,6 +355,7 @@ impl CsaClient {
                         return Ok(Some(GameResult::Aborted));
                     };
                     game.time_left_ms = remaining_ms;
+                    game.used_ms = game.used_ms.saturating_add(used_ms);
                     our_used_units = Some(used_units);
                     sekirei_core::elog!(
                         "[csa] used {}ms, remaining {}s",
@@ -352,8 +366,14 @@ impl CsaClient {
                         &game.board,
                         game.ply_count,
                         our_color,
-                        game.time_left_ms,
-                        game.opponent_time_left_ms,
+                        SideClock {
+                            left_ms: game.time_left_ms,
+                            used_ms: game.used_ms,
+                        },
+                        SideClock {
+                            left_ms: game.opponent_time_left_ms,
+                            used_ms: game.opponent_used_ms,
+                        },
                     );
                 } else if t_line
                     .rsplit(',')
@@ -423,13 +443,21 @@ impl CsaClient {
             game.opponent_time_left_ms,
             opponent_period_ms,
         ));
+        let mut probe = self
+            .config
+            .link_probe
+            .map(|timing| LinkProbe::new(timing, &mut game.probe_answered));
         loop {
-            let line = match self.recv_active("opponent_move_or_result", &opponent_window) {
+            let received =
+                self.recv_active("opponent_move_or_result", &opponent_window, probe.as_mut());
+            let line = match received {
                 Ok(line) => line,
                 Err(_)
                     if awaiting_opponent_adjudication.is_some()
-                        && self.status_details.terminal_stop_reason.as_deref()
-                            != Some("active_receive_deadline") =>
+                        && !matches!(
+                            self.status_details.terminal_stop_reason.as_deref(),
+                            Some("active_receive_deadline" | "link_probe_unanswered")
+                        ) =>
                 {
                     self.stop_for_protocol_error(
                         awaiting_opponent_adjudication.expect("checked above"),
@@ -539,7 +567,7 @@ impl CsaClient {
                     }
                     do_move_with_history(&mut game.board, &mut game.position_history, m);
                     if let Some(used_units) = parse_time_from_echo(&line) {
-                        let Some((remaining_ms, _)) = clock_after_echo(
+                        let Some((remaining_ms, used_ms)) = clock_after_echo(
                             game.opponent_time_left_ms,
                             opponent_fischer_increment,
                             used_units,
@@ -549,13 +577,20 @@ impl CsaClient {
                             return Ok(Some(GameResult::Aborted));
                         };
                         game.opponent_time_left_ms = remaining_ms;
+                        game.opponent_used_ms = game.opponent_used_ms.saturating_add(used_ms);
                     }
                     display_position(
                         &game.board,
                         game.position_history.entries().len() - 1,
                         our_color,
-                        game.time_left_ms,
-                        game.opponent_time_left_ms,
+                        SideClock {
+                            left_ms: game.time_left_ms,
+                            used_ms: game.used_ms,
+                        },
+                        SideClock {
+                            left_ms: game.opponent_time_left_ms,
+                            used_ms: game.opponent_used_ms,
+                        },
                     );
                     self.status_details.last_opponent_move_ms = Some(current_timestamp_ms());
                     self.emit_status(Some("opponent_move"));

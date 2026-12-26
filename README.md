@@ -3,15 +3,15 @@
 [![CI](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml/badge.svg)](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/kent-tokyo/sekirei/branch/main/graph/badge.svg?flag=rust-engine)](https://codecov.io/gh/kent-tokyo/sekirei)
 [![Ask DeepWiki](docs/assets/ask-deepwiki.svg)](https://deepwiki.com/kent-tokyo/sekirei)
-[![Release](https://img.shields.io/badge/release-v0.5.7-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.7)
+[![Release](https://img.shields.io/badge/release-v0.5.8-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.8)
 [![crates.io](https://img.shields.io/crates/v/sekirei.svg)](https://crates.io/crates/sekirei)
 [![License](https://img.shields.io/crates/l/sekirei.svg)](LICENSE)
 
 [日本語](README_ja.md)
 
-Sekirei is an experimental Pure Rust shogi engine. Version `0.5.7`
+Sekirei is an experimental Pure Rust shogi engine. Version `0.5.8`
 provides a native USI engine, CSA client, match runner, and browser API.
-Play with the recommended NNUE weight `nn_r7` (a separate release asset);
+Play with the recommended NNUE weight `nn_r8` (a separate release asset);
 without a weight file the engine falls back to material evaluation.
 
 ## Run the engine
@@ -31,11 +31,11 @@ Send `usi` to list options. For one-worker diagnostics, set `Threads=1`
 and `SpecTopN=0`. With `MultiPV=1`, `SearchMode=Auto` uses sequential
 search for one worker and Lazy SMP for multiple workers.
 
-For playing strength, use the recommended `nn_r7` weight (attached to the
-v0.5.6 release). Install it once with `scripts/install_default_weights.sh`;
-from v0.5.7 the engine then loads it at `isready` without `EvalFile`, with
+For playing strength, use the recommended `nn_r8` weight (attached to the
+v0.5.8 release). Install it once with `scripts/install_default_weights.sh`;
+the engine then loads it at `isready` without `EvalFile`, with
 `FV_SCALE` defaulting to 24, and reports material evaluation when no weight is
-found. For v0.5.6 and earlier, set `EvalFile` and `FV_SCALE=24` yourself.
+found. v0.5.7 looks for the older `nn_r7` file only. For v0.5.6 and earlier, set `EvalFile` and `FV_SCALE=24` yourself.
 See [weight setup and evidence](docs/nnue_weights.md) for downloads,
 checksums, supported formats, and the scope of its qualification.
 
@@ -54,9 +54,11 @@ checksums, supported formats, and the scope of its qualification.
 | [sekirei-mcp](docs/mcp.md) | MCP server: lets AI assistants analyze positions, solve mates and list legal moves through the USI engine |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN, legal moves, bounded single-worker analysis, MultiPV, mate analysis |
 
-Install the browser package with `npm install sekirei-wasm@0.5.7`.
+Install the browser package with `npm install sekirei-wasm@0.5.8`.
 It accepts caller-supplied evaluator bytes and bundles no weights.
 Package identity is recorded in the [distribution guide](docs/releases/npm_wasm.md).
+
+To play and analyse in the browser, see the [GUI](gui/README.md).
 
 Opening books require the `opening-book` Cargo feature, `BookFile`, and
 `UseBook=true`; no default book is shipped. The optional 27-point entering-king
@@ -81,7 +83,8 @@ matches, training, and operational tools.
 Goal: a top finish in the Denryu-sen computer shogi tournament. The cheap
 standard strength test (parallel paired SPRT and a fixed YaneuraOu gauge) is in
 place, and the first self-play network from it, `nn_r7`, shipped in v0.5.6.
-v0.5.7 adds search parameters retuned with SPSA (+12.7±7.6 Elo). Current work
+v0.5.7 and v0.5.8 retuned the search with SPSA (+12.7±7.6 and +22.7±10.6 Elo),
+and v0.5.8 ships `nn_r8`, which beat `nn_r7` by +33.9±17.9 Elo. Current work
 (2026-12) improves search, moves shared functions into Sekirei crates and
 prepares tournament operation ([WCSC readiness](docs/wcsc_readiness.md)).
 Every change that may affect strength is judged by the
