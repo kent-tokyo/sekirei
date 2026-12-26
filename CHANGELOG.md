@@ -23,6 +23,9 @@ preserves older per-change notes.
 
 ### Fixed
 
+- A new game (`usinewgame`) now also clears the search's per-ply records. Part
+  of the previous search used to survive, so the same position could get a
+  different move than in a freshly started engine.
 - `sekirei-csa` ignores a keep-alive LF between games. Before, one after an
   aborted game made the client take that game's late result as a protocol
   error, and it stopped the idle status updates.
