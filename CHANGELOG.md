@@ -23,6 +23,10 @@ preserves older per-change notes.
 
 ### Fixed
 
+- Quiescence no longer reads a stale previous move. The main search did not
+  record its moves where quiescence looks for the square of a recapture, so
+  `QS_FUT_MARGIN` could prune recaptures, and the same search could differ
+  depending on what ran before it.
 - A new game (`usinewgame`) now also clears the search's per-ply records. Part
   of the previous search used to survive, so the same position could get a
   different move than in a freshly started engine.

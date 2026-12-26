@@ -35,7 +35,8 @@ use super::params as p;
 use super::{
     MATE_SCORE, SearchHistory, SearchState, TtEntry, current_move_at, cut_at, evaluate_for_search,
     evaluate_with_cached, play, probe_eval_cache, probe_tt_for_search_pv, quiescence_with_pending,
-    repetition_score, score_from_tt, score_to_tt, store_tt_for_search_pv, useless_non_promotion,
+    repetition_score, score_from_tt, score_to_tt, set_current_move, store_tt_for_search_pv,
+    useless_non_promotion,
 };
 use crate::bitboard::Bitboard;
 use crate::board::{Board, QuietHalfKpToken};
@@ -1180,9 +1181,12 @@ fn qs(
     beta: i32,
     ply: u32,
     in_check: bool,
+    prev: Option<Move>,
     history: &SearchHistory<'_>,
 ) -> i32 {
-    qs_with_pending(state, board, alpha, beta, ply, in_check, history, None)
+    qs_with_pending(
+        state, board, alpha, beta, ply, in_check, prev, history, None,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1193,9 +1197,15 @@ fn qs_with_pending(
     beta: i32,
     ply: u32,
     in_check: bool,
+    prev: Option<Move>,
     history: &SearchHistory<'_>,
     pending: Option<&mut QuietHalfKpToken>,
 ) -> i32 {
+    // Quiescence exempts recaptures on the square just moved to; it reads that
+    // move from the shared path, which SEARCH_V2 does not keep otherwise.
+    if let Some(parent) = ply.checked_sub(1) {
+        set_current_move(parent, prev);
+    }
     if state.budget.should_abort() {
         return 0;
     }
@@ -1612,7 +1622,10 @@ fn search_with_pending(
             return qs2_with_pending(d, state, board, alpha, beta, ply, 0, history, pending);
         }
         let in_check = d.ss[i].in_check;
-        return qs_with_pending(state, board, alpha, beta, ply, in_check, history, pending);
+        let prev = d.ss[i - 1].mv;
+        return qs_with_pending(
+            state, board, alpha, beta, ply, in_check, prev, history, pending,
+        );
     }
     let p = ply as usize;
     let mut lists = (
@@ -1888,7 +1901,16 @@ fn node(
     if !in_check && excluded.is_none() {
         // Razoring.
         if !pv && eval < alpha - p::V2_RAZOR_BASE() - p::V2_RAZOR_QUAD() * depth * depth {
-            let v = qs(state, board, alpha - 1, alpha, ply, false, history);
+            let v = qs(
+                state,
+                board,
+                alpha - 1,
+                alpha,
+                ply,
+                false,
+                prior.mv,
+                history,
+            );
             if v < alpha && !is_decisive(v) {
                 if let Some(c) = state.counters() {
                     c.exit(4);
@@ -2101,6 +2123,7 @@ fn node(
                 -pc_beta + 1,
                 ply + 1,
                 child_check,
+                Some(m),
                 &child_history,
             );
             if v >= pc_beta {

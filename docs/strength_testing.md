@@ -159,6 +159,7 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2026-12-27 | 既定オフだった探索の設定4個をまとめて有効化（`QS_TT` 3、`QS_FUT_MARGIN` 200、`V2_SHAPE` 4、`V2_FH_BLEND` 1。24個をまとめて比べた予備対局で選定。r6） | H1採択（LLR +2.99） → 採用 | 641 | +37.5±19.1 | [#409](https://github.com/kent-tokyo/sekirei/pull/409)（`21cacb0` vs `2e1d054`、クラウドで実行） |
 | 2026-12-26 | 新しい対局で探索スタックを消し、前局の記録が残らないようにする（r6、非退行`-10,0`） | H1採択（LLR +2.95） → 採用 | 7,511 | -0.2±5.5 | [#375](https://github.com/kent-tokyo/sekirei/pull/375)（`0bc4ee7` vs `fd4464d`、GitHub Actions run 51929505998） |
 | 2026-12-27 | 持ち時間のある対局で、最善手の安定度と評価値の下降に応じてsoft limitを伸縮する（`TM_MODE` 1、r6、持ち時間9秒＋加算0.05秒） | H1採択（LLR +2.95） → 採用 | 2,574 | +10.7±9.5 | [#406](https://github.com/kent-tokyo/sekirei/pull/406)（`1cc1124` vs `6beba95`、GitHub Actions run 51931731220） |
+| 2026-12-27 | SEARCH_V2から静止探索へ直前の手を渡す（取り返しの手が`QS_FUT_MARGIN`で誤って省かれる不具合の修正。#409はこの不具合を含んだ状態で測定。r6、非退行`-10,0`） | H1採択（LLR +2.97） → 採用 | 3,829 | +3.0±7.8 | [#410](https://github.com/kent-tokyo/sekirei/pull/410)（`6b607db` vs `01066b8`、GitHub Actions run 52000453784） |
 
 ## 未決定の項目
 

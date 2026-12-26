@@ -1762,7 +1762,7 @@ fn tuned_pvq_exposure_isolated() {
     assert_eq!(p::SEARCH_V2(), 1);
     assert_eq!(p::V2_ROOT(), 1);
     assert_eq!(p::V2_LMP_NODES(), 0);
-    assert_eq!(p::V2_SHAPE(), 0);
+    assert_eq!(p::V2_SHAPE(), 4);
     assert_eq!(p::V2_SORT(), 0);
     let _restore = Restore {
         parameter: p::V2_PVQ(),
@@ -2115,4 +2115,36 @@ fn threat_order_penalises_unsafe_squares_and_rewards_escapes() {
     let mut onto = mv("1i1h");
     onto.to = mv("5e5d").from.unwrap();
     assert_eq!(threat_order(&attacks, onto), -p::V2_QTO_PENALTY());
+}
+
+#[test]
+fn quiescence_exempts_recaptures_on_the_square_just_moved_to() {
+    // White's rook has just moved to 5e, where Black's rook takes it. Winning
+    // it swings the score by two rooks, but futility counts only one, so with
+    // this alpha the capture is found only when it is exempt as a recapture.
+    let mut board = Board::from_sfen("k8/9/9/9/4r4/9/4R4/9/8K b - 1").unwrap();
+    let rook = PIECE_VALUE[PieceKind::Hisha.index()];
+    let alpha = rook * 3 / 2;
+    let on = |(file, rank): (u8, u8)| Move {
+        from: None,
+        to: crate::square::Square::from_shogi(file, rank),
+        piece_kind: PieceKind::Hisha,
+        promote: false,
+    };
+    let game = crate::sfen::PositionHistory::initial(board.hash());
+    let history = SearchHistory::root(&game);
+    let mut score = |played: (u8, u8), left_over: Option<(u8, u8)>| {
+        let (state, _) = diagnostic_state();
+        let mut d = Data::new();
+        d.ss[OFF].mv = Some(on(played));
+        // What an earlier search left on the shared path at the same ply.
+        set_current_move(0, left_over.map(on));
+        search(
+            &mut d, &state, &mut board, alpha, INF, 0, 1, false, true, &history,
+        )
+    };
+    for left_over in [None, Some((5, 5)), Some((1, 1))] {
+        assert!(score((5, 5), left_over) > alpha, "{left_over:?}");
+        assert!(score((1, 1), left_over) <= alpha, "{left_over:?}");
+    }
 }
