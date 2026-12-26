@@ -38,7 +38,7 @@ mod protocol;
 use std::time::Duration;
 
 use protocol::{
-    Config, CsaClient, EvaluationMode, FischerTimePolicy, TimePolicy,
+    Config, CsaClient, EvaluationMode, FischerTimePolicy, ServerDialect, TimePolicy,
     write_reconnect_exhausted_progress, write_runtime_status_progress,
 };
 use sekirei_core::entering_king::EnteringKingRule;
@@ -231,7 +231,7 @@ fn run() -> i32 {
         if !config.keep_alive {
             return 0;
         }
-        let wait = (30 * attempts.min(4)) as u64;
+        let wait = config.dialect.retry_wait_seconds(attempts);
         sekirei_core::elog!("[csa] retrying in {wait}s…");
         std::thread::sleep(Duration::from_secs(wait));
     }
@@ -261,6 +261,14 @@ fn parse_args_with_args(argv: Vec<String>) -> Result<Config, String> {
             "--port" => {
                 i += 1;
                 cfg.port = arg(&argv, i)?.parse().map_err(|e| format!("--port: {e}"))?;
+            }
+            "--protocol" => {
+                i += 1;
+                cfg.dialect = match arg(&argv, i)?.as_str() {
+                    "floodgate" => ServerDialect::Floodgate,
+                    "csa" => ServerDialect::Csa,
+                    value => return Err(format!("--protocol: unsupported mode {value}")),
+                };
             }
             "--user" => {
                 i += 1;
@@ -552,6 +560,7 @@ impl RunManifest<'_> {
             "terminal_stop_reason": null,
             "game_id": config.game_id,
             "server": config.server,
+            "protocol": config.dialect.as_str(),
             "port": config.port,
             "record_dir": config.record_dir,
             "analysis_dir": config.analysis_dir,
@@ -607,6 +616,9 @@ fn print_usage() {
     sekirei_core::elog!();
     sekirei_core::elog!("  --server <host>    floodgate server (default: wdoor.c.u-tokyo.ac.jp)");
     sekirei_core::elog!("  --port <port>      TCP port (default: 4081)");
+    sekirei_core::elog!(
+        "  --protocol <floodgate|csa>  csa sends only CSA 1.2.1 commands, for tournament servers (default: floodgate)"
+    );
     sekirei_core::elog!("  --game <id>        game ID (default: floodgate-300-10F)");
     sekirei_core::elog!("  --hash <MB>        hash table MB (default: 256)");
     sekirei_core::elog!(
@@ -702,6 +714,23 @@ mod tests {
         assert!(text.contains("deferred_to_finalize_csa_run_manifest"));
         assert!(!text.contains("must-not-be-recorded"));
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn protocol_option_selects_the_server_dialect() {
+        use super::ServerDialect;
+        assert_eq!(
+            parse_args_from(["--user", "a"]).unwrap().dialect,
+            ServerDialect::Floodgate
+        );
+        assert_eq!(
+            parse_args_from(["--protocol", "csa"]).unwrap().dialect,
+            ServerDialect::Csa
+        );
+        assert!(parse_args_from(["--protocol", "other"]).is_err());
+        let waits = |dialect: ServerDialect| [0, 1, 9].map(|n| dialect.retry_wait_seconds(n));
+        assert_eq!(waits(ServerDialect::Floodgate), [0, 30, 120]);
+        assert_eq!(waits(ServerDialect::Csa), [0, 1, 5]);
     }
 
     #[test]

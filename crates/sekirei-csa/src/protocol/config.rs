@@ -4,6 +4,8 @@ use super::*;
 pub struct Config {
     pub server: String,
     pub port: u16,
+    /// Commands the server understands (Floodgate by default).
+    pub dialect: ServerDialect,
     pub user: String,
     pub password: String,
     pub game_id: String,
@@ -60,6 +62,46 @@ pub enum EvaluationMode {
     Nnue,
 }
 
+/// Which server commands the client may send.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ServerDialect {
+    /// Floodgate's extended mode: `%%GAME` asks for each game.
+    #[default]
+    Floodgate,
+    /// Only the CSA server protocol 1.2.1. After login the client waits for
+    /// the server to announce a game. The WCSC forfeits a program that sends
+    /// anything outside the protocol.
+    Csa,
+}
+
+impl ServerDialect {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Floodgate => "floodgate",
+            Self::Csa => "csa",
+        }
+    }
+
+    /// The reply that accepts a game. The protocol writes `AGREE <GameID>`;
+    /// Floodgate has always been sent the colon form.
+    pub(crate) fn agree(self, game_id: &str) -> String {
+        match self {
+            Self::Floodgate => format!("AGREE:{game_id}"),
+            Self::Csa if game_id.is_empty() => "AGREE".into(),
+            Self::Csa => format!("AGREE {game_id}"),
+        }
+    }
+
+    /// Seconds to wait before connection attempt `attempts + 1`. A lost
+    /// connection costs clock time in a tournament game, so retry quickly.
+    pub fn retry_wait_seconds(self, attempts: u32) -> u64 {
+        match self {
+            Self::Floodgate => u64::from(30 * attempts.min(4)),
+            Self::Csa => u64::from(attempts.min(5)),
+        }
+    }
+}
+
 /// Default transport allowance for the standard time policy. It matches the
 /// legacy policy's 200 ms Fischer reserve.
 pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 200;
@@ -114,6 +156,7 @@ impl Default for Config {
         Config {
             server: "wdoor.c.u-tokyo.ac.jp".into(),
             port: 4081,
+            dialect: ServerDialect::Floodgate,
             user: "anonymous".into(),
             password: "anonymous".into(),
             game_id: "floodgate-300-10F".into(),

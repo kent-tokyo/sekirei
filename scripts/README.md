@@ -119,7 +119,8 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 | Bounded Floodgate operation | `launch_floodgate_once.py`, `floodgate_supervisor.py` |
 | CSA identity and terminal records | `record_floodgate_manifest.py`, `finalize_csa_run_manifest.py` |
 | Offline CSA recovery rehearsal | `run_denryu_rehearsal.py`; [instructions](DENRYU_REHEARSAL.md) |
-| WCSC-style soak and resume test (15 min + 5 s) | `local_csa_server.py`; [WCSC readiness](../docs/wcsc_readiness.md) |
+| Play a tournament (WCSC) with automatic restart | `run_tournament_client.sh`; [WCSC readiness](../docs/wcsc_readiness.md) |
+| WCSC-style soak and resume test (10 min + 5 s, `--total 60` for the final) | `local_csa_server.py`; [WCSC readiness](../docs/wcsc_readiness.md) |
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain
 its manifest, status journal, CSA files, and terminal receipt. Pass the weight's

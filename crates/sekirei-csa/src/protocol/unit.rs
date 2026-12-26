@@ -23,6 +23,24 @@ fn resumed_position_debits_both_fischer_clocks() {
 }
 
 #[test]
+fn consumed_time_is_totalled_per_side_and_shown() {
+    let lines = history_lines(&["PI", "+", "+7776FU,T12", "-3334FU,T7", "+2726FU,T30"]);
+    assert_eq!(
+        used_in_position_history(&lines, Color::Black, 1_000, 1_000),
+        (42_000, 7_000)
+    );
+    assert_eq!(
+        used_in_position_history(&lines, Color::White, 100, 1_000),
+        (700, 42_000)
+    );
+    let clock = |left_ms, used_ms| SideClock { left_ms, used_ms };
+    assert_eq!(
+        clock_line(3, clock(568_000, 42_000), clock(598_000, 7_000)),
+        "[csa] position ply 3 remaining black 568.000s white 598.000s | used black 42.000s white 7.000s\n"
+    );
+}
+
+#[test]
 fn resumed_position_respects_time_unit_and_untimed_moves() {
     let lines = history_lines(&["PI", "+", "+7776FU", "-3334FU,T15"]);
     let ours = HistoryClock {
@@ -73,15 +91,16 @@ use super::time_control::{CsaTimeControl, CsaTimeControlSet, parse_decimal, pars
 use super::{
     AnalysisLog, BetweenGameReceiveWindow, Color, Config, CsaClient, EnteringKingRule,
     EvaluationMode, FischerTimePolicy, GameRecord, GameResult, HistoryClock, KachiAttribution,
-    RecordMetadata, RootCandidateRecord, RuntimeStatusDetails, ServerLine, TOURNAMENT_MAX_PLIES,
-    ThinkResult, TimePolicy, advance_tournament_ply, attribute_server_kachi, bare_server_move,
-    classify_server_line, clock_after_echo, clocks_after_position_history,
-    csa_fischer_bank_reserve_budget_ms, csa_search_limits, csa_think_budget_ms,
-    current_timestamp_ms, game_result_name, json_string, opponent_receive_deadline, our_moves_left,
-    parse_game_end, parse_max_moves, parse_our_color, parse_time_from_echo, pv_to_csa,
-    root_candidates_json, score_kind, should_declare, update_run_manifest_game,
-    update_run_manifest_progress, write_reconnect_exhausted_progress,
-    write_runtime_status_progress, write_runtime_status_snapshot,
+    RecordMetadata, RootCandidateRecord, RuntimeStatusDetails, ServerDialect, ServerLine,
+    SideClock, TOURNAMENT_MAX_PLIES, ThinkResult, TimePolicy, advance_tournament_ply,
+    attribute_server_kachi, bare_server_move, classify_server_line, clock_after_echo, clock_line,
+    clocks_after_position_history, csa_fischer_bank_reserve_budget_ms, csa_search_limits,
+    csa_think_budget_ms, current_timestamp_ms, game_result_name, json_string,
+    opponent_receive_deadline, our_moves_left, parse_game_end, parse_max_moves, parse_our_color,
+    parse_time_from_echo, pv_to_csa, root_candidates_json, score_kind, should_declare,
+    update_run_manifest_game, update_run_manifest_progress, used_in_position_history,
+    write_reconnect_exhausted_progress, write_runtime_status_progress,
+    write_runtime_status_snapshot,
 };
 use sekirei_core::board::Board;
 use sekirei_core::color::Color as CoreColor;
@@ -2599,6 +2618,86 @@ fn active_receive_deadline_preserves_bounded_progress_and_partial_line() {
         serde_json::from_str(&fs::read_to_string(run_manifest).unwrap()).unwrap();
     assert_eq!(manifest["completed_attempts"], 1);
     assert_eq!(fs::read_dir(record_dir).unwrap().count(), 2);
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// A tournament server speaks only CSA 1.2.1: it is sent no `%%GAME`, games
+/// follow one another on one connection, and a keep-alive LF may arrive before
+/// the echo of our move.
+#[test]
+fn csa_dialect_sends_only_protocol_commands() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(FAKE_SERVER_READ_TIMEOUT))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut writer = stream;
+        let mut received = Vec::new();
+        let mut receive = || {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            received.push(line.trim_end().to_string());
+            line.trim_end().to_string()
+        };
+        receive();
+        writer.write_all(b"LOGIN:test OK\n").unwrap();
+        for (game, end) in [
+            ("wcsc-1", "#MAX_MOVES\n#CENSORED"),
+            ("wcsc-2", "#RESIGN\n#WIN"),
+        ] {
+            writer
+                .write_all(
+                    format!(
+                        "BEGIN Game_Summary\nProtocol_Version:1.2\nProtocol_Mode:Server\nFormat:Shogi 1.0\nDeclaration:Jishogi 1.1\nGame_ID:{game}\nName+:test\nName-:other\nYour_Turn:+\nRematch_On_Draw:NO\nTo_Move:+\nMax_Moves:320\nBEGIN Time\nTime_Unit:1sec\nTotal_Time:60\nIncrement:5\nEND Time\nBEGIN Position\nPI\n+\nEND Position\nEND Game_Summary\n"
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+            assert_eq!(receive(), format!("AGREE {game}"));
+            writer
+                .write_all(format!("START:{game}\n").as_bytes())
+                .unwrap();
+            let our_move = receive();
+            writer
+                .write_all(format!("\n{our_move},T3\n{end}\n").as_bytes())
+                .unwrap();
+        }
+        received
+    });
+
+    let root = unique_test_directory("protocol-csa-dialect");
+    let config = Config {
+        server: "127.0.0.1".into(),
+        port,
+        dialect: ServerDialect::Csa,
+        user: "test".into(),
+        password: "secret".into(),
+        keep_alive: true,
+        max_games: Some(2),
+        max_depth: 1,
+        resign_score: -sekirei_core::search::MATE_SCORE,
+        record_dir: root.clone(),
+        ..Config::default()
+    };
+    let mut completed_attempts = 0;
+    let mut client = CsaClient::connect_with_progress(config, completed_attempts).unwrap();
+    client.run(&mut completed_attempts).unwrap();
+    let received = server.join().unwrap();
+    assert_eq!(completed_attempts, 2);
+    assert_eq!(received.len(), 5, "{received:?}");
+    assert_eq!(received[0], "LOGIN test secret");
+    let records: Vec<String> = fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect();
+    assert_eq!(records.len(), 2);
+    assert!(
+        records.iter().all(|record| record.contains(",T3\n")),
+        "{records:?}"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 

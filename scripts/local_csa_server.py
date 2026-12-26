@@ -2,12 +2,14 @@
 """Minimal local CSA 1.2.1 game server for WCSC-style soak and resume tests.
 
 Two clients log in (any user names), play ``--games`` games with a Fischer
-clock (default 900 s + 5 s, the WCSC time control), and the server writes one
+clock (default 600 s + 5 s, the WCSC37 preliminaries; its final is
+``--total 60``), and the server writes one
 CSA record per game plus ``summary.json``. Colours alternate by login name
 order each game. Moves are validated with cshogi, which also detects
 repetition (including perpetual check), and entering-king
 declarations. Time is charged in whole seconds, rounded down, like the CSA
-reference server.
+reference server. A line outside the protocol before the game counts as a
+failure; run the clients with ``--protocol csa``.
 
 ``--resume-game G --resume-ply P`` simulates a connection failure: in game G
 after P plies, the server closes both connections, waits for both clients to
@@ -78,6 +80,8 @@ class GameState:
     remaining: dict[int, int] = field(default_factory=dict)  # seconds by colour
     result: str | None = None
     reason: str | None = None
+    # Lines outside the CSA protocol. The WCSC forfeits a program that sends one.
+    violations: list[str] = field(default_factory=list)
 
 
 def accept_login(server: socket.socket) -> Client:
@@ -132,6 +136,10 @@ def start_game(clients: dict[str, Client], state: GameState, args, with_history:
             line = clients[name].readline(deadline)
             if line is None:
                 raise ConnectionError(f"{name} did not AGREE")
+            if line == f"AGREE {state.game_id}" or line == "AGREE":
+                break
+            if line:
+                state.violations.append(f"{name}: {line}")
             if line.startswith("AGREE"):
                 break
     for client in clients.values():
@@ -157,7 +165,7 @@ def finish(clients, state: GameState, loser: int | None, special: str) -> None:
     state.reason = special
     for name, colour in ((state.black, cshogi.BLACK), (state.white, cshogi.WHITE)):
         if loser is None:
-            outcome = "#DRAW"
+            outcome = "#CENSORED" if special == "#MAX_MOVES" else "#DRAW"
         else:
             outcome = "#LOSE" if colour == loser else "#WIN"
         try:
@@ -213,7 +221,8 @@ def play(clients: dict[str, Client], state: GameState, args, stop_after_ply: int
         if not move or not board.is_legal(move):
             finish(clients, state, mover, "#ILLEGAL_MOVE")
             return True
-        if used > budget:
+        # The clock runs out when the consumed time reaches the budget.
+        if used >= budget:
             finish(clients, state, mover, "#TIME_UP")
             return True
         state.remaining[mover] = budget - used
@@ -259,7 +268,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=4081)
     parser.add_argument("--games", type=int, default=24)
-    parser.add_argument("--total", type=int, default=900, help="main time in seconds")
+    parser.add_argument("--total", type=int, default=600, help="main time in seconds")
     parser.add_argument("--increment", type=int, default=5, help="Fischer increment in seconds")
     parser.add_argument("--max-moves", type=int, default=320)
     parser.add_argument("--resume-game", type=int, help="1-based game to interrupt")
@@ -337,6 +346,7 @@ def main() -> int:
         entry = {"game_id": state.game_id, "black": black, "white": white,
                  "result": state.result, "reason": state.reason, "plies": len(state.moves),
                  "resumed_at_ply": resumed_at,
+                 "protocol_violations": state.violations,
                  "remaining_black": state.remaining[cshogi.BLACK],
                  "remaining_white": state.remaining[cshogi.WHITE],
                  "wall_s": round(time.time() - game_started, 1)}
@@ -346,8 +356,10 @@ def main() -> int:
     reasons = [game["reason"] for game in summary["games"]]
     summary["wall_s"] = round(time.time() - started, 1)
     summary["failures"] = sum(
-        1 for reason in reasons
-        if reason in ("#TIME_UP", "#ILLEGAL_MOVE") or str(reason).startswith("disconnect")
+        1 for game in summary["games"]
+        if game["reason"] in ("#TIME_UP", "#ILLEGAL_MOVE")
+        or str(game["reason"]).startswith("disconnect")
+        or game["protocol_violations"]
     )
     (args.output / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
     print(f"[server] done: {len(reasons)} games, {summary['failures']} failures", flush=True)
