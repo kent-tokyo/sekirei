@@ -46,6 +46,8 @@ WASM固有の検証は[WASM README](../crates/sekirei-wasm/README.md)を参照�
 macOS（Apple M4、rustc 1.100、r6）で、通常のreleaseビルドより約4.7%速いことを確認しました
 （2026-12-25、`a400d99`、`compare_engine_speed.py`で+4.56%±0.25と+4.76%±0.12。探索は一致）。
 PGO・Fat LTO・`target-cpu=native`を合わせた差です。
+2026-12-26の再測定（`3349335`、r6、20局面×3、1局面100万ノード）では+6.17%±0.22でした。
+同じ測定でFat LTOだけの効果は-0.16%±0.33（差なし）で、速くなる要因はPGOです。
 x86ではFat LTOで遅くなったため、通常の`cargo build --release`の設定は変えません。
 
 ```bash
