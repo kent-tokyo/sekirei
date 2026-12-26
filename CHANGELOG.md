@@ -32,6 +32,8 @@ preserves older per-change notes.
 
 ### Changed
 
+- SEARCH_V2's exchange thresholds stop the static exchange evaluation as soon
+  as the answer is known. Search results are unchanged.
 - The evaluation cache holds four times as many positions and remembers that a
   position has no mate in one, so a repeated position is neither re-evaluated
   nor re-probed for mate. Search results are unchanged.
