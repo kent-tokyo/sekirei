@@ -34,6 +34,11 @@ preserves older per-change notes.
 
 ### Changed
 
+- Search: enable four options that did best in a self-play screen. Quiescence
+  uses the transposition table at every ply (`QS_TT` 3) and skips captures that
+  cannot reach alpha (`QS_FUT_MARGIN` 200); late moves are reduced more after
+  child cutoffs (`V2_SHAPE` 4); fail-high scores are pulled toward beta
+  (`V2_FH_BLEND`).
 - Search: quiet moves onto a square that a cheaper enemy piece attacks are tried
   later, and moves that take a piece off such a square earlier
   (`V2_QTO_PENALTY`, `V2_QTO_ESCAPE`).
