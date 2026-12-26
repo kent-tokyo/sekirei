@@ -33,6 +33,9 @@ preserves older per-change notes.
 - The search sorts only the quiet moves that score at least `-3000 * depth`,
   which makes it about 4% faster on an Apple M4 (non-regression SPRT passed,
   +13.7±13.4 Elo).
+- The default-off CPU experiments `see_lva_groups`, `lmr_stat_lazy` and
+  `probcut_see_bound` were removed; none showed a speed gain. The feature names
+  remain and do nothing.
 
 ### Fixed
 

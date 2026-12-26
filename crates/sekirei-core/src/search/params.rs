@@ -573,8 +573,8 @@ search_params! {
     V2_CUT_R = 2991, 0, 5000;
     /// SEARCH_V2 history weight of reductions (per 8192).
     V2_STAT_R = 1151, 200, 3000;
-    /// Skip the pre-move history score when this move cannot consume it in LMR.
-    /// CPU experiment only; the native feature fixes this ON without tuning.
+    /// No effect: the experiment it switched was removed. Kept so existing
+    /// tuning files and public paths still resolve.
     V2_LMR_STAT_LAZY = 0, 0, 1;
     /// SEARCH_V2 ordering bonus of a quiet move giving a safe check.
     V2_CHECK_BONUS = 16000, 0, 32000;
@@ -670,8 +670,8 @@ search_params! {
     V2_NMP_EV_PER = 20, 0, 60;
     /// SEARCH_V2 null move static-evaluation condition: constant part.
     V2_NMP_EV_BASE = 320, 0, 1000;
-    /// Skip ProbCut exact SEE only for a capture-up proof and a non-positive
-    /// comparison threshold. Default off; the comparison result is unchanged.
+    /// No effect: the experiment it switched was removed. Kept so existing
+    /// tuning files and public paths still resolve.
     V2_PC_SEE_BOUND = 0, 0, 1;
     /// SEARCH_V2 ProbCut margin over beta.
     V2_PC_MARGIN = 161, 50, 500;
