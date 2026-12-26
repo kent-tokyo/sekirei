@@ -6,12 +6,6 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
-### Changed
-
-- Search: quiet moves onto a square that a cheaper enemy piece attacks are tried
-  later, and moves that take a piece off such a square earlier
-  (`V2_QTO_PENALTY`, `V2_QTO_ESCAPE`).
-
 ### Added
 
 - `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament
@@ -38,6 +32,9 @@ preserves older per-change notes.
 
 ### Changed
 
+- Search: quiet moves onto a square that a cheaper enemy piece attacks are tried
+  later, and moves that take a piece off such a square earlier
+  (`V2_QTO_PENALTY`, `V2_QTO_ESCAPE`).
 - A HalfKP refresh after a king move finds the changed squares from the board's
   occupancy sets instead of comparing all 81 squares
   (`HalfKpAcc::refresh_perspective_planes`). Search results are unchanged.
