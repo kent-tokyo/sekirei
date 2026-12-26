@@ -247,7 +247,7 @@ search_params! {
     /// Quiescence outside check: a capture is skipped when the stand-pat
     /// score plus the captured piece's value plus this margin does not reach
     /// alpha (0 disables; recaptures and checks are exempt).
-    QS_FUT_MARGIN = 0, 0, 1000;
+    QS_FUT_MARGIN = 200, 0, 1000;
     /// Quiescence outside check: a capture whose static exchange loses more
     /// than this is skipped (0 disables; recaptures and checks are exempt).
     QS_SEE_MIN = 0, 0, 1000;
@@ -372,7 +372,7 @@ search_params! {
     /// 1 probes and stores at every qsearch ply, 2 also cuts on main-search
     /// entries (depth >= 1), 4 orders by a main-search entry's move, 8 lets a
     /// usable entry bound tighten the stand-pat value.
-    QS_TT = 0, 0, 15;
+    QS_TT = 3, 0, 15;
     /// Quiescence style (bit mask): 1 stands pat on the corrected static
     /// evaluation (the same correction-history value the main search adds to
     /// its static eval), 2 looks for a mate in one at every quiescence ply
@@ -583,7 +583,7 @@ search_params! {
     /// not negative; 4 reductions by the children's cutoffs and at all-nodes
     /// in proportion, the TT capture term for every move; 8 the reduced
     /// search of a PV node one ply deeper (up to two plies of extension).
-    V2_SHAPE = 0, 0, 15;
+    V2_SHAPE = 4, 0, 15;
     /// Root moves keep the order of the previous root search of the same
     /// position (moves that raised alpha first, best first) (1), or are
     /// ordered afresh by the history each iteration (0).
@@ -626,7 +626,7 @@ search_params! {
     V2_HS_MARGIN = 80, 0, 400;
     /// SEARCH_V2 fail-high scores pulled toward beta (1) or returned as found
     /// (0).
-    V2_FH_BLEND = 0, 0, 1;
+    V2_FH_BLEND = 1, 0, 1;
     /// NNUE refresh after a king move starts from the accumulator kept for the
     /// new king square (1) or rebuilds from scratch (0). Same values either way.
     NNUE_FINNY = 1, 0, 1;

@@ -1876,12 +1876,12 @@ fn tuned_pvq_exposure_isolated() {
 }
 
 #[test]
-fn fail_high_blend_is_disabled_and_boolean_by_default() {
+fn fail_high_blend_is_enabled_and_boolean_by_default() {
     let spec = p::ALL
         .iter()
         .find(|spec| spec.name == "V2_FH_BLEND")
         .unwrap();
-    assert_eq!((spec.default, spec.min, spec.max), (0, 0, 1));
+    assert_eq!((spec.default, spec.min, spec.max), (1, 0, 1));
 }
 
 #[cfg(feature = "tune")]
