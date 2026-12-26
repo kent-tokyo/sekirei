@@ -8,6 +8,8 @@ preserves older per-change notes.
 
 ### Added
 
+- A browser GUI (`gui/`, React and shadcn/ui) to play and analyse with Sekirei
+  through `sekirei-wasm`.
 - `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament
   servers such as the WCSC's, which forfeits a program that sends anything
   else. The default still asks Floodgate for games with `%%GAME`.
