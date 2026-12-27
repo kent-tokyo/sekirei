@@ -272,7 +272,8 @@ impl BudgetClass {
 
 #[derive(Default, Serialize)]
 struct SearchTotals {
-    requested_nodes: u64,
+    // Each position can request a u64 budget, and this total spans a game.
+    requested_nodes: u128,
     nodes: u64,
     searched: u64,
     depth_completed: u64,
@@ -391,7 +392,7 @@ fn play_game(
                 && (-DECISIVE + 1..DECISIVE).contains(&score);
             if write_sidecar(args) {
                 let counters = output.budgets.class_mut(class);
-                counters.requested_nodes += nodes.unwrap_or_default();
+                counters.requested_nodes += u128::from(nodes.unwrap_or_default());
                 counters.nodes += info.nodes;
                 counters.searched += 1;
                 counters.depth_completed += u64::from(info.depth == config.max_depth);
