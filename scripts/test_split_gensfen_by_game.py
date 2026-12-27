@@ -130,6 +130,27 @@ class SplitGensfenByGameTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cyclic"):
                 load_lineage([lineage])
 
+    def test_disk_owner_index_matches_in_memory_partition(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.tsv"
+            source.write_text("".join(
+                row(f"9/9/9/9/9/9/9/{index}K8/{variant}k2", "b", 0,
+                    30 + variant * 20, f"game-{index}")
+                for variant in range(1, 5) for index in range(5)
+            ) + row("9/9/9/9/9/9/9/0K8/1k2", "b", 0, 39, "duplicated_position"),
+                encoding="utf-8")
+            lineage = root / "lineage.jsonl"
+            lineage.write_text('{"source_game_id":"game-2","parent_source_game_id":"game-3"}\n')
+            outputs = (root / "train.tsv", root / "validation.tsv")
+            manifest = root / "manifest.json"
+            args = ([source], *outputs, manifest, 0.4, 42, 2, [lineage])
+            memory = split_files(*args)
+            baseline = [path.read_bytes() for path in (*outputs, manifest)]
+            self.assertEqual(split_files(*args, spill_dir=root), memory)
+            self.assertEqual([path.read_bytes() for path in (*outputs, manifest)], baseline)
+            self.assertEqual(set(root.iterdir()), {source, lineage, *outputs, manifest})
+
     def test_legacy_rows_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "legacy.txt"
