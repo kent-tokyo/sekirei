@@ -16,6 +16,7 @@ use super::{Rng, source_game_id};
 struct SourceGame {
     source_game_id: String,
     moves: Vec<String>,
+    selected_ply: Option<usize>,
 }
 
 pub(super) struct RestartPool {
@@ -29,6 +30,7 @@ pub(super) struct RestartPool {
 pub(super) struct Restart<'a> {
     source: &'a SourceGame,
     pub(super) ply: usize,
+    pub(super) focused: bool,
 }
 
 impl RestartPool {
@@ -37,6 +39,7 @@ impl RestartPool {
         max_ply: u32,
         random_plies: u32,
         seed: u64,
+        selected: bool,
     ) -> Result<Self, String> {
         let input = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
         let mut pool = Self {
@@ -69,8 +72,25 @@ impl RestartPool {
             parse_position_cmd_with_history(&format!("startpos moves {}", game.moves.join(" ")))
                 .map_err(|err| format!("{}: {err}", game.source_game_id))?;
             let end = game.moves.len().min(max_ply as usize);
-            let middle = (random_plies as usize).max(40)..end.min(100);
-            let late = (random_plies as usize).max(100)..end;
+            let mut middle = (random_plies as usize).max(40)..end.min(100);
+            let mut late = (random_plies as usize).max(100)..end;
+            if selected {
+                let ply = game.selected_ply.ok_or_else(|| {
+                    format!("{}: a focus source needs selected_ply", game.source_game_id)
+                })?;
+                if middle.contains(&ply) {
+                    middle = ply..ply + 1;
+                    late = 0..0;
+                } else if late.contains(&ply) {
+                    late = ply..ply + 1;
+                    middle = 0..0;
+                } else {
+                    return Err(format!(
+                        "{}: selected_ply is outside restart range",
+                        game.source_game_id
+                    ));
+                }
+            }
             let slot = pool.games.len();
             if !middle.is_empty() {
                 pool.middle.push((slot, middle));
@@ -88,16 +108,29 @@ impl RestartPool {
         Ok(pool)
     }
 
-    pub(super) fn choose(&self, rng: &mut Rng) -> Option<Restart<'_>> {
-        let class = match rng.below(100) {
+    pub(super) fn choose<'a>(
+        &'a self,
+        focus: Option<&'a Self>,
+        rng: &mut Rng,
+    ) -> Option<Restart<'a>> {
+        let draw = rng.below(100);
+        let middle = match draw {
             0..50 => return None,
-            50..80 => &self.middle,
-            _ => &self.late,
+            50..80 => true,
+            _ => false,
+        };
+        let active_focus = focus.filter(|_| matches!(draw, 50..56 | 80..84));
+        let sources = active_focus.unwrap_or(self);
+        let class = if middle {
+            &sources.middle
+        } else {
+            &sources.late
         };
         let (game, plies) = &class[rng.below(class.len())];
         Some(Restart {
-            source: &self.games[*game],
+            source: &sources.games[*game],
             ply: plies.start + rng.below(plies.len()),
+            focused: active_focus.is_some(),
         })
     }
 }
