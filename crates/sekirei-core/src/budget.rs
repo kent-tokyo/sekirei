@@ -47,7 +47,7 @@ impl Budget {
     ) -> Self {
         Budget {
             nodes: AtomicU64::new(0),
-            abort: AtomicBool::new(false),
+            abort: AtomicBool::new(node_limit == Some(0)),
             external_abort,
             start: Instant::now(),
             time_limit,
@@ -159,13 +159,40 @@ impl Budget {
     }
 
     /// Call once per search node (top of alpha_beta / quiescence / spec_alpha_beta).
-    /// Increments the node count; every 4096 nodes, latches `abort` if the
-    /// deadline has passed. Timed tune-only cooperative batching polls the
+    /// Counts the node without passing the configured node limit. Every 4096
+    /// nodes it checks the deadline. Timed tune-only cooperative batching polls the
     /// shared invocation clock every 512 local nodes and at job completion.
     /// Returns what `should_abort()` would return right after.
     #[inline]
     pub(crate) fn tick(&self) -> bool {
-        let nodes = self.nodes.fetch_add(1, Ordering::Relaxed) + 1;
+        let nodes = if let Some(limit) = self.node_limit {
+            // Several searches may tick this budget. Reserve a node and check
+            // the limit in the same atomic operation so a late arrival cannot
+            // count work after the last reservation.
+            let mut count = self.nodes.load(Ordering::Relaxed);
+            while count < limit {
+                let next = count + 1;
+                match self.nodes.compare_exchange_weak(
+                    count,
+                    next,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => {
+                        count = next;
+                        break;
+                    }
+                    Err(actual) => count = actual,
+                }
+            }
+            if count == limit {
+                self.abort.store(true, Ordering::Relaxed);
+                return true;
+            }
+            count
+        } else {
+            self.nodes.fetch_add(1, Ordering::Relaxed) + 1
+        };
         if let Some(parent) = &self.parent {
             #[cfg(feature = "tune")]
             if self.batch.is_some() {
@@ -176,9 +203,6 @@ impl Budget {
                 return self.should_abort();
             }
             return parent.tick() || self.should_abort();
-        }
-        if self.node_limit.is_some_and(|limit| nodes >= limit) {
-            self.abort.store(true, Ordering::Relaxed);
         }
         if nodes & 0xFFF == 0
             && let Some(lim) = self.time_limit
@@ -376,7 +400,33 @@ mod tests {
         assert!(!budget.tick());
         assert!(!budget.tick());
         assert!(budget.tick());
+        assert!(budget.tick());
         assert_eq!(budget.nodes(), 3);
+    }
+
+    #[test]
+    fn zero_node_limit_aborts_before_the_first_node() {
+        let budget = Budget::new(None, Some(0), Arc::new(AtomicBool::new(false)));
+        assert!(budget.should_abort());
+        assert!(budget.tick());
+        assert_eq!(budget.nodes(), 0);
+    }
+
+    #[test]
+    fn concurrent_ticks_stop_counting_at_the_same_node_limit() {
+        const WORKERS: usize = 4;
+        let budget = Budget::new(None, Some(257), Arc::new(AtomicBool::new(false)));
+        let barrier = std::sync::Barrier::new(WORKERS);
+        std::thread::scope(|scope| {
+            for _ in 0..WORKERS {
+                scope.spawn(|| {
+                    barrier.wait();
+                    while !budget.tick() {}
+                });
+            }
+        });
+        assert!(budget.should_abort());
+        assert_eq!(budget.nodes(), 257);
     }
 
     #[test]
