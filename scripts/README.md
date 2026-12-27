@@ -162,8 +162,17 @@ The report's node counts cover the primary move search.
 
 Record user plus system CPU time for each arm, then run
 `summarize_gensfen_diagnostics.py DATA.diagnostics.jsonl --training-rows DATA --cpu-seconds SECONDS`.
-The report includes actual and requested nodes, depth cap completion, and
-unique training rows per CPU second. Compare weights trained using equal
+The report includes actual and requested nodes, depth cap completion, starts
+by phase and selection method, distinct restart parents, and distinct
+training rows per CPU second. Include the cost of generating the restart
+pool and rechecking candidates when calculating CPU seconds for a restart
+arm. For large training inputs, pass `--spill-dir /path/to/scratch` to keep
+the position index on disk. It uses the same 128-bit position digests as the
+game splitter. When running on a disk with little free space, pass the total
+number of input rows as `--training-row-count N` instead. This uses NumPy to
+sort the same digests in 16 bytes of RAM per row plus a bounded comparison
+buffer. It checks the supplied row count and requires no scratch database.
+Compare weights trained using equal
 generation CPU budgets and the same training recipe before adopting the
 schedule.
 
