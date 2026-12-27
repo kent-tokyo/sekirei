@@ -1519,7 +1519,19 @@ fn extract_proof_tree(
         if ply >= solver.max_ply {
             return Err(TreeWorkStop::Invalid);
         }
-        for mv in solver.children(board, true) {
+        // A cached expansion already has each legal check's child hash.
+        // Skip unproven checks before making them and entering the recursion.
+        let generated;
+        let (moves, child_hashes) = if let Some(expansion) = solver.expansions.get(&board.hash()) {
+            (expansion.0.as_slice(), Some(expansion.1.as_slice()))
+        } else {
+            generated = solver.children(board, true);
+            (generated.as_slice(), None)
+        };
+        for (index, &mv) in moves.iter().enumerate() {
+            if child_hashes.is_some_and(|hashes| solver.lookup(hashes[index], ply + 1).0 != 0) {
+                continue;
+            }
             let outcome = with_proof_child(board, mv, path, |board, path| {
                 extract_proof_tree(solver, board, false, ply + 1, path, nodes, limit)
             });

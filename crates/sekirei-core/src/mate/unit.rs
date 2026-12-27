@@ -1134,3 +1134,31 @@ fn proof_distance_counts_futile_interpositions_and_keeps_bounds_distinct() {
     assert_eq!(cutoff.shortest_proof_ply(), None);
     assert!(cutoff.aborted);
 }
+
+#[test]
+fn bounded_extraction_recovers_issue_280_mate_from_cached_children() {
+    let sfen = "lnSB1+B1nl/3+P2gk1/p1p1pPspp/3r1pp2/7P1/1pPpSGP2/PGN+n4P/4P1R2/L3K3L b GSp 89";
+    let board = Board::from_sfen(sfen).unwrap();
+    let policy = MatePositionPolicy::RequireBothKings;
+    let proof = prove_mate_existence(
+        &board,
+        MateProofLimits {
+            search_nodes: 4096,
+            max_ply: 15,
+            deadline: None,
+            extraction_nodes: 128,
+            verification_nodes: 128,
+        },
+        policy,
+    );
+    let tree = proof
+        .tree
+        .expect("the verified strategy fits the extraction cap");
+    assert_eq!(tree.longest_line_ply(), 13);
+    assert_eq!(
+        tree.representative_line().first().copied(),
+        crate::sfen::move_from_usi("4a3b", &board).ok()
+    );
+    assert!(verify_mate_proof_tree(&board, &tree, 15, 128, policy).verified);
+    assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+}
