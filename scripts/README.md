@@ -131,19 +131,33 @@ Split own-game positions by game before sampling. Build the
 
 ```sh
 cargo build --locked --release -p sekirei-core --example quiet_order_samples
-target/release/examples/quiet_order_samples "$R6" train-positions.tsv > train-quiet.tsv
-target/release/examples/quiet_order_samples "$R6" validation-positions.tsv > validation-quiet.tsv
+python3 scripts/replay_gensfen_positions.py train-positions.tsv --lineage games.jsonl > train-replay.tsv
+python3 scripts/replay_gensfen_positions.py validation-positions.tsv --lineage games.jsonl > validation-replay.tsv
+target/release/examples/quiet_order_samples "$R6" train-replay.tsv --verify-sfen > train-quiet.tsv
+target/release/examples/quiet_order_samples "$R6" validation-replay.tsv --verify-sfen > validation-quiet.tsv
 python3 scripts/train_quiet_order.py --train train-quiet.tsv \
   --validation validation-quiet.tsv --out quiet-order.txt
 ```
 
+The game records must include the moves recorded by `gensfen --record-games`.
+The sampler replays each prefix and checks the resulting SFEN before searching.
 The example includes positions whose deeper search completes with an exact
 score and a quiet best move. The trainer reports quiet top-3 accuracy and
 order changes on the validation positions. The engine reads the weights from
-the USI `QuietOrderFile` option. Omit the option on the control arm. To profile
-cutoff indices, node count, and speed, run the existing `cut_profile` example
-with and without `CP_QUIET_ORDER=/path/to/quiet-order.txt` on the same positions.
-Use the standard SPRT for adoption.
+the USI `QuietOrderFile` option. Omit the option on the control arm.
+
+```sh
+cargo build --locked --release -p sekirei-core --example cut_profile
+python3 scripts/profile_quiet_order.py --profiler target/release/examples/cut_profile \
+  --eval-file "$R6" --positions validation-positions.sfen --model quiet-order.txt
+```
+
+Use one USI position or SFEN per line. The comparison checks the published r6
+weights and profiles both arms at fixed depth with root-order observation off.
+A separate run checks that observation preserves search results and reports
+fresh V2 root comparisons, changed orders, and reused orders before root hints.
+The report includes first-move cutoffs, nodes and NPS. Use the standard SPRT for
+adoption.
 
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain

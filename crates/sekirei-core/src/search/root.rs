@@ -134,14 +134,16 @@ pub(super) fn root_search_with_window(
         );
     }
     let v2_root = p::SEARCH_V2() != 0 && p::V2_ROOT() != 0;
-    if v2_root {
+    let baseline = if v2_root {
         v2::order_root(
             state,
             board,
             move_buffer.as_mut_list().as_mut_slice(),
             tt_mv,
-        );
-    }
+        )
+    } else {
+        None
+    };
     let ordered = move_buffer.as_slice();
 
     let safe_moves = if root_mate_safety {
@@ -175,6 +177,22 @@ pub(super) fn root_search_with_window(
     } else {
         ordered
     };
+    if v2_root
+        && let Some(observer) = state.counters()
+        && observer.compare_quiet_root_order
+    {
+        if reused_iteration_order {
+            observer.quiet_root_order[2].fetch_add(1, Ordering::Relaxed);
+        } else if let Some(mut baseline) = baseline {
+            if safe_moves.is_some() {
+                baseline.retain(|mv| ordered.contains(mv));
+            }
+            observer.quiet_root_order[0].fetch_add(1, Ordering::Relaxed);
+            if baseline.as_slice() != ordered {
+                observer.quiet_root_order[1].fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
     let diversified = diversified_root_order(ordered, root_order_offset, reused_iteration_order);
     let ordered: &[Move] = diversified.as_deref().unwrap_or(ordered);
     let hinted = apply_root_hint(ordered, root_hint.clone());

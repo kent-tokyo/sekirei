@@ -80,6 +80,10 @@ pub struct SearchDiagnostics {
     /// Late-move searches: reduced probes, their full-depth null-window
     /// re-searches, and full-window re-searches.
     pub(super) research: [AtomicU64; 3],
+    /// Fresh V2 root orders compared with their no-model scores, orders
+    /// changed by the model, and passes reusing the prior iteration's order.
+    pub(super) quiet_root_order: [AtomicU64; 3],
+    pub(super) compare_quiet_root_order: bool,
     /// How main-search calls end before the move loop: depth 0, TT cutoff,
     /// mate in one, reverse futility, razoring, ProbCut, null move cutoff,
     /// and null-move searches that did not cut.
@@ -668,6 +672,8 @@ impl SearchDiagnostics {
             searched_by_window: std::array::from_fn(|_| AtomicU64::new(0)),
             searched_checks: std::array::from_fn(|_| AtomicU64::new(0)),
             research: std::array::from_fn(|_| AtomicU64::new(0)),
+            quiet_root_order: std::array::from_fn(|_| AtomicU64::new(0)),
+            compare_quiet_root_order: false,
             exits: std::array::from_fn(|_| AtomicU64::new(0)),
             by_depth: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
             fail_low_nodes: AtomicU64::new(0),
@@ -752,6 +758,18 @@ impl SearchDiagnostics {
     /// re-searches, and full-window re-searches.
     pub fn research_counts(&self) -> [u64; 3] {
         std::array::from_fn(|i| self.research[i].load(Ordering::Relaxed))
+    }
+
+    /// Enable an additional no-model root sort to measure learned ordering.
+    pub fn with_quiet_root_order_comparison(mut self) -> Self {
+        self.compare_quiet_root_order = true;
+        self
+    }
+
+    /// Fresh V2 root lists compared with no-model scores, changed lists,
+    /// and reused V2 root lists. The comparison precedes any root hints.
+    pub fn quiet_root_order_counts(&self) -> [u64; 3] {
+        std::array::from_fn(|i| self.quiet_root_order[i].load(Ordering::Relaxed))
     }
 
     /// PV calls, then loop nodes and moves searched at null-window and

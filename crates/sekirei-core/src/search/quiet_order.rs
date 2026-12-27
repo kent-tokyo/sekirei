@@ -110,4 +110,35 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn root_diagnostics_distinguish_changed_and_reused_orders() {
+        use crate::search::{SearchConfig, SearchDiagnostics, Searcher, on_search_stack};
+        use crate::tt::Tt;
+        use std::sync::Arc;
+
+        on_search_stack(|| {
+            let mut board = Board::startpos();
+            let diagnostics =
+                Arc::new(SearchDiagnostics::counters_only().with_quiet_root_order_comparison());
+            let searcher = Searcher::with_diagnostics(Tt::new(1), diagnostics.clone());
+            let mut quiet = searcher.initial_v2_quiet_scores(&mut board);
+            quiet.sort_by_key(|(_, key)| std::cmp::Reverse(*key));
+            let mut weights = [0; QUIET_ORDER_WEIGHTS];
+            weights[quiet[0].0.piece_kind.index()] = -30000;
+            searcher.set_quiet_order_model(Arc::new(QuietOrderModel { weights }));
+            let info = searcher.search(
+                &mut board,
+                SearchConfig {
+                    max_depth: 3,
+                    node_limit: Some(4096),
+                    ..SearchConfig::default()
+                },
+            );
+            assert!(info.depth >= 2);
+            let [compared, changed, reused] = diagnostics.quiet_root_order_counts();
+            assert!(compared > 0 && changed > 0 && changed <= compared);
+            assert!(reused > 0);
+        });
+    }
 }
