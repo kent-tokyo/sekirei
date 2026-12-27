@@ -226,6 +226,35 @@ pub(super) fn generate_legal_drops(
     gen_drop_kind(board, mover, PieceKind::Hisha, base_targets, present, moves);
 }
 
+/// A legal adjacent checking drop that forces exactly one reply.
+pub(crate) fn has_single_reply_contact_check_drop(board: &mut Board) -> bool {
+    let mover = board.side_to_move;
+    let defender = mover.flip();
+    let Some(king) = board.king_square(defender) else {
+        return false;
+    };
+    if is_in_check(board, mover) {
+        return false;
+    }
+    let checks = CheckSquares::new(board);
+    let contact = KING_ATTACKS[king.index() as usize] & checks.drop_squares();
+    let defender_king = board.pieces(defender, PieceKind::Ou);
+    let mut drops = FixedMoveList::default();
+    generate_legal_drops(board, mover, defender, defender_king, contact, &mut drops);
+    for &mv in drops.as_slice() {
+        if !checks.gives_direct_check(mv) {
+            continue;
+        }
+        let undo = board.do_move_without_eval(mv);
+        let forced = count_legal_moves(board) == 1;
+        board.undo_move_without_eval(undo);
+        if forced {
+            return true;
+        }
+    }
+    false
+}
+
 /// Count how many safe neighboring destinations a king has, stopping as
 /// soon as it exceeds the cap. The defender need not be the side to move.
 pub(crate) fn king_mobility_at_most(board: &Board, defender: Color, cap: u32) -> bool {

@@ -11,8 +11,8 @@ use crate::board::Board;
 use crate::budget::Budget;
 use crate::mate::{MateProofLimits, MateProofTree, prove_game_mate};
 use crate::movegen::{
-    MoveBuffer, discovered_check_candidates, is_in_check, king_mobility_at_most,
-    move_gives_direct_check,
+    MoveBuffer, discovered_check_candidates, has_single_reply_contact_check_drop, is_in_check,
+    king_mobility_at_most, move_gives_direct_check,
 };
 use crate::mv::Move;
 use crate::sfen::PositionHistory;
@@ -33,6 +33,12 @@ fn late_mate_position_with_hand(board: &Board) -> bool {
 pub(super) fn sealed_king_mate_target(board: &Board) -> bool {
     late_mate_position_with_hand(board)
         && king_mobility_at_most(board, board.side_to_move.flip(), 0)
+}
+
+pub(super) fn forcing_contact_mate_target(board: &mut Board) -> bool {
+    late_mate_position_with_hand(board)
+        && king_mobility_at_most(board, board.side_to_move.flip(), 1)
+        && has_single_reply_contact_check_drop(board)
 }
 
 /// Try a bounded check-only proof and replay it against the actual game history.
@@ -324,6 +330,31 @@ mod proof_probe_tests {
         assert!(!sealed_king_mate_target(&early));
         assert!(sealed_king_mate_target(&late));
         assert!(!sealed_king_mate_target(&one_escape));
+    }
+
+    #[test]
+    fn forcing_contact_trigger_checks_legal_replies_and_restores_the_root() {
+        let cases = [
+            (
+                "1n7/l1S1+P4/k1p4p1/ppsN1bp1p/7N1/P1PLp1gP1/1P1P1+p2P/1K1S5/LN1S2+r2 b 2Grbgl3p 157",
+                true,
+            ),
+            (
+                "lnSB1+B1nl/3+P2gk1/p1p1pPspp/3r1pp2/7P1/1pPpSGP2/PGN+n4P/4P1R2/L3K3L b GSp 89",
+                false,
+            ),
+            (
+                "l5snk/5BgLp/p2pp1gpP/2p2p1nN/4P1S2/2sB1Pl2/P2P2RP1/3S5/L+rG2K3 b G2Pn3p 97",
+                false,
+            ),
+        ];
+        for (sfen, qualifies) in cases {
+            let mut board = Board::from_sfen(sfen).unwrap();
+            let hash = board.hash();
+            assert_eq!(forcing_contact_mate_target(&mut board), qualifies);
+            assert_eq!(board.hash(), hash);
+            assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+        }
     }
 
     #[test]
