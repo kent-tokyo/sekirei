@@ -28,6 +28,16 @@ pub struct BookBuildReport {
     pub config_fingerprint: u64,
 }
 
+/// Check that both ratings are known and comparable within the requested gap.
+pub(crate) fn within_rating_gap(game: &CsaGame, max_gap: f32) -> bool {
+    match (game.black_rate, game.white_rate) {
+        (Some(black), Some(white)) if black.is_finite() && white.is_finite() => {
+            (black - white).abs() <= max_gap
+        }
+        _ => false,
+    }
+}
+
 /// Replays every game up to `max_ply`, one observation per ply. Games are assumed
 /// already rating-filtered by the caller (`--min-rate`).
 pub fn build_book(
@@ -98,6 +108,21 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn rating_gap_requires_known_ratings_and_includes_the_boundary() {
+        let mut game = parse_csa("V2.2\nPI\n+7776FU\n%TORYO\n").unwrap();
+        game.black_rate = Some(2600.0);
+        game.white_rate = Some(2400.0);
+        assert!(within_rating_gap(&game, 200.0));
+        assert!(!within_rating_gap(&game, 199.0));
+        std::mem::swap(&mut game.black_rate, &mut game.white_rate);
+        assert!(within_rating_gap(&game, 200.0));
+        game.white_rate = None;
+        assert!(!within_rating_gap(&game, 200.0));
+        game.white_rate = Some(f32::NAN);
+        assert!(!within_rating_gap(&game, 200.0));
     }
 
     #[test]

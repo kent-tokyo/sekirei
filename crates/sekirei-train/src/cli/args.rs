@@ -158,6 +158,7 @@ pub(crate) struct Args {
     pub(crate) build_book: Option<PathBuf>, // --build-book: write a statistical opening book JSONL
     pub(crate) book_max_ply: usize, // --book-max-ply (default: 30)
     pub(crate) book_min_count: u64, // --book-min-count (default: 20)
+    pub(crate) book_max_rating_gap: Option<f32>, // --book-max-rating-gap (optional)
     pub(crate) scored_path: Option<PathBuf>, // --scored: quietset scored JSONL
     pub(crate) min_stability: f32, // --min-stability (default: 0.85)
     pub(crate) stability_weighted: bool, // --stability-weighted
@@ -393,6 +394,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let mut build_book: Option<PathBuf> = None;
     let mut book_max_ply = 30usize;
     let mut book_min_count = 20u64;
+    let mut book_max_rating_gap: Option<f32> = None;
     let mut scored_path: Option<PathBuf> = None;
     let mut min_stability = 0.85f32;
     let mut stability_weighted = false;
@@ -630,6 +632,9 @@ pub(crate) fn parse_args() -> Result<Args, String> {
             }
             "--book-min-count" => {
                 book_min_count = next_value(&argv, &mut i, "--book-min-count")?;
+            }
+            "--book-max-rating-gap" => {
+                book_max_rating_gap = Some(next_value(&argv, &mut i, "--book-max-rating-gap")?);
             }
             "--scored" => {
                 i += 1;
@@ -972,6 +977,14 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     if sample == 0 {
         return Err("--sample must be greater than zero".to_string());
     }
+    if let Some(gap) = book_max_rating_gap {
+        if !gap.is_finite() || gap < 0.0 {
+            return Err("--book-max-rating-gap must be finite and non-negative".to_string());
+        }
+        if build_book.is_none() {
+            return Err("--book-max-rating-gap requires --build-book".to_string());
+        }
+    }
     if !min_rate.is_finite() {
         return Err("--min-rate must be finite".to_string());
     }
@@ -1135,6 +1148,7 @@ pub(crate) fn parse_args() -> Result<Args, String> {
         build_book,
         book_max_ply,
         book_min_count,
+        book_max_rating_gap,
         depths,
         scored_path,
         min_stability,
@@ -1279,6 +1293,9 @@ pub(crate) fn print_usage() {
     eprintln!("                      reuses --min-rate to filter which games count)");
     eprintln!("  --book-max-ply <n>  Max ply to record into the book (default: 30)");
     eprintln!("  --book-min-count <n>  Minimum times a move must appear to be kept (default: 20)");
+    eprintln!(
+        "  --book-max-rating-gap <points>  Keep only games with two known ratings and at most this gap"
+    );
     eprintln!("  --scored <path>     quietset scored JSONL — train only stable samples");
     eprintln!("  --min-stability <f> Minimum stability_score to include (default: 0.85)");
     eprintln!("  --stability-weighted  Weight loss by stability_score instead of binary keep/drop");
