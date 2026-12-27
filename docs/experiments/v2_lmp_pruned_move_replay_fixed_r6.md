@@ -25,6 +25,6 @@ Two of the 12 forced moves scored above the original node's alpha. They came fro
 | `8i7g` | -117 | 4 | -131 | `7h7g`, -162 |
 | `8i7g` | -117 | 6 | -178 | `8i7g`, -214 |
 
-Both forced scores fell below their original alpha by depth 6, even though each move was selected by the unrestricted search at that depth. The unrestricted search and the forced search can reach different trees, as the different scores for the same move show. The original internal node also had different history tables, depth reductions, and a narrow window. These selected replays characterize two shallow misses. Measuring the frequency of misses and their effect on playing strength requires broader samples.
+Both forced scores fell below their original alpha by depth 6, even though each move was selected by the unrestricted search at that depth. The unrestricted search and the forced search can reach different trees, as the different scores for the same move show. The original internal node also had different history tables, depth reductions, and a narrow window. These selected replays show that two shallow forced scores can cross the original search threshold. Estimating the frequency and playing-strength impact requires broader samples.
 
 The local replay receipt SHA-256 is `503e0a9c83fdd44987a0d6501ed0e440b961b5c6be4fe67f9430abc9d530cccd`. The deeper replay receipt SHA-256 is `95bfdc7deb688c4d4d14f0ffc7db83bae295d4d6f3137ea6dc3f854cdd6f39c3`.
