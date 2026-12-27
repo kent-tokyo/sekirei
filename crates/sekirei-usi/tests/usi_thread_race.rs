@@ -79,6 +79,50 @@ fn history_replayed_stop_flushes_bestmove_before_readyok() {
 }
 
 #[test]
+fn clocked_search_returns_a_legal_move_without_stop() {
+    use sekirei_core::board::Board;
+    use sekirei_core::movegen::generate_legal_moves;
+    use sekirei_core::sfen::move_to_usi;
+
+    let (mut child, rx, mut stdin) = spawn_engine();
+    send(&mut stdin, "usi");
+    recv_line_matching(&rx, |line| line == "usiok", Duration::from_secs(5));
+    send(&mut stdin, "isready");
+    recv_line_matching(&rx, |line| line == "readyok", Duration::from_secs(5));
+
+    let legal_moves: Vec<_> = generate_legal_moves(&mut Board::startpos())
+        .into_iter()
+        .map(move_to_usi)
+        .collect();
+    for clock in [
+        "go btime 9000 wtime 9000 binc 50 winc 50",
+        "go btime 1 wtime 1 binc 50 winc 50",
+        "go btime 0 wtime 0 byoyomi 200",
+    ] {
+        send(&mut stdin, "usinewgame");
+        send(&mut stdin, "position startpos");
+        send(&mut stdin, clock);
+        let lines = recv_until(
+            &rx,
+            |line| line.starts_with("bestmove "),
+            Duration::from_secs(5),
+        );
+        let best = lines.last().unwrap().split_whitespace().nth(1).unwrap();
+        assert!(
+            legal_moves.iter().any(|mv| mv == best),
+            "{clock}: {lines:?}"
+        );
+    }
+
+    send(&mut stdin, "quit");
+    wait_for_child_exit(
+        &mut child,
+        Duration::from_secs(5),
+        "clocked engine did not exit",
+    );
+}
+
+#[test]
 fn infinite_search_answers_repeated_isready_without_stopping() {
     let (mut child, rx, mut stdin) = spawn_engine();
     send(&mut stdin, "usi");

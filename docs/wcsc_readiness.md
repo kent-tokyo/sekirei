@@ -72,6 +72,14 @@ CSA_PASSWORD=... scripts/run_tournament_client.sh ~/wcsc37/RUN_ID \
 
 ## 試験
 
+### 探索の時間配分
+
+最善手に費やしたノードの割合でソフトリミットを調整する変更は、
+[#406](https://github.com/kent-tokyo/sekirei/pull/406)と同じ持ち時間9秒＋1手50msで比較します。r6を両者に使い、
+固定開始局面で先後を入れ替える[標準SPRT](strength_testing.md)の`0,10`を適用します。
+残り時間が少ない秒読みではソフトリミットが無効になるため、200ms秒読みは回帰確認に使います。
+大会の持ち時間での時間切れは、下のCSAサーバでの試験で確認します。
+
 ### 再開と通信断のリハーサル
 
 [`scripts/local_csa_server.py`](../scripts/local_csa_server.py)は、2つのクライアントに
