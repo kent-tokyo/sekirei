@@ -39,7 +39,7 @@ def semver_step(text: str, name: str) -> str:
 
 
 class PublicPackageInventoryTests(unittest.TestCase):
-    def test_only_published_library_is_sekirei_core(self) -> None:
+    def test_published_library_inventory(self) -> None:
         published_libraries = []
         for manifest in sorted((ROOT / "crates").glob("*/Cargo.toml")):
             with manifest.open("rb") as handle:
@@ -48,7 +48,27 @@ class PublicPackageInventoryTests(unittest.TestCase):
                 continue
             if "lib" in package:
                 published_libraries.append(package["package"]["name"])
-        self.assertEqual(published_libraries, ["sekirei-core"])
+        # Manifests with an explicit [lib]. `sekirei` is the umbrella crate; see
+        # the next test for why the sekirei-core gate is enough for it.
+        self.assertEqual(published_libraries, ["sekirei-core", "sekirei"])
+
+    def test_umbrella_library_only_reexports(self) -> None:
+        """An item defined in the umbrella would be public API without a gate."""
+        source = (ROOT / "crates/sekirei-usi/src/lib.rs").read_text(encoding="utf-8")
+        code = [
+            line
+            for line in source.splitlines()
+            if line and not line.startswith(("//", "#"))
+        ]
+        self.assertEqual(
+            code,
+            [
+                "pub use sekirei_core::*;",
+                "pub use sekirei_book as book;",
+                "pub use sekirei_data as data;",
+                "pub use sekirei_stats as stats;",
+            ],
+        )
 
 
 class PullRequestGateTests(unittest.TestCase):
