@@ -382,31 +382,31 @@ pub(super) fn quiescence_with_pending(
         if p::SKIP_NONPROMO() != 0 && useless_non_promotion(m, stm) {
             continue;
         }
+        let victim = m.from.and_then(|_| board.piece_at(m.to));
         if escaped {
-            let capture = m.from.is_some() && board.piece_at(m.to).is_some();
             let skip = match p::QS_EVASION_PRUNE() {
                 0 => false,
-                1 => !capture,
-                _ => !capture || crate::movegen::see_swap(board, m) < 0,
+                1 => victim.is_none(),
+                _ => victim.is_none() || !crate::movegen::see_at_least(board, m, 0),
             };
             if skip {
                 continue;
             }
         }
-        // Skip captures that lose material in the exchange (bitboard SEE).
-        if !in_check
-            && board.piece_at(m.to).is_some_and(|victim| {
-                PIECE_VALUE[victim.kind.index()] < PIECE_VALUE[m.piece_kind.index()]
-            })
-            && crate::movegen::see_swap(board, m) < 0
-        {
+        let victim_value = victim.map_or(0, |v| PIECE_VALUE[v.kind.index()]);
+        // Expensive attackers must at least break even. A capture that passes
+        // this test also meets the optional, looser negative SEE threshold.
+        let require_break_even =
+            !in_check && victim.is_some() && victim_value < PIECE_VALUE[m.piece_kind.index()];
+        if require_break_even && !crate::movegen::see_at_least(board, m, 0) {
             continue;
         }
         let prunable = qs_on && stand_pat_value.is_some() && prev_to != Some(m.to);
-        let victim_value = board
-            .piece_at(m.to)
-            .map_or(0, |v| PIECE_VALUE[v.kind.index()]);
-        let see_bad = prunable && qs_see > 0 && crate::movegen::see_swap(board, m) < -qs_see;
+        let see_bad = prunable
+            && qs_see > 0
+            && victim.is_some()
+            && !require_break_even
+            && !crate::movegen::see_at_least(board, m, -qs_see);
         if qs_on {
             set_current_move(ply, Some(m));
         }
