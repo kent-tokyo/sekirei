@@ -54,8 +54,8 @@ use web_time::Instant;
 use crate::board::Board;
 use crate::color::Color;
 use crate::movegen::{
-    CheckSquares, MoveBuffer, discovered_check_candidates, generate_legal_moves, is_in_check,
-    is_legal_move,
+    CheckSquares, MoveBuffer, count_legal_moves, discovered_check_candidates, generate_legal_moves,
+    is_in_check, is_legal_move,
 };
 use crate::mv::Move;
 use crate::piece::PieceKind;
@@ -1000,7 +1000,7 @@ impl Solver {
         if self.facts.contains_key(&hash) || self.seeds.contains_key(&hash) {
             return;
         }
-        let replies = MoveBuffer::legal(board).as_slice().len() as u64;
+        let replies = count_legal_moves(board);
         if replies == 0 {
             self.facts.entry(hash).or_default().terminal = Some((0, INF));
         } else {
