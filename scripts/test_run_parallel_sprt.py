@@ -4,12 +4,14 @@
 Run: python3 scripts/test_run_parallel_sprt.py
 """
 
+import io
 import json
 import stat
 import sys
 import tempfile
 import textwrap
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,6 +30,7 @@ from run_parallel_sprt import (  # noqa: E402
 FAKE_MATCH = textwrap.dedent("""\
     #!/usr/bin/env python3
     import json, os, sys
+    from pathlib import Path
     argv = sys.argv[1:]
     out = argv[argv.index("--json") + 1]
     wins = int(os.environ.get("FAKE_E1_WINS", "2"))
@@ -36,6 +39,9 @@ FAKE_MATCH = textwrap.dedent("""\
                "draws": 0, "engine2_wins": 2 - wins, "invalid_games": []}
     with open(out, "w") as handle:
         json.dump(summary, handle)
+    kifu = Path(argv[argv.index("--output") + 1])
+    kifu.mkdir(exist_ok=True)
+    (kifu / "game.csa").write_bytes(b"V2.2\\n%TORYO\\n")
     """)
 
 
@@ -140,6 +146,41 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(len(summary["resumed_at"]), 1)
         records = [json.loads(line) for line in (self.out / "pairs.jsonl").read_text().splitlines()]
         self.assertEqual(sorted(r["pair"] for r in records), list(range(6)))
+
+    def test_archived_pairs_resume_with_original_file_bytes(self):
+        archived = self.argv("--pairs", "4", "--archive-pairs")
+        self.assertEqual(main(archived), 0)
+        self.assertFalse((self.out / "pairs").exists())
+        self.assertEqual(self.summary()["conditions"]["pair_artifacts"], "zip-records-v1")
+        archive = self.out / "pairs.zipdata"
+        self.cut_off(2)
+        self.assertEqual(main(self.argv("--pairs", "4", "--resume")), 2)
+        unavailable = archive.with_suffix(".missing")
+        archive.rename(unavailable)
+        self.assertEqual(main([*archived, "--resume"]), 2)
+        unavailable.rename(archive)
+        ledger = self.out / "pairs.jsonl"
+        first = json.loads(ledger.read_text().splitlines()[0])
+        original = archive.read_bytes()
+        corrupted = bytearray(original)
+        corrupted[first["archive"]["offset"]] ^= 1
+        archive.write_bytes(corrupted)
+        self.assertEqual(main([*archived, "--resume"]), 2)
+        archive.write_bytes(original)
+        self.assertEqual(main([*archived, "--resume"]), 0)
+        self.assertEqual(self.summary()["pairs_completed"], 4)
+        records = [json.loads(line) for line in (self.out / "pairs.jsonl").read_text().splitlines()]
+        files = {}
+        with archive.open("rb") as source:
+            for record in records:
+                source.seek(record["archive"]["offset"])
+                payload = source.read(record["archive"]["length"])
+                with zipfile.ZipFile(io.BytesIO(payload)) as pair:
+                    files.update({f"{record['pair']}/{name}": pair.read(name) for name in pair.namelist()})
+        self.assertEqual(files["0/position.sfen"], b"startpos\n")
+        self.assertEqual(files["1/position.sfen"], b"startpos moves 7g7f\n")
+        self.assertEqual(files["0/kifu/game.csa"], b"V2.2\n%TORYO\n")
+        self.assertEqual({name.split("/")[0] for name in files}, {"0", "1", "2", "3"})
 
     def test_resume_refuses_changed_weight_or_finished_run(self):
         weight = Path(self.tmp.name) / "net.bin"
