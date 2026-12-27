@@ -78,6 +78,8 @@ pub struct Searcher {
     /// Lazy SMP may enable this only for helper workers as an opt-in
     /// experiment; ordinary searches and worker 0 keep the established path.
     pub(super) full_root_lmr: bool,
+    /// Lazy SMP helpers leave the bounded root proof to the primary worker.
+    pub(crate) allow_selective_mate: bool,
     /// Optional Lazy SMP channel. Helpers publish only fully completed root
     /// iterations; worker 0 may use a same-or-deeper move as ordering advice
     /// on its next iteration. Scores and bounds are deliberately not shared.
@@ -162,6 +164,7 @@ impl Searcher {
             depth_skew: 0,
             root_order_offset: 0,
             full_root_lmr: false,
+            allow_selective_mate: true,
             root_hint: None,
             retirement: None,
         }
@@ -272,6 +275,26 @@ impl Searcher {
         self.search_impl(board, config, None, true, history, SearchTraces::default())
     }
 
+    pub(crate) fn search_worker_with_history(
+        &self,
+        board: &mut Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        proved_root_mate: &mut bool,
+    ) -> SearchInfo {
+        self.search_impl(
+            board,
+            config,
+            None,
+            true,
+            history,
+            SearchTraces {
+                proved_root_mate: Some(proved_root_mate),
+                ..SearchTraces::default()
+            },
+        )
+    }
+
     /// Run a normal history-aware search and retain each completed iteration.
     ///
     /// This is opt-in diagnostic instrumentation. It records only passes that
@@ -297,6 +320,7 @@ impl Searcher {
             SearchTraces {
                 iterations: Some(&mut trace),
                 multi_pv: None,
+                ..SearchTraces::default()
             },
         );
         (info, trace)
@@ -324,6 +348,7 @@ impl Searcher {
             SearchTraces {
                 iterations: None,
                 multi_pv: Some(&mut trace),
+                ..SearchTraces::default()
             },
         );
         (info, trace)
@@ -367,6 +392,7 @@ impl Searcher {
             SearchTraces {
                 iterations: Some(&mut trace),
                 multi_pv: None,
+                ..SearchTraces::default()
             },
         );
         (info, trace)
@@ -730,8 +756,7 @@ impl Searcher {
                 && root_mate_safety
                 && root_move.is_none()
                 && config.multi_pv.max(1) == 1
-                && self.depth_skew == 0
-                && self.root_order_offset == 0
+                && self.allow_selective_mate
                 && !mate_probe_attempted
                 && depth >= 6
                 && root_bound == SearchBound::Exact
@@ -751,6 +776,9 @@ impl Searcher {
                     best_pv = line;
                     // The strategy proves mate by this ply, not its shortest distance.
                     bound = SearchBound::Lower;
+                    if let Some(proved) = traces.proved_root_mate.as_deref_mut() {
+                        *proved = true;
+                    }
                     break;
                 }
             }

@@ -540,6 +540,7 @@ impl LazySmpSearcher {
         searcher.set_root_order_offset(Self::root_order_offset(flags, index));
         searcher.set_full_root_lmr(flags & LAZY_HELPER_ROOT_LMR != 0 && index > 0);
         searcher.set_ybw_split(flags & LAZY_NO_YBW == 0);
+        searcher.allow_selective_mate = index == 0;
         if let Some(root_hint) = root_hint {
             searcher.set_root_hint_channel(root_hint, index);
         }
@@ -745,6 +746,7 @@ impl LazySmpSearcher {
         let results: Vec<(
             SearchInfo,
             Option<(SearchDiagnosticsSnapshot, TtReuseSnapshot)>,
+            bool,
         )> = (0..participants)
             .into_par_iter()
             .map(|index| {
@@ -752,6 +754,7 @@ impl LazySmpSearcher {
                 let diagnostics = self.diagnostics.get(index);
                 let before =
                     diagnostics.map(|observer| (observer.snapshot(), observer.tt_reuse_snapshot()));
+                let mut proved_root_mate = false;
                 let info = if let Some(searcher) = self.persistent.get(index) {
                     if cooperative {
                         let (info, stats, wait_stats) = if multi {
@@ -771,7 +774,12 @@ impl LazySmpSearcher {
                         let _ = split_stats.set((stats, wait_stats));
                         info
                     } else {
-                        searcher.search_with_history(&mut worker_board, config, history)
+                        searcher.search_worker_with_history(
+                            &mut worker_board,
+                            config,
+                            history,
+                            &mut proved_root_mate,
+                        )
                     }
                 } else {
                     let worker_tt = if self.share_tt {
@@ -808,7 +816,12 @@ impl LazySmpSearcher {
                         let _ = split_stats.set((stats, wait_stats));
                         info
                     } else {
-                        searcher.search_with_history(&mut worker_board, config, history)
+                        searcher.search_worker_with_history(
+                            &mut worker_board,
+                            config,
+                            history,
+                            &mut proved_root_mate,
+                        )
                     }
                 };
                 if index == 0 && self.workers > 1 && self.flags & LAZY_MAIN_STOPS != 0 {
@@ -822,7 +835,7 @@ impl LazySmpSearcher {
                         tt_reuse_delta(observer.tt_reuse_snapshot(), before.1),
                     )
                 });
-                (info, counters)
+                (info, counters, proved_root_mate)
             })
             .collect();
 
@@ -830,10 +843,10 @@ impl LazySmpSearcher {
             .cooperative_stats
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = split_stats.get().copied();
-        let total_nodes = results.iter().map(|(info, _)| info.nodes).sum();
+        let total_nodes = results.iter().map(|(info, _, _)| info.nodes).sum();
         let mut worker_results: Vec<LazySmpWorkerInfo> = results
             .iter()
-            .map(|(info, diagnostics)| LazySmpWorkerInfo {
+            .map(|(info, diagnostics, _)| LazySmpWorkerInfo {
                 selected: false,
                 best_move: info.best_move,
                 score: info.score,
@@ -849,7 +862,7 @@ impl LazySmpSearcher {
             .collect();
         let worker_tt_reuse = results
             .iter()
-            .map(|(_, diagnostics)| {
+            .map(|(_, diagnostics, _)| {
                 diagnostics.map_or_else(LazySmpWorkerTtReuse::default, |snapshot| {
                     LazySmpWorkerTtReuse {
                         local_hits: snapshot.1.local_hits,
@@ -859,9 +872,16 @@ impl LazySmpSearcher {
                 })
             })
             .collect();
+        // The primary worker's bounded proof is certified even though the
+        // mate distance is only a lower bound. Helpers are heuristic results.
+        let primary_proved_mate = results[0].2;
         let mut search_results: Vec<SearchInfo> =
-            results.into_iter().map(|(info, _)| info).collect();
-        let selected_worker = select_worker_index(&search_results, self.flags);
+            results.into_iter().map(|(info, _, _)| info).collect();
+        let selected_worker = if primary_proved_mate {
+            0
+        } else {
+            select_worker_index(&search_results, self.flags)
+        };
         let result = search_results.remove(selected_worker);
         worker_results[selected_worker].selected = true;
         let info = LazySmpInfo {

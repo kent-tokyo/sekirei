@@ -257,6 +257,7 @@ pub struct MultiPvIteration {
 struct SearchTraces<'a> {
     iterations: Option<&'a mut Vec<SearchIteration>>,
     multi_pv: Option<&'a mut Vec<MultiPvIteration>>,
+    proved_root_mate: Option<&'a mut bool>,
 }
 
 /// Result for one explicitly requested root move in a diagnostic comparison.
