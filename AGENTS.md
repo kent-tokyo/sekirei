@@ -19,8 +19,8 @@ The user approved this order of work:
 
 Status (2026-12-26): steps 1 and 2 are done. Step 3's first network, `nn_r7`,
 beat r6 and shipped in v0.5.6. `nn_r8` (the same data with mirrored positions)
-beat r7 and ships in v0.5.8. A net from new r7 self-play (candidate G) beat r8 and is
-not published yet. The user's tournament goal is a top finish in the Denryu-sen; keep
+beat r7 and ships in v0.5.8. `nn_r9` (new r7
+self-play) beat r8 and ships in v0.5.9. The user's tournament goal is a top finish in the Denryu-sen; keep
 [WCSC readiness](docs/wcsc_readiness.md) and [NNUE lineage](docs/nnue_lineage.md)
 current with every change.
 

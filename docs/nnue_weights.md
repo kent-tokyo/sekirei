@@ -1,6 +1,6 @@
 # NNUE weights
 
-From v0.5.7, Sekirei loads the recommended weight (r8 from v0.5.8)
+From v0.5.7, Sekirei loads the recommended weight (r9 from v0.5.9)
 from fixed paths without `EvalFile` when it is installed there, and
 otherwise uses material evaluation. v0.5.6 and earlier need an
 explicit `EvalFile` and `FV_SCALE=24`. Weight
@@ -12,7 +12,8 @@ outside Git.
 
 | Artifact | Format and setting | Evidence and use |
 |---|---|---|
-| `sekirei-halfkp-r8-v0.5.8.bin` (`nn_r8`, candidate F) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Recommended v0.5.8 asset; standard SPRT vs r7 H1 (+33.9±17.9). [Card](../weights/sekirei-halfkp-r8-v0.5.8.json). |
+| `sekirei-halfkp-r9-v0.5.9.bin` (`nn_r9`, candidate G) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Recommended v0.5.9 asset; standard SPRT vs r8 H1 (+47.4±22.0). [Card](../weights/sekirei-halfkp-r9-v0.5.9.json). |
+| `sekirei-halfkp-r8-v0.5.8.bin` (`nn_r8`, candidate F) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Previous v0.5.8 asset; standard SPRT vs r7 H1 (+33.9±17.9). [Card](../weights/sekirei-halfkp-r8-v0.5.8.json). |
 | `sekirei-halfkp-r7-v0.5.6.bin` (`nn_r7`, candidate A) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Previous v0.5.6 asset; standard SPRT vs r6 H1 (+35.4±13.3), YaneuraOu gauge +200.2±56.9. [Card](../weights/sekirei-halfkp-r7-v0.5.6.json). |
 | `sekirei-halfkp-r6-v0.5.0.bin` (`nn_r6`) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Previous v0.5.0 asset and teacher of r7; independent 1T/4T gates against material evaluation on a pinned native build. |
 | `sekirei-nnue-v0.3.38.bin` | Flat `SEKIRW01`, `NnueOutput=absolute` | Historical optional artifact for compatibility and experiments. |
@@ -38,7 +39,7 @@ apply only to their recorded builds and conditions.
 Set an absolute `EvalFile` path before `isready`, or pass the path as the first
 command-line argument. Without either, the first `isready` searches
 `SEKIREI_EVAL_FILE`, the executable's directory and the user data directory for
-`sekirei-halfkp-r8-v0.5.8.bin`, then for r7 ([search order](../weights/README.md#halfkp-r8-recommended));
+`sekirei-halfkp-r9-v0.5.9.bin`, then for r8 ([search order](../weights/README.md#halfkp-r9-recommended));
 `EvalFile none` or `SEKIREI_EVAL_FILE=none` keeps material evaluation. Confirm
 the load acknowledgement. An initial load
 failure leaves material evaluation active; changing an already loaded file

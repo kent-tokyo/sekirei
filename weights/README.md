@@ -5,16 +5,16 @@ when `EvalFile` is not set, the engine looks for the recommended file in fixed p
 if none is there it uses material evaluation. Run the commands below from the repository
 root. Format and release-evidence rules are in [NNUE weights](../docs/nnue_weights.md).
 
-## HalfKP r8 (recommended)
+## HalfKP r9 (recommended)
 
-`nn_r8` is the recommended weight from v0.5.8. During development it was called
-candidate F. Download the [compressed weight](https://github.com/kent-tokyo/sekirei/releases/download/v0.5.8/sekirei-halfkp-r8-v0.5.8.bin.xz)
-and verify it against the [release card](sekirei-halfkp-r8-v0.5.8.json):
+`nn_r9` is the recommended weight from v0.5.9. During development it was called
+candidate G. Download the [compressed weight](https://github.com/kent-tokyo/sekirei/releases/download/v0.5.9/sekirei-halfkp-r9-v0.5.9.bin.xz)
+and verify it against the [release card](sekirei-halfkp-r9-v0.5.9.json):
 
 | File | SHA-256 |
 |---|---|
-| `.bin.xz` | `651f86c90202a0e4e04d7a45eb7014d712c7035388d6e084404c1ea0f8753811` |
-| Decompressed `.bin` | `7fec7bc92b3d11c05f57468f544c959ed0feda0d6ecb7fb8c2dc615aa173f98b` |
+| `.bin.xz` | `e71e73ff632ffa1786b13039cce4768dd6883c5c342defaa9c79484e55eea456` |
+| Decompressed `.bin` | `ce48381b0c09b8cc22ac0099c6882a71a337c1b6e4c81be37a0cdd7e1f39f83f` |
 
 The quickest setup downloads, verifies and installs it where the engine finds
 it without any option:
@@ -28,13 +28,13 @@ With no `EvalFile` (an empty value counts as none), the first `isready` loads
 the first file found among:
 
 1. `SEKIREI_EVAL_FILE=<path>` if set (`SEKIREI_EVAL_FILE=none` keeps material evaluation)
-2. `<executable dir>/sekirei-halfkp-r8-v0.5.8.bin`, then `<executable dir>/eval/nn.bin`
-3. `$XDG_DATA_HOME/sekirei/sekirei-halfkp-r8-v0.5.8.bin`, else `~/.local/share/sekirei/…`;
+2. `<executable dir>/sekirei-halfkp-r9-v0.5.9.bin`, then `<executable dir>/eval/nn.bin`
+3. `$XDG_DATA_HOME/sekirei/sekirei-halfkp-r9-v0.5.9.bin`, else `~/.local/share/sekirei/…`;
    on Windows also `%LOCALAPPDATA%\sekirei\…`
-4. The previous weight, `sekirei-halfkp-r7-v0.5.6.bin`, in the same directories
+4. The previous weight, `sekirei-halfkp-r8-v0.5.8.bin`, in the same directories
 
 The engine reports `info string default EvalFile <path>` and the usual load
-acknowledgement. `FV_SCALE` defaults to 24, r8's scale (v0.5.6 and earlier default to 16).
+acknowledgement. `FV_SCALE` defaults to 24, r9's scale (v0.5.6 and earlier default to 16).
 `setoption name EvalFile value none` selects material evaluation explicitly.
 `sekirei-match` sets `SEKIREI_EVAL_FILE=none` for the engines it starts, so
 matches use only the evaluator named on their command line.
@@ -43,21 +43,33 @@ To point at the file yourself:
 
 ```text
 usi
-setoption name EvalFile value /absolute/path/sekirei-halfkp-r8-v0.5.8.bin
+setoption name EvalFile value /absolute/path/sekirei-halfkp-r9-v0.5.9.bin
 setoption name FV_SCALE value 24
 isready
 ```
 
-For the CSA client, pass `--eval nnue --weights /absolute/path/sekirei-halfkp-r8-v0.5.8.bin --fv-scale 24`.
-It uses the same HalfKP 256x2-32-32 format as r6 and r7, so any v0.5.x engine loads it.
-It beat r7 in the [standard SPRT](../docs/strength_testing.md) (+33.9±17.9 Elo,
-H1 after 731 pairs). The YaneuraOu gauge has not been run with it. Its teacher
-data is the same Sekirei self-play with r6 as r7, with half of the training
-positions mirrored left to right; see [NNUE lineage](../docs/nnue_lineage.md).
+For the CSA client, pass `--eval nnue --weights /absolute/path/sekirei-halfkp-r9-v0.5.9.bin --fv-scale 24`.
+It uses the same HalfKP 256x2-32-32 format as r6 to r8, so any v0.5.x engine loads it.
+It beat r8 in the [standard SPRT](../docs/strength_testing.md) (+47.4±22.0 Elo,
+H1 after 487 pairs). The YaneuraOu gauge has not been run with it. Its teacher
+data is new Sekirei self-play with r7, with half of the training positions
+mirrored left to right; see [NNUE lineage](../docs/nnue_lineage.md).
 The weight (64 MB) is not embedded in the executables or crates, because the
 crates.io package limit is 10 MB; install it once as above. The CSA client does
 not search default paths: tournament runs name the weight explicitly so the run
 manifest records it.
+
+## HalfKP r8 (previous)
+
+`nn_r8` was the recommended weight of v0.5.8. Download the [compressed weight](https://github.com/kent-tokyo/sekirei/releases/download/v0.5.8/sekirei-halfkp-r8-v0.5.8.bin.xz)
+and verify it against the [release card](sekirei-halfkp-r8-v0.5.8.json):
+
+| File | SHA-256 |
+|---|---|
+| `.bin.xz` | `651f86c90202a0e4e04d7a45eb7014d712c7035388d6e084404c1ea0f8753811` |
+| Decompressed `.bin` | `7fec7bc92b3d11c05f57468f544c959ed0feda0d6ecb7fb8c2dc615aa173f98b` |
+
+It beat r7 in the standard SPRT (+33.9±17.9 Elo, H1). Load it as described for r9.
 
 ## HalfKP r7 (previous)
 
@@ -71,7 +83,7 @@ and verify it against the [release card](sekirei-halfkp-r7-v0.5.6.json):
 | Decompressed `.bin` | `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f` |
 
 It beat r6 in the standard SPRT (+35.4±13.3 Elo, H1) and scored +200.2±56.9
-against the fixed YaneuraOu gauge (r6: +79.5±49.7). Load it as described for r8.
+against the fixed YaneuraOu gauge (r6: +79.5±49.7). Load it as described for r9.
 
 ## HalfKP r6 (older)
 
@@ -98,7 +110,7 @@ isready
 
 Confirm the weight-load acknowledgement and `info string FV_SCALE 24`.
 `NnueOutput` does not change HalfKP scores. The [qualification record](releases/README.md)
-applies to its pinned 1T/4T native builds and conditions. r7 and then r8
+applies to its pinned 1T/4T native builds and conditions. r7, r8 and then r9
 replaced r6 as the recommended weight; r6 has no general external-rating or WASM/mobile qualification.
 
 ## Historical flat weight
