@@ -2063,14 +2063,17 @@ fn node(
     let staged_generation = p::V2_STAGE_GEN() != 0
         && !in_check
         && (tt_move.is_none_or(|m| is_tactical(board, m)) || quiet_tt.is_some());
-    let mut buf = if staged_generation {
+    let (mut buf, staged_pinned) = if staged_generation {
         if quiet_tt.is_some() {
             MoveBuffer::v2_tacticals_after_validated_quiet_tt(board)
         } else {
             MoveBuffer::v2_tacticals_outside_check(board)
         }
     } else {
-        MoveBuffer::legal_with_in_check(board, in_check)
+        (
+            MoveBuffer::legal_with_in_check(board, in_check),
+            Bitboard::EMPTY,
+        )
     };
     if !staged_generation && buf.is_empty() {
         return if excluded.is_some() {
@@ -2320,9 +2323,10 @@ fn node(
                     if !skip_quiets {
                         if staged_generation {
                             let skip = p::SKIP_NONPROMO() != 0;
-                            let quiet_buf = MoveBuffer::v2_quiets_outside_check(board, |m| {
-                                !(skip && useless_non_promotion(m, stm))
-                            });
+                            let quiet_buf =
+                                MoveBuffer::v2_quiets_outside_check(board, staged_pinned, |m| {
+                                    !(skip && useless_non_promotion(m, stm))
+                                });
                             any_generated_move |= !quiet_buf.is_empty();
                             if quiet_tt.is_some() {
                                 quiet_list.extend(

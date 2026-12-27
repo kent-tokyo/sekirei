@@ -87,29 +87,35 @@ impl MoveBuffer {
     }
 
     /// Generate legal SEARCH_V2 tactical moves when the caller has already
-    /// established that the side to move is not in check.
+    /// established that the side to move is not in check. Return the pin
+    /// mask so the quiet stage can reuse it after the tactical moves are searched.
     #[inline]
-    pub(crate) fn v2_tacticals_outside_check(board: &mut Board) -> Self {
+    pub(crate) fn v2_tacticals_outside_check(board: &mut Board) -> (Self, Bitboard) {
         let mut moves = take_fixed_move_buffer();
-        generate_legal_v2_tacticals_into_sink::<false>(board, &mut moves);
-        Self { moves: Some(moves) }
+        let pinned = generate_legal_v2_tacticals_into_sink::<false>(board, &mut moves);
+        (Self { moves: Some(moves) }, pinned)
     }
 
     /// Reuse constraints from quiet TT validation when available; otherwise
     /// keep the established outside-check scan. The ordinary path is unchanged.
     #[inline]
-    pub(crate) fn v2_tacticals_after_validated_quiet_tt(board: &mut Board) -> Self {
+    pub(crate) fn v2_tacticals_after_validated_quiet_tt(board: &mut Board) -> (Self, Bitboard) {
         let mut moves = take_fixed_move_buffer();
-        generate_legal_v2_tacticals_into_sink::<true>(board, &mut moves);
-        Self { moves: Some(moves) }
+        let pinned = generate_legal_v2_tacticals_into_sink::<true>(board, &mut moves);
+        (Self { moves: Some(moves) }, pinned)
     }
 
     /// Generate legal SEARCH_V2 quiet moves when the caller has already
-    /// established that the side to move is not in check.
+    /// established that the side to move is not in check. The pin mask comes
+    /// from tactical generation on the same position.
     #[inline]
-    pub(crate) fn v2_quiets_outside_check(board: &mut Board, keep: impl Fn(Move) -> bool) -> Self {
+    pub(crate) fn v2_quiets_outside_check(
+        board: &mut Board,
+        pinned: Bitboard,
+        keep: impl Fn(Move) -> bool,
+    ) -> Self {
         let mut moves = take_fixed_move_buffer();
-        generate_legal_v2_quiets_into_sink(board, &mut moves, keep);
+        generate_legal_v2_quiets_into_sink(board, &mut moves, pinned, keep);
         Self { moves: Some(moves) }
     }
 

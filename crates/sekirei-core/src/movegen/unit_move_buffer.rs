@@ -75,7 +75,7 @@ fn v2_tactical_buffer_matches_filtered_legal_moves_outside_check() {
             .collect();
 
         let mut tactical_board = Board::from_sfen(sfen).expect("fixture must parse");
-        let actual = MoveBuffer::v2_tacticals_outside_check(&mut tactical_board);
+        let (actual, _) = MoveBuffer::v2_tacticals_outside_check(&mut tactical_board);
         assert_eq!(actual.as_slice(), expected.as_slice(), "{sfen}");
     }
 }
@@ -99,7 +99,7 @@ fn v2_tactical_buffer_matches_seeded_legal_playouts() {
                             || (m.promote && m.piece_kind == PieceKind::Fu)
                     })
                     .collect();
-                let actual = MoveBuffer::v2_tacticals_outside_check(&mut position);
+                let (actual, _) = MoveBuffer::v2_tacticals_outside_check(&mut position);
                 assert_eq!(
                     actual.as_slice(),
                     expected.as_slice(),
@@ -131,7 +131,8 @@ fn v2_quiet_buffer_matches_filtered_legal_moves_outside_check() {
                             || (m.promote && m.piece_kind == PieceKind::Fu))
                     })
                     .collect();
-                let actual = MoveBuffer::v2_quiets_outside_check(&mut position, |_| true);
+                let (_, pinned) = MoveBuffer::v2_tacticals_outside_check(&mut position);
+                let actual = MoveBuffer::v2_quiets_outside_check(&mut position, pinned, |_| true);
                 assert_eq!(
                     actual.as_slice(),
                     expected.as_slice(),

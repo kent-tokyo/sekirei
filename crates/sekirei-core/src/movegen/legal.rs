@@ -620,7 +620,7 @@ thread_local! {
 pub(super) fn generate_legal_v2_tacticals_into_sink<const REUSE_VALIDATED: bool>(
     board: &mut Board,
     legals: &mut impl MoveSink,
-) {
+) -> Bitboard {
     legals.clear();
     let mover = board.side_to_move;
     let opponent = mover.flip();
@@ -665,6 +665,7 @@ pub(super) fn generate_legal_v2_tacticals_into_sink<const REUSE_VALIDATED: bool>
             }
         }
     }
+    constraints.pinned
 }
 
 /// Generate the complementary quiet subset used by SEARCH_V2 outside check.
@@ -677,6 +678,7 @@ pub(super) fn generate_legal_v2_tacticals_into_sink<const REUSE_VALIDATED: bool>
 pub(super) fn generate_legal_v2_quiets_into_sink(
     board: &mut Board,
     legals: &mut FixedMoveList,
+    pinned: Bitboard,
     keep: impl Fn(Move) -> bool,
 ) {
     legals.clear();
@@ -685,15 +687,13 @@ pub(super) fn generate_legal_v2_quiets_into_sink(
     let opponent_occ = board.occ_for(opponent);
     let opponent_king = board.pieces(opponent, PieceKind::Ou);
     let king = board.king_square(mover);
-    let constraints = current_king_constraints(board, Some(Bitboard::EMPTY));
-    debug_assert!(constraints.checkers.is_empty());
     let restrictions = MoveRestrictions {
         allowed: Bitboard::FULL.and_not(opponent_king),
-        pinned: constraints.pinned,
+        pinned,
         king,
         unrestricted: false,
     };
-    if constraints.pinned.is_empty() {
+    if pinned.is_empty() {
         generate_non_king_moves_into::<false>(
             board,
             mover,

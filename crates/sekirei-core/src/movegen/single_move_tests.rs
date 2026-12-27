@@ -398,9 +398,11 @@ fn differential_positions(target_positions: usize) {
             );
         }
         if !is_in_check(&board, side) {
-            let tactical = MoveBuffer::v2_tacticals_outside_check(&mut board);
-            let cached_tactical = MoveBuffer::v2_tacticals_after_validated_quiet_tt(&mut board);
-            let quiet = MoveBuffer::v2_quiets_outside_check(&mut board, |_| true);
+            let (tactical, pinned) = MoveBuffer::v2_tacticals_outside_check(&mut board);
+            let (cached_tactical, cached_pinned) =
+                MoveBuffer::v2_tacticals_after_validated_quiet_tt(&mut board);
+            assert_eq!(cached_pinned, pinned);
+            let quiet = MoveBuffer::v2_quiets_outside_check(&mut board, pinned, |_| true);
             let tactical_expected: Vec<_> = legal
                 .iter()
                 .copied()
@@ -541,15 +543,26 @@ fn validated_quiet_tt_tacticals_reuse_constraints_and_fall_back_after_undo() {
     let hint = normal((5, 7), (5, 6), PieceKind::Gin, false);
     assert!(is_legal_move(&mut board, hint));
     assert!(!board.legality_cache().unwrap().1.is_empty());
-    let reference = MoveBuffer::v2_tacticals_outside_check(&mut board.clone());
-    let cached = MoveBuffer::v2_tacticals_after_validated_quiet_tt(&mut board);
+    let (reference, pinned) = MoveBuffer::v2_tacticals_outside_check(&mut board.clone());
+    let (cached, cached_pinned) = MoveBuffer::v2_tacticals_after_validated_quiet_tt(&mut board);
+    assert_eq!(cached_pinned, pinned);
     assert_eq!(cached.as_slice(), reference.as_slice());
     VALIDATED_TACTICAL_CACHE_HITS.with(|hits| assert_eq!(hits.get(), 1));
 
     let token = board.do_move_for_search(hint);
     board.undo_move_for_search(token);
     assert!(board.legality_cache().is_none());
-    let cold = MoveBuffer::v2_tacticals_after_validated_quiet_tt(&mut board);
+    let (cold, cold_pinned) = MoveBuffer::v2_tacticals_after_validated_quiet_tt(&mut board);
+    assert_eq!(cold_pinned, pinned);
     assert_eq!(cold.as_slice(), reference.as_slice());
     VALIDATED_TACTICAL_CACHE_HITS.with(|hits| assert_eq!(hits.get(), 1));
+
+    // The saved mask must still produce the correct quiet moves even though
+    // searching and undoing a move invalidated the board's legality cache.
+    let quiet = MoveBuffer::v2_quiets_outside_check(&mut board, cached_pinned, |_| true);
+    let expected: Vec<_> = generate_legal_moves(&mut board)
+        .into_iter()
+        .filter(|m| board.piece_at(m.to).is_none())
+        .collect();
+    assert_eq!(quiet.as_slice(), expected.as_slice());
 }
