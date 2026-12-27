@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from compare_engine_speed import Engine
+from split_gensfen_by_game import open_input
 
 
 INFO = re.compile(r"^info depth (\d+)\b.*\bscore (cp|mate) (-?\d+|[+-])(?=\s|$)")
@@ -36,7 +37,7 @@ class Candidate:
 def read_candidates(paths):
     seen = set()
     for path in paths:
-        with path.open(encoding="utf-8") as source:
+        with open_input(path) as source:
             for line in source:
                 game = json.loads(line)
                 game_id = game["source_game_id"]
@@ -124,7 +125,7 @@ def process_cpu():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sidecars", type=Path, nargs="+")
+    parser.add_argument("sidecars", type=Path, nargs="+", help="Recorded games as plain or .zst JSONL")
     parser.add_argument("--engine", required=True, type=Path)
     parser.add_argument("--eval-file", required=True, type=Path)
     parser.add_argument("--out-dir", required=True, type=Path)

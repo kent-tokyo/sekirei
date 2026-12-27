@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -54,6 +56,27 @@ class RestartSelectionTest(unittest.TestCase):
         self.assertFalse(stable(scores, 7, 19))
         self.assertEqual(deep_scores(["info depth 9 score mate + nodes 24000 pv 7g7f"]),
                          [(9, None)])
+
+    @unittest.skipUnless(shutil.which("zstd"), "requires the zstd executable")
+    def test_compressed_sidecar_matches_plain_and_rejects_truncation(self):
+        record = {
+            "source_game_id": "game-a", "moves": ["7g7f"] * 42, "end": "mate",
+            "result_black": -1,
+            "positions": [{"sfen": "board b - 42", "ply": 41,
+                           "iterations": [{"bound": "exact", "score": 600, "depth": 6}]}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "games.jsonl"
+            compressed = source.with_suffix(".jsonl.zst")
+            source.write_text(json.dumps(record) + "\n")
+            with compressed.open("wb") as stream:
+                subprocess.run(["zstd", "-q", "-c", str(source)], stdout=stream, check=True)
+            expected = list(read_candidates([source]))
+            self.assertEqual(len(expected), 1)
+            self.assertEqual(list(read_candidates([compressed])), expected)
+            compressed.write_bytes(compressed.read_bytes()[:-3])
+            with self.assertRaisesRegex(OSError, "could not decode"):
+                list(read_candidates([compressed]))
 
 
 if __name__ == "__main__":

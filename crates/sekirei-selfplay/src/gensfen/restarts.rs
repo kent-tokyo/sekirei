@@ -1,6 +1,8 @@
 //! Reuse a recorded game prefix as a history-aware self-play start.
 
 use std::collections::HashSet;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 
 use sekirei_core::board::Board;
 use sekirei_core::mv::Move;
@@ -41,25 +43,30 @@ impl RestartPool {
         seed: u64,
         selected: bool,
     ) -> Result<Self, String> {
-        let input = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
+        let mut input = BufReader::new(File::open(path).map_err(|err| err.to_string())?);
+        let mut digest = Sha256::new();
         let mut pool = Self {
             games: Vec::new(),
             middle: Vec::new(),
             late: Vec::new(),
-            sha256: format!("{:x}", Sha256::digest(&input)),
+            sha256: String::new(),
         };
         let mut ids = HashSet::new();
         let own_prefix = source_game_id(seed, 0);
-        for (index, line) in input.lines().enumerate() {
+        let mut line = String::new();
+        let mut line_number = 0;
+        while input.read_line(&mut line).map_err(|err| err.to_string())? != 0 {
+            line_number += 1;
+            digest.update(line.as_bytes());
             let game: SourceGame =
-                serde_json::from_str(line).map_err(|err| format!("line {}: {err}", index + 1))?;
+                serde_json::from_str(&line).map_err(|err| format!("line {line_number}: {err}"))?;
+            line.clear();
             if game.source_game_id.is_empty()
                 || game.source_game_id.starts_with(&own_prefix[..17])
                 || !ids.insert(game.source_game_id.clone())
             {
                 return Err(format!(
-                    "line {}: invalid, duplicate or reused source game ID",
-                    index + 1
+                    "line {line_number}: invalid, duplicate or reused source game ID"
                 ));
             }
             if game
@@ -105,6 +112,7 @@ impl RestartPool {
                 "both middle (40–99) and late (100+) restart pools must contain a game".into(),
             );
         }
+        pool.sha256 = format!("{:x}", digest.finalize());
         Ok(pool)
     }
 
