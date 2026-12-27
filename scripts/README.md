@@ -123,7 +123,10 @@ python3 scripts/select_gensfen_restarts.py /path/to/pilot.tsv.diagnostics.jsonl 
 Use the same `--restart-pool` in both arms. Pass the corresponding
 `priority.jsonl` or `control.jsonl` to `--focus-pool`. The selected pool
 supplies 6% middle-game and 4% late-game starts in each arm. Pass the child
-sidecars to the split script through repeated `--lineage` options.
+sidecars to the split script through repeated `--lineage` options. For large
+inputs, pass `--spill-dir /path/to/scratch` to store the shared-position index
+in SQLite. The splitter streams rows in both modes and preserves whole
+game and parent groups.
 
 For the variable-budget comparison, run the same generator and teacher twice
 with `--nodes 12000`. Use `--record-games` in the fixed arm and
