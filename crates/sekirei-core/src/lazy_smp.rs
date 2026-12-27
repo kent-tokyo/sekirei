@@ -12,16 +12,16 @@ use std::time::{Duration, Instant};
 use crate::board::Board;
 use crate::search::{
     AspirationSnapshot, CooperativeRootStats, CooperativeRootWaitStats, HelperRetirement,
-    NmpSnapshot, RootHintChannel, SearchConfig, SearchDiagnostics, SearchDiagnosticsSnapshot,
-    SearchInfo, Searcher, TtReuseSnapshot, TtReuseStats, WorkOverlapSnapshot, WorkOverlapStats,
+    NmpSnapshot, RootHintChannel, SearchBound, SearchConfig, SearchDiagnostics,
+    SearchDiagnosticsSnapshot, SearchInfo, Searcher, TtReuseSnapshot, TtReuseStats,
+    WorkOverlapSnapshot, WorkOverlapStats,
 };
 use crate::sfen::PositionHistory;
 use crate::tt::{Tt, TtWriteSnapshot, TtWriteStats};
 
 /// Result of an independent-worker Lazy SMP search.
 pub struct LazySmpInfo {
-    /// Selected result from the deepest completed worker, with deterministic
-    /// score and move tie-breaks.
+    /// Selected worker result under the configured Lazy SMP policy.
     pub result: SearchInfo,
     /// Sum of nodes visited by all workers; this is the useful-work cost of
     /// the Lazy SMP invocation, rather than only the selected worker's count.
@@ -950,8 +950,8 @@ fn tt_write_delta(after: TtWriteSnapshot, before: TtWriteSnapshot) -> TtWriteSna
 /// under the behaviour switches `flags`: worker 0's ([`LAZY_MAIN_RESULT`]),
 /// a proven winning mate, the vote ([`LAZY_VOTE`]), depth-preserving consensus
 /// ([`LAZY_DEPTH_CONSENSUS`]), the deepest with ties to the lowest-numbered
-/// worker ([`LAZY_TIE_FIRST`]), or the default deepest result with score and
-/// move tie-breaks.
+/// worker ([`LAZY_TIE_FIRST`]), or the default deepest result with
+/// completed-move score and move tie-breaks.
 pub fn select_worker_result(results: Vec<SearchInfo>, flags: u32) -> SearchInfo {
     let mut results = results;
     let selected = select_worker_index(&results, flags);
@@ -984,14 +984,26 @@ fn select_worker_index(results: &[SearchInfo], flags: u32) -> usize {
             }
         })
     } else {
+        let key = |result: &SearchInfo| {
+            // A deeper aborted pass can change the move without changing the
+            // completed score or PV. Use that score only for its own move.
+            let completed_move_score = (result.depth > 0
+                && result.completed_bound == SearchBound::Exact
+                && result.best_move.is_some()
+                && result.pv.first().copied() == result.best_move)
+                .then_some(result.score);
+            (
+                result.depth,
+                completed_move_score,
+                move_key(result.best_move),
+            )
+        };
         results.iter().enumerate().fold(0, |best, (index, result)| {
-            let best_key = (
-                results[best].depth,
-                results[best].score,
-                move_key(results[best].best_move),
-            );
-            let key = (result.depth, result.score, move_key(result.best_move));
-            if key > best_key { index } else { best }
+            if key(result) > key(&results[best]) {
+                index
+            } else {
+                best
+            }
         })
     }
 }
