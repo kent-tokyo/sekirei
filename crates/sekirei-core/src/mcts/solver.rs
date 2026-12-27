@@ -229,13 +229,25 @@ impl<P: MctsPolicy, V: MctsValue> SolverMcts<P, V> {
     /// Run simulations and bounded DFPN probes while observing the caller's
     /// stop signal. A canceled simulation adds no completed root visit.
     pub fn search(&mut self, config: SolverMctsConfig, abort: &AtomicBool) -> SolverMctsInfo {
+        let legal = MoveBuffer::legal(&mut self.board);
+        if let Some(terminal) =
+            SolvedNode::from_repetition(&self.board, &self.history).or_else(|| {
+                if legal.is_empty() {
+                    SolvedNode::from_no_moves(&self.board)
+                } else {
+                    None
+                }
+            })
+        {
+            self.root.solved = Some(terminal);
+        }
         let reused_visits = self.root.visits;
         let mut value_cache = HashMap::new();
         let mut value_cache_hits = 0;
         let mut proof_search = ProofSearch { config, nodes: 0 };
         let mut simulations = 0;
         for _ in 0..config.tree.simulations {
-            if abort.load(Ordering::Relaxed) || self.root.solved.is_some() {
+            if abort.load(Ordering::Relaxed) || self.root.solved.is_some() || legal.is_empty() {
                 break;
             }
             let mut context = TreeSimulationContext {
@@ -277,8 +289,6 @@ impl<P: MctsPolicy, V: MctsValue> SolverMcts<P, V> {
                 .then_with(|| a.node.visits.cmp(&b.node.visits))
                 .then_with(|| move_key(b.mv).cmp(&move_key(a.mv)))
         });
-        let mut board = self.board.clone();
-        let legal = MoveBuffer::legal(&mut board);
         let best_move = self.root.solved.map_or_else(
             || {
                 best.map(|child| child.mv)
@@ -374,10 +384,10 @@ mod tests {
         assert_eq!(won.tree.simulations, 1);
         assert!(won.mate_nodes <= config.mate_nodes_total);
         assert!(solver.advance(won.tree.best_move.unwrap()));
-        assert_eq!(
-            solver.search(config, &abort).outcome,
-            Some(MctsOutcome::Loss)
-        );
+        let ended = solver.search(config, &abort);
+        assert_eq!(ended.outcome, Some(MctsOutcome::Loss));
+        assert_eq!(ended.tree.best_move, None);
+        assert_eq!(ended.tree.simulations, 0);
     }
 
     #[test]
@@ -397,6 +407,42 @@ mod tests {
         let result = solver.search(config, &AtomicBool::new(false));
         assert_eq!(result.mate_nodes, 1);
         assert!(result.outcome.is_none());
+    }
+
+    #[test]
+    fn adjudicates_repetition_without_spending_any_search_budget() {
+        use crate::sfen::parse_position_cmd_with_history;
+
+        for (sfen, moves, outcome) in [
+            (
+                "k8/9/4g4/9/9/9/4G4/9/8K b - 1",
+                "5g5f 5c5d 5f5g 5d5c",
+                MctsOutcome::Draw,
+            ),
+            (
+                "4k4/4R4/9/9/9/9/9/9/8K w - 1",
+                "5a4a 5b4b 4a5a 4b5b",
+                MctsOutcome::Win,
+            ),
+        ] {
+            let input = format!("sfen {sfen} moves {moves} {moves} {moves}");
+            let (board, history) = parse_position_cmd_with_history(&input).unwrap();
+            let mut solver = SolverMcts::new(board, history, UniformPolicy, MaterialValue).unwrap();
+            let result = solver.search(
+                SolverMctsConfig {
+                    tree: TreeMctsConfig {
+                        simulations: 0,
+                        ..TreeMctsConfig::default()
+                    },
+                    ..SolverMctsConfig::default()
+                },
+                &AtomicBool::new(true),
+            );
+            assert_eq!(result.outcome, Some(outcome));
+            assert_eq!(result.tree.best_move, None);
+            assert_eq!(result.tree.simulations, 0);
+            assert_eq!(result.mate_nodes, 0);
+        }
     }
 
     #[test]
