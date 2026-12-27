@@ -6,8 +6,18 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+## [0.5.9] – 2026-12-27
+
+Version 0.5.9 publishes `nn_r9` as the recommended weight: it beat `nn_r8` by
++47.4±22.0 Elo in the standard SPRT. It also improves the search and the time
+control, and makes the `sekirei` package an umbrella library.
+
 ### Added
 
+- Release asset `sekirei-halfkp-r9-v0.5.9.bin.xz` (CC BY 4.0) with its
+  [card](weights/sekirei-halfkp-r9-v0.5.9.json). It was trained on 60.8 million
+  positions of new self-play with r7 as the teacher; see
+  [docs/nnue_lineage.md](docs/nnue_lineage.md) (#413).
 - The `sekirei` package is now also an umbrella library. It re-exports the
   modules of `sekirei-core`, and `sekirei-stats`, `sekirei-data` and
   `sekirei-book` as `sekirei::stats`, `sekirei::data` and `sekirei::book`
@@ -46,6 +56,10 @@ preserves older per-change notes.
 
 ### Changed
 
+- Without `EvalFile`, the USI engine looks for `sekirei-halfkp-r9-v0.5.9.bin`
+  first and uses an installed `sekirei-halfkp-r8-v0.5.8.bin` when r9 is not
+  found. It no longer looks for the r7 file by name.
+  `scripts/install_default_weights.sh` now installs r9.
 - Search: enable four options that did best in a self-play screen. Quiescence
   uses the transposition table at every ply (`QS_TT` 3) and skips captures that
   cannot reach alpha (`QS_FUT_MARGIN` 200); late moves are reduced more after

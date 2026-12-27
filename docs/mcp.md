@@ -24,7 +24,7 @@ The engine loads the recommended network as described in
 a file explicitly, pass it as a USI option:
 
 ```sh
-sekirei-mcp --option EvalFile=/path/to/sekirei-halfkp-r8-v0.5.8.bin --option Threads=4
+sekirei-mcp --option EvalFile=/path/to/sekirei-halfkp-r9-v0.5.9.bin --option Threads=4
 ```
 
 | Argument | Meaning |

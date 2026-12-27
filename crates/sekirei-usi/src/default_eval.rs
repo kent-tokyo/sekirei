@@ -11,12 +11,12 @@
 //!
 //! 1. `SEKIREI_EVAL_FILE`: a path is used as the only candidate; `none` or
 //!    `material` disables discovery (an empty value counts as unset).
-//! 2. Next to the executable: `<exe dir>/sekirei-halfkp-r8-v0.5.8.bin`, then
+//! 2. Next to the executable: `<exe dir>/sekirei-halfkp-r9-v0.5.9.bin`, then
 //!    `<exe dir>/eval/nn.bin`.
 //! 3. The user data directory: `$XDG_DATA_HOME/sekirei/<file>`, else
 //!    `$HOME/.local/share/sekirei/<file>`, and on Windows
 //!    `%LOCALAPPDATA%\sekirei\<file>`.
-//! 4. The previous recommended weight (`sekirei-halfkp-r7-v0.5.6.bin`) in the
+//! 4. The previous recommended weight (`sekirei-halfkp-r8-v0.5.8.bin`) in the
 //!    same directories, so an upgraded engine does not fall back to material
 //!    evaluation before the new file is installed.
 //!
@@ -26,11 +26,11 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// File name of the recommended weight (`nn_r8`, released with v0.5.8).
-pub const DEFAULT_WEIGHT_FILE: &str = "sekirei-halfkp-r8-v0.5.8.bin";
-/// Previous recommended weight (`nn_r7`), used only when the current one is
+/// File name of the recommended weight (`nn_r9`, released with v0.5.9).
+pub const DEFAULT_WEIGHT_FILE: &str = "sekirei-halfkp-r9-v0.5.9.bin";
+/// Previous recommended weight (`nn_r8`), used only when the current one is
 /// not installed anywhere.
-pub const PREVIOUS_WEIGHT_FILE: &str = "sekirei-halfkp-r7-v0.5.6.bin";
+pub const PREVIOUS_WEIGHT_FILE: &str = "sekirei-halfkp-r8-v0.5.8.bin";
 /// Environment variable that overrides or disables discovery.
 pub const ENV_EVAL_FILE: &str = "SEKIREI_EVAL_FILE";
 
