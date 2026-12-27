@@ -182,6 +182,29 @@ Compare weights trained using equal
 generation CPU budgets and the same training recipe before adopting the
 schedule.
 
+`run_gensfen_cpu_budget.py` makes one arm of a CPU-matched comparison. Use
+the same `--cpu-seconds` budget, evaluator, seed and search settings for each
+arm. Pass the earlier source-generation or recheck measurement JSON through
+`--charge` whenever its `cpu_seconds` belongs to that arm. The script uses a
+bounded number of games per chunk and records the actual CPU spent, including
+compression. The last chunk can exceed the requested budget. Compare actual
+`total_cpu_seconds` from `summary.json` along with the training outcomes.
+
+```sh
+python3 scripts/run_gensfen_cpu_budget.py --generator target/release/gensfen \
+  --eval-file "$R9" --seed 1200001 --cpu-seconds "$CPU_SECONDS" --output fixed
+```
+
+Add `--restart-pool` and `--focus-pool` for restart arms, or
+`--variable-nodes` for the variable-budget arm. Each completed `chunk-*`
+directory supplies compressed `rows.tsv.zst` and `games.jsonl.zst` files
+for the splitter. With the same settings, `--resume` continues after a
+completed chunk and verifies its saved files. Use `--stop-file` for a
+cooperative stop. If generation stops after a chunk's receipt was written,
+resume verifies and commits that chunk without playing its games again.
+When an observed failure leaves a CPU receipt, resume preserves the attempt
+and charges the spent CPU time before continuing. A pending chunk without
+either receipt requires inspection because its CPU cost is unknown.
 
 
 
