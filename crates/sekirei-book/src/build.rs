@@ -51,10 +51,17 @@ struct Totals {
     trials: f64,
     score_sum: f64,
     scores: f64,
+    by_matchup: HashMap<usize, OutcomeTotals>,
+}
+
+#[derive(Default)]
+struct OutcomeTotals {
+    credit: f64,
+    games: u64,
 }
 
 impl Totals {
-    fn add(&mut self, outcome: Outcome, score: Option<f64>) {
+    fn add(&mut self, outcome: Outcome, score: Option<f64>, matchup: Option<usize>) {
         self.count += 1;
         let credit = match outcome {
             Outcome::Success => Some(1.0),
@@ -65,6 +72,11 @@ impl Totals {
         if let Some(credit) = credit {
             self.successes += credit;
             self.trials += 1.0;
+            if let Some(matchup) = matchup {
+                let totals = self.by_matchup.entry(matchup).or_default();
+                totals.credit += credit;
+                totals.games += 1;
+            }
         }
         if let Some(score) = score {
             self.score_sum += score;
@@ -89,8 +101,32 @@ impl Builder {
     /// Counts one play of `action` from `state`, an SFEN. The move number is
     /// ignored; see [`position_key`].
     pub fn add(&mut self, state: &str, action: &str, outcome: Outcome, score: Option<f64>) {
+        self.add_play(state, action, outcome, score, None);
+    }
+
+    /// Count a play with the ID of its ordered Black and White player pair.
+    /// The same ID must always identify the same matchup in this builder.
+    pub fn add_with_matchup(
+        &mut self,
+        state: &str,
+        action: &str,
+        outcome: Outcome,
+        score: Option<f64>,
+        matchup: usize,
+    ) {
+        self.add_play(state, action, outcome, score, Some(matchup));
+    }
+
+    fn add_play(
+        &mut self,
+        state: &str,
+        action: &str,
+        outcome: Outcome,
+        score: Option<f64>,
+        matchup: Option<usize>,
+    ) {
         self.seen += 1;
-        self.all.add(outcome, score);
+        self.all.add(outcome, score, None);
         let key = position_key(state);
         // Look up before inserting so a repeated play allocates nothing.
         if !self.states.contains_key(key) {
@@ -103,7 +139,7 @@ impl Builder {
         moves
             .get_mut(action)
             .expect("inserted above")
-            .add(outcome, score);
+            .add(outcome, score, matchup);
     }
 
     /// Plays counted so far.
@@ -114,19 +150,50 @@ impl Builder {
     /// The positions and their ranked candidate moves. Positions with no move
     /// played often enough are left out.
     pub fn finish(self, config: &BuildConfig) -> BTreeMap<String, Vec<Action>> {
+        self.finish_ranked(config, None).0
+    }
+
+    /// Rank the book after screening actions against alternatives played by the
+    /// same pair of players, with the same colors, at the same position.
+    ///
+    /// For every matchup where an action has known results, its upper score
+    /// bound must be below an alternative's lower bound. Each bound requires at
+    /// least `min_results` known games. Draws score half. An action with any
+    /// known result from an unidentified matchup remains eligible for ranking.
+    ///
+    /// Uses simultaneous Hoeffding bounds (nominal 95% under independent
+    /// outcomes). Returns the book and the number of actions rejected before
+    /// ordinary ranking and truncation.
+    pub fn finish_with_outcome_filter(
+        self,
+        config: &BuildConfig,
+        min_results: u64,
+    ) -> (BTreeMap<String, Vec<Action>>, usize) {
+        self.finish_ranked(config, Some(min_results))
+    }
+
+    fn finish_ranked(
+        self,
+        config: &BuildConfig,
+        min_results: Option<u64>,
+    ) -> (BTreeMap<String, Vec<Action>>, usize) {
         let Self { states, all, .. } = self;
         let global_success = ratio(all.successes, all.trials);
         let global_score = ratio(all.score_sum, all.scores);
         let alpha = config.smoothing_alpha;
         let shrink = |sum: f64, weight: f64, mean: f64| (sum + alpha * mean) / (weight + alpha);
 
-        states
+        let mut rejected = 0;
+        let book = states
             .into_iter()
             .filter_map(|(state, moves)| {
                 let mut kept: Vec<(String, Totals)> = moves
                     .into_iter()
                     .filter(|(_, totals)| totals.count >= config.min_count)
                     .collect();
+                if let Some(min_results) = min_results {
+                    rejected += exclude_inferior_actions(&mut kept, min_results);
+                }
                 // By move, so that the float sums below do not depend on hashing.
                 kept.sort_by(|a, b| a.0.cmp(&b.0));
                 let raw: Vec<f64> = kept
@@ -159,8 +226,50 @@ impl Builder {
                 actions.truncate(config.max_actions_per_state);
                 (!actions.is_empty()).then_some((state, actions))
             })
-            .collect()
+            .collect();
+        (book, rejected)
     }
+}
+
+fn exclude_inferior_actions(moves: &mut Vec<(String, Totals)>, min_results: u64) -> usize {
+    let min_results = min_results.max(1);
+    let eligible = moves
+        .iter()
+        .flat_map(|(_, stats)| stats.by_matchup.values())
+        .filter(|stats| stats.games >= min_results)
+        .count();
+    if eligible < 2 {
+        return 0;
+    }
+    // Allocate the per-position error across both tails of every tested
+    // (action, matchup) pair.
+    let log_term = (2.0 * eligible as f64 / 0.05).ln();
+    let bounds = |stats: &OutcomeTotals| {
+        let games = stats.games as f64;
+        let mean = stats.credit / games;
+        let margin = (log_term / (2.0 * games)).sqrt();
+        (mean - margin, mean + margin)
+    };
+    let mut best_lower = HashMap::new();
+    for (_, stats) in moves.iter() {
+        for (&matchup, outcomes) in &stats.by_matchup {
+            if outcomes.games >= min_results {
+                let (lower, _) = bounds(outcomes);
+                let best = best_lower.entry(matchup).or_insert(lower);
+                *best = best.max(lower);
+            }
+        }
+    }
+    let before = moves.len();
+    moves.retain(|(_, stats)| {
+        let grouped: u64 = stats.by_matchup.values().map(|record| record.games).sum();
+        grouped == 0
+            || grouped as f64 != stats.trials
+            || stats.by_matchup.iter().any(|(matchup, outcomes)| {
+                outcomes.games < min_results || bounds(outcomes).1 >= best_lower[matchup]
+            })
+    });
+    before - moves.len()
 }
 
 /// Aggregate records into positions and their ranked candidate moves; the
@@ -218,6 +327,48 @@ mod tests {
         assert_eq!(actions[0].action, "b");
         assert_eq!(actions[0].success_rate, Some(0.75));
         assert_eq!(actions[0].confidence, 2.0 / 22.0);
+    }
+
+    #[test]
+    fn outcome_filter_removes_only_moves_with_separated_bounds() {
+        let mut builder = Builder::default();
+        for n in 0..100 {
+            builder.add_with_matchup("s", "strong", Outcome::Success, None, 0);
+            builder.add_with_matchup("s", "weak", Outcome::Failure, None, 0);
+            builder.add_with_matchup("s", "other_matchup", Outcome::Failure, None, 1);
+            builder.add_with_matchup("s", "mixed", Outcome::Failure, None, 0);
+            builder.add_with_matchup(
+                "s",
+                "similar",
+                if n < 96 {
+                    Outcome::Success
+                } else {
+                    Outcome::Draw
+                },
+                None,
+                0,
+            );
+            builder.add("s", "unknown", Outcome::Unknown, None);
+        }
+        builder.add("s", "unknown", Outcome::Failure, None);
+        builder.add("s", "mixed", Outcome::Failure, None);
+        let full_config = BuildConfig {
+            max_actions_per_state: 6,
+            ..CONFIG
+        };
+        let (book, rejected) = builder.finish_with_outcome_filter(&full_config, 20);
+        assert_eq!(rejected, 1);
+        let actions: Vec<_> = book["s"]
+            .iter()
+            .map(|action| action.action.as_str())
+            .collect();
+        assert!(actions.contains(&"strong"));
+        assert!(actions.contains(&"similar"));
+        assert!(actions.contains(&"unknown"));
+        assert!(actions.contains(&"mixed"));
+        assert!(actions.contains(&"other_matchup"));
+        assert!(!actions.contains(&"weak"));
+        assert!((book["s"].iter().map(|action| action.prior).sum::<f64>() - 1.0).abs() < 1e-12);
     }
 
     #[test]

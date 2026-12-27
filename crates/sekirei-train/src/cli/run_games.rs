@@ -510,6 +510,7 @@ fn build_opening_book(
             games,
             args.book_max_ply,
             args.book_min_count,
+            args.book_min_outcomes,
             out,
         )?);
         Ok(())
@@ -543,6 +544,10 @@ fn build_opening_book(
         effective_parameters: OpeningBookParameters {
             min_rate: args.min_rate,
             max_rating_gap: args.book_max_rating_gap,
+            min_outcomes: args.book_min_outcomes,
+            outcome_grouping: args
+                .book_min_outcomes
+                .map(|_| "csa_black_white_player_labels"),
             max_ply: args.book_max_ply,
             min_count: args.book_min_count,
             output_format: "sekirei-book-jsonl-v2",
@@ -551,6 +556,7 @@ fn build_opening_book(
         build_config_fingerprint: report.config_fingerprint,
         observation_count: report.observation_count,
         retained_state_count: report.retained_state_count,
+        outcome_rejected_actions: report.outcome_rejected_actions,
         output_sha256: &output_sha256,
     };
     let manifest_path = book_path.with_extension("manifest.json");

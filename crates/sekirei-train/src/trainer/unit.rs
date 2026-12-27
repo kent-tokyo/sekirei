@@ -385,6 +385,7 @@ fn quiet_game_sampling_skips_check_and_capture_positions() {
             result: GameResult::Unknown,
             black_rate: None,
             white_rate: None,
+            players: None,
         }
     }
 
