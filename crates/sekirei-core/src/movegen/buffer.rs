@@ -104,15 +104,6 @@ impl MoveBuffer {
         Self { moves: Some(moves) }
     }
 
-    /// Generate legal SEARCH_V2 quiet moves when the caller has already
-    /// established that the side to move is not in check.
-    #[inline]
-    pub(crate) fn v2_quiets_outside_check(board: &mut Board, keep: impl Fn(Move) -> bool) -> Self {
-        let mut moves = take_fixed_move_buffer();
-        generate_legal_v2_quiets_into_sink(board, &mut moves, keep);
-        Self { moves: Some(moves) }
-    }
-
     /// Pseudo-legal moves with drops limited to `drop_mask`, for callers that
     /// filter a small subset (such as checks) and then confirm each survivor
     /// with [`is_legal_move`].

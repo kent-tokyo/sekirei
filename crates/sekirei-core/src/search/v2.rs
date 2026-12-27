@@ -43,8 +43,8 @@ use crate::board::{Board, QuietHalfKpToken};
 use crate::color::Color;
 use crate::eval::PIECE_VALUE;
 use crate::movegen::{
-    CheckSquares, MoveBuffer, attacks_by_class, is_in_check, is_legal_move, mate_in_one,
-    see_at_least, see_exchange, threat_class,
+    CheckSquares, MoveBuffer, attacks_by_class, generate_legal_v2_quiets_into, is_in_check,
+    is_legal_move, mate_in_one, see_at_least, see_exchange, threat_class,
 };
 use crate::mv::{Move, MoveToken};
 use crate::piece::PieceKind;
@@ -2320,21 +2320,12 @@ fn node(
                     if !skip_quiets {
                         if staged_generation {
                             let skip = p::SKIP_NONPROMO() != 0;
-                            let quiet_buf = MoveBuffer::v2_quiets_outside_check(board, |m| {
-                                !(skip && useless_non_promotion(m, stm))
+                            let quiet_hint = tt_move.filter(|_| quiet_tt.is_some());
+                            generate_legal_v2_quiets_into(board, quiet_list, |m| {
+                                Some(m) != quiet_hint && !(skip && useless_non_promotion(m, stm))
                             });
-                            any_generated_move |= !quiet_buf.is_empty();
-                            if quiet_tt.is_some() {
-                                quiet_list.extend(
-                                    quiet_buf
-                                        .as_slice()
-                                        .iter()
-                                        .copied()
-                                        .filter(|m| Some(*m) != tt_move),
-                                );
-                            } else {
-                                quiet_list.extend(quiet_buf.as_slice().iter().copied());
-                            }
+                            // A validated quiet TT move already set any_generated_move.
+                            any_generated_move |= !quiet_list.is_empty();
                         }
                         // Generate/filter legal quiets above even when none will
                         // be searched: terminal detection still needs them.
