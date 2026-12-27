@@ -147,6 +147,22 @@ in-flight pairs finish. Remove the stop file before resuming with the same
 command. The optimizer's displayed W/D/L describes its perturbation pairs.
 Test the resulting settings using the [standard SPRT](../docs/strength_testing.md).
 
+After both tuning runs finish, the comparison driver runs that standard
+SPRT for each distinct proposal against the engine defaults. If both distinct
+proposals pass, it runs a third standard test with BSPSA against SPSA. It
+writes the decision to `comparison.json` and leaves all defaults untouched.
+
+```sh
+python3 scripts/judge_spsa_candidates.py --bspsa bspsa-lmr.json --spsa spsa-lmr.json \
+  --engine target/release/sekirei --match target/release/sekirei-match \
+  --eval-file "$R6" --concurrency 3 --out-dir /path/to/lmr-sprt
+```
+
+Restart with the same command for a cut-off run. The driver reuses completed
+verdicts under unchanged conditions and resumes interrupted stages through
+the existing SPRT runner.
+
+
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain
 its manifest, status journal, CSA files, and terminal receipt. Pass the weight's
