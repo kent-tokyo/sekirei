@@ -371,13 +371,17 @@ fn resume_point(path: &str, seed: u64) -> std::io::Result<(u64, u64)> {
 /// Opens the output, returning the first game to play.
 fn open_output(args: &Args) -> (std::fs::File, Option<std::fs::File>, u64) {
     let note = format!("{}.args", args.out);
+    let diagnostics_path = format!("{}.diagnostics.jsonl", args.out);
     let size = std::fs::metadata(&args.out).map_or(0, |m| m.len());
+    let has_diagnostics = std::fs::exists(&diagnostics_path).expect("check diagnostic output");
     let mut resume = None;
     assert!(
-        args.resume || args.diagnostics_every.is_none() || size == 0,
+        args.resume || (!has_diagnostics && (args.diagnostics_every.is_none() || size == 0)),
         "use a new training file for diagnostic generation or pass --resume"
     );
-    if args.resume && size > 0 {
+    if args.resume
+        && (size > 0 || has_diagnostics || std::fs::exists(&note).expect("check options note"))
+    {
         let noted = std::fs::read_to_string(&note)
             .unwrap_or_else(|error| panic!("cannot resume without {note}: {error}"));
         assert_eq!(
@@ -385,7 +389,9 @@ fn open_output(args: &Args) -> (std::fs::File, Option<std::fs::File>, u64) {
             game_options(args),
             "cannot resume: the options differ from {note}"
         );
-        resume = Some(resume_point(&args.out, args.seed).expect("resume"));
+        if size > 0 {
+            resume = Some(resume_point(&args.out, args.seed).expect("resume"));
+        }
     } else if size == 0 {
         std::fs::write(&note, game_options(args)).expect("options note");
     } else {
@@ -393,7 +399,7 @@ fn open_output(args: &Args) -> (std::fs::File, Option<std::fs::File>, u64) {
         let _ = std::fs::remove_file(&note);
     }
     let first = resume.map_or(0, |(game, _)| game);
-    let diagnostics = open_diagnostics(args, first);
+    let diagnostics = open_diagnostics(args, &diagnostics_path, first);
     let out = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -407,15 +413,14 @@ fn open_output(args: &Args) -> (std::fs::File, Option<std::fs::File>, u64) {
 
 /// Keep the sidecar aligned with the training file's resume prefix. Each
 /// diagnostic is written before its corresponding training rows.
-fn open_diagnostics(args: &Args, first: u64) -> Option<std::fs::File> {
+fn open_diagnostics(args: &Args, path: &str, first: u64) -> Option<std::fs::File> {
     args.diagnostics_every?;
-    let path = format!("{}.diagnostics.jsonl", args.out);
     let mut file = std::fs::OpenOptions::new()
         .read(true)
         .append(true)
         .create_new(!args.resume)
         .create(args.resume && first == 0)
-        .open(&path)
+        .open(path)
         .expect("open diagnostics");
     if args.resume {
         let mut reader = std::io::BufReader::new(&mut file);
