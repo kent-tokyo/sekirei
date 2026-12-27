@@ -192,6 +192,57 @@ class SplitGensfenByGameTest(unittest.TestCase):
             self.assertEqual([path.read_bytes() for path in (*outputs, manifest)], baseline)
             self.assertEqual(set(root.iterdir()), {source, lineage, *outputs, manifest})
 
+    def test_direct_packed_partitions_are_ordered_and_validate_counts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.tsv"
+            source.write_text("".join(
+                row(f"9/9/9/9/9/9/9/9/{i}K8", "b", 0, i + 20, f"game-{i}")
+                for i in range(4)
+            ), encoding="utf-8")
+            packer = root / "packer"
+            manifest = root / "manifest.json"
+            plain = (root / "train.tsv", root / "validation.tsv")
+            packed = (root / "train.bin", root / "validation.bin")
+            split_files([source], *plain, manifest, 0.5, 42, 0)
+            layouts = (("compact", b"SKHKP82\x01", 82), ("bitpacked", b"SKHKP59\x01", 59))
+            for layout, header, record_bytes in layouts:
+                with self.subTest(layout=layout):
+                    packer.write_text(
+                        f"#!{sys.executable}\nimport pathlib, sys\n"
+                        f"assert sys.argv[1] == 'pack-{layout}' and sys.argv[3] == '-'\n"
+                        f"data = {header!r}\n"
+                        "for row in sys.stdin.buffer:\n"
+                        f"    data += row.ljust({record_bytes}, b'\\0')\n"
+                        "if sys.argv[2] == '-':\n"
+                        "    sys.stdout.buffer.write(data)\n"
+                        "else:\n"
+                        "    pathlib.Path(sys.argv[2]).write_bytes(data)\n",
+                        encoding="utf-8",
+                    )
+                    packer.chmod(0o700)
+                    args = ([source], *packed, manifest, 0.5, 42, 0)
+                    options = {"halfkp_pack": packer, "halfkp_pack_format": layout}
+                    report = split_files(*args, **options)
+                    for text, binary in zip(plain, packed):
+                        expected = header + b"".join(
+                            record.ljust(record_bytes, b"\0")
+                            for record in text.read_bytes().splitlines(keepends=True)
+                        )
+                        self.assertEqual(binary.read_bytes(), expected)
+                    self.assertEqual(report["contract"]["output_format"], f"halfkp-{layout}-v1")
+                    if shutil.which("zstd"):
+                        compressed = (root / "train.bin.zst", root / "validation.bin.zst")
+                        split_files([source], *compressed, manifest, 0.5, 42, 0, **options)
+                        for raw, archive in zip(packed, compressed):
+                            decoded = subprocess.check_output(["zstd", "-q", "-dc", str(archive)])
+                            self.assertEqual(decoded, raw.read_bytes())
+                    previous = [path.read_bytes() for path in (*packed, manifest)]
+                    packer.write_text(packer.read_text().replace("write_bytes(data)", "write_bytes(data[:-1])"))
+                    with self.assertRaisesRegex(ValueError, f"expected .* {layout} HalfKP records"):
+                        split_files(*args, **options)
+                    self.assertEqual([path.read_bytes() for path in (*packed, manifest)], previous)
+
     @unittest.skipUnless(shutil.which("zstd"), "requires the zstd executable")
     def test_compressed_input_output_and_corruption(self):
         with tempfile.TemporaryDirectory() as directory:
