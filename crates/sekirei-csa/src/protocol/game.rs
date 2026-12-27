@@ -23,6 +23,7 @@ pub(super) struct Game {
     pub(super) ply_count: usize,
     pub(super) max_moves: Option<usize>,
     pub(super) record: Option<GameRecord>,
+    pub(super) ponder_hit: Option<(Instant, ponder::Ponder)>,
     pub(super) time_left_ms: u64,
     /// Time we have consumed in this game.
     pub(super) used_ms: u64,
@@ -255,6 +256,7 @@ impl CsaClient {
             increment_or_byoyomi_ms,
             is_fischer,
             our_moves_left(max_moves, game.ply_count),
+            game.ponder_hit.take(),
         )?;
         if let (Some(record), Some(analysis_board)) = (record.as_mut(), analysis_board) {
             record.append_analysis(&analysis_board, our_color, &result);
@@ -424,17 +426,17 @@ impl CsaClient {
         let opponent_unit_ms = game.opponent_unit_ms;
         let record = &mut game.record;
         // Opponent's turn (or post-resign drain) — wait for move or result
-        // Stopped and joined when this turn's scope ends.
-        let _ponder = self
+        // Transfer a matching search. All other exits cancel and join it.
+        let mut ponder = self
             .ponderer
-            .as_ref()
+            .as_mut()
             .filter(|_| !game.resigned && !game.declared)
             .map(|p| {
                 ponder::Ponder::start(
                     &p.searcher,
                     &game.board,
                     &game.position_history,
-                    p.predicted,
+                    p.predicted.take(),
                     self.config.max_depth,
                 )
             });
@@ -532,7 +534,9 @@ impl CsaClient {
                         && !game.pending_kachi_event
                         && awaiting_opponent_adjudication.is_none() =>
                 {
-                    // Opponent's move
+                    // The real clock starts at the opponent's move, before
+                    // parsing, updating the game record or displaying it.
+                    let received_at = Instant::now();
                     if let Err(error) = advance_tournament_ply(&mut game.ply_count) {
                         sekirei_core::elog!("[csa] {error}");
                         self.stop_for_protocol_error("move_after_max_ply");
@@ -594,6 +598,11 @@ impl CsaClient {
                     );
                     self.status_details.last_opponent_move_ms = Some(current_timestamp_ms());
                     self.emit_status(Some("opponent_move"));
+                    if game.ply_count < TOURNAMENT_MAX_PLIES
+                        && ponder.as_ref().is_some_and(|search| search.matches(m))
+                    {
+                        game.ponder_hit = ponder.take().map(|search| (received_at, search));
+                    }
                     break;
                 }
                 ServerLine::Move(_) if game.declared || game.pending_kachi_event => {

@@ -721,6 +721,7 @@ fn direct_think_paths_cover_ordinary_and_no_legal_move_resignation() {
             0,
             false,
             None,
+            None,
         )
         .unwrap();
     assert_eq!(ordinary.decision, "ordinary_cp_resign");
@@ -737,6 +738,7 @@ fn direct_think_paths_cover_ordinary_and_no_legal_move_resignation() {
             0,
             0,
             false,
+            None,
             None,
         )
         .unwrap();
@@ -793,6 +795,7 @@ fn several_workers_search_the_game_move_in_parallel() {
             60_000,
             0,
             false,
+            None,
             None,
         )
         .unwrap();
@@ -860,6 +863,7 @@ fn direct_think_move_updates_game_history_once() {
             60_000,
             0,
             false,
+            None,
             None,
         )
         .unwrap();
