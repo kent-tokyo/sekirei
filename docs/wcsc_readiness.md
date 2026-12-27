@@ -1,7 +1,8 @@
 # WCSC参加準備
 
 世界コンピュータ将棋選手権（WCSC）に出場するための機能・試験・届出の確認表です。
-目標の電竜戦も同じCSAプロトコルで、ここの機能・試験の多くがそのまま当てはまります。電竜戦の公式ルール（持ち時間・最大手数など）は2026-12-09時点でクラウド環境から取得できず未確認です。
+目標の電竜戦も同じCSAプロトコルで、ここの機能・試験の多くがそのまま当てはまります。第7回電竜戦本戦（2026年11月14～15日）の条件でローカル対局を再現できます。
+[第7回電竜戦本戦の公式案内](https://denryu-sen.jp/denryusen/dr7_prd/dr1_live.php)
 WCSC37の[参加者募集](https://www.computer-shogi.org/wcsc37/cfp.html)と[大会ルール](https://www.computer-shogi.org/wcsc37/rule.pdf)
 （2026-12-12改訂）を2026-12-26に読み、この文書を37回の条件に合わせました。通信は
 [CSAサーバプロトコル1.2.1](https://www.computer-shogi.org/protocol/tcp_ip_server_121.html)です。出場するかどうかは未定です。
@@ -79,9 +80,12 @@ CSA_PASSWORD=... scripts/run_tournament_client.sh ~/wcsc37/RUN_ID \
 の後に両方の接続を切り、再接続したクライアントへ指し手と消費時間つきのGame_Summaryを送って
 同じ対局を続けます。合否判定にcshogiを使います（`pip install cshogi==1.3.3`、開発用のみ）。
 
-[第7回電竜戦本戦](https://denryu-sen.jp/denryusen/dr7_prd/dr1_live.php)の時計は
-`--black-total 180 --white-total 600 --increment 2`で再現できます。
-サーバーは`Time+`と`Time-`を送り、再接続時も先後別の初期値を通知します。
+電竜戦の対局条件で試すときは、サーバーに `--denryu7` を指定します。先手3分、後手10分、
+双方に1手2秒加算、上限512手で先後を交代します。サーバーは `Time+` と `Time-` を送り、
+再接続時にも先後別の初期値を通知します。勝敗と通常の千日手は `summary.json` に先後別の得点
+として残り、千日手は先手0.4、後手0.6です。ほかの終局は結果と理由を記録します。
+[主催者発表の持ち時間](https://prtimes.com/main/html/rd/p/000000016.000112078.html)
+[対局規定と千日手の扱い](https://denryu-sen.jp/denryusen/dr7_prd/dr1_live.php)
 
 ```bash
 cargo build --release -p sekirei-csa

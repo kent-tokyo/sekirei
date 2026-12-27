@@ -295,23 +295,41 @@ def write_record(path: Path, state: GameState, args) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def denryu7_points(state: GameState) -> dict[str, float] | None:
+    if state.result == "black":
+        return {"black": 1.0, "white": 0.0}
+    if state.result == "white":
+        return {"black": 0.0, "white": 1.0}
+    if state.result == "draw" and state.reason == "#SENNICHITE":
+        return {"black": 0.4, "white": 0.6}
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=4081)
     parser.add_argument("--games", type=int, default=24)
-    parser.add_argument("--total", type=int, default=600, help="default main time in seconds")
+    parser.add_argument("--denryu7", action="store_true", help="use the seventh Denryu main event rehearsal settings")
+    parser.add_argument("--total", type=int, help="override both main clocks in seconds")
     parser.add_argument("--black-total", type=int, help="Black's main time in seconds")
     parser.add_argument("--white-total", type=int, help="White's main time in seconds")
-    parser.add_argument("--increment", type=int, default=5, help="Fischer increment in seconds")
-    parser.add_argument("--max-moves", type=int, default=320)
+    parser.add_argument("--increment", type=int, help="Fischer increment in seconds")
+    parser.add_argument("--max-moves", type=int)
     parser.add_argument("--resume-game", type=int, help="1-based game to interrupt")
     parser.add_argument("--resume-ply", type=int, default=40)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    default_black, default_white = (180, 600) if args.denryu7 else (600, 600)
+    if args.total is not None:
+        default_black = default_white = args.total
     if args.black_total is None:
-        args.black_total = args.total
+        args.black_total = default_black
     if args.white_total is None:
-        args.white_total = args.total
+        args.white_total = default_white
+    if args.increment is None:
+        args.increment = 2 if args.denryu7 else 5
+    if args.max_moves is None:
+        args.max_moves = 512 if args.denryu7 else 320
     if min(args.black_total, args.white_total, args.increment) < 0:
         parser.error("main time and increment must be nonnegative")
 
@@ -330,6 +348,8 @@ def main() -> int:
                      "resume_game": args.resume_game,
                      "resume_ply": args.resume_ply if args.resume_game else None,
                      "cshogi_version": cshogi_version, "games": []}
+    if args.denryu7:
+        summary["preset"] = "denryu7"
     started = time.time()
     clients: dict[str, Client] = {}
 
@@ -391,6 +411,8 @@ def main() -> int:
                  "remaining_black": state.remaining[cshogi.BLACK],
                  "remaining_white": state.remaining[cshogi.WHITE],
                  "wall_s": round(time.time() - game_started, 1)}
+        if args.denryu7:
+            entry["points"] = denryu7_points(state)
         summary["games"].append(entry)
         print(f"[server] {json.dumps(entry)}", flush=True)
         (args.output / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
