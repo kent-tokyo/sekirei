@@ -709,6 +709,20 @@ fn proven_winning_mate_overrides_a_deeper_heuristic_result() {
 }
 
 #[test]
+fn a_deeper_worker_cannot_reintroduce_a_certified_root_loss() {
+    let results = [info(1, -60, 4), info(2, 120, 6), info(3, 200, 7)];
+    let mut primary = RootMateResult {
+        proved_win: false,
+        rejected_moves: [results[1].best_move, results[2].best_move],
+    };
+    assert_eq!(select_worker_with_mate_result(&results, 0, primary), 0);
+    primary.rejected_moves[1] = None;
+    assert_eq!(select_worker_with_mate_result(&results, 0, primary), 2);
+    primary.proved_win = true;
+    assert_eq!(select_worker_with_mate_result(&results, 0, primary), 0);
+}
+
+#[test]
 fn unproven_mate_like_score_does_not_override_depth() {
     let mut unproven = info(2, crate::search::MATE_SCORE - 7, 9);
     unproven.completed_bound = SearchBound::Unknown;

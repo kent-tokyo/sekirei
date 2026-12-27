@@ -555,6 +555,7 @@ mod tests {
                 initial_hint,
                 None,
                 Some(context),
+                true,
             );
             let observed = passes.borrow();
             assert_eq!(observed[0].attempt, 0);

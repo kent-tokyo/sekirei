@@ -37,6 +37,7 @@ pub(super) fn root_search(
         root_hint,
         None,
         root_hint_context,
+        true,
     )
 }
 
@@ -56,6 +57,7 @@ pub(super) fn root_search_with_window(
     root_hint: Option<RootHintOrder>,
     initial_delta: Option<i32>,
     root_hint_context: Option<root_hint_retry::Context>,
+    publish_root: bool,
 ) -> (Option<Move>, i32, SearchBound) {
     if let Some(outcome) = history.outcome_at_current_position() {
         return (
@@ -233,6 +235,7 @@ pub(super) fn root_search_with_window(
             history,
             full_root_lmr,
             used_hint.filter(|_| attempt == 0),
+            publish_root,
         );
         if let Some(observer) = state.counters() {
             observer.aspiration.pass(
@@ -360,6 +363,7 @@ pub(super) fn root_search_inner(
         history,
         full_root_lmr,
         None,
+        true,
     )
 }
 
@@ -374,9 +378,19 @@ pub(super) fn root_search_inner_tracked(
     history: &SearchHistory<'_>,
     full_root_lmr: bool,
     hint: Option<&RootHintOrder>,
+    publish_root: bool,
 ) -> (Option<Move>, i32) {
     if root_split::enabled() {
-        return root_split::search(state, board, depth, ordered, lo, hi, history);
+        return root_split::search_with_root_tt(
+            state,
+            board,
+            depth,
+            ordered,
+            lo,
+            hi,
+            history,
+            publish_root,
+        );
     }
     let mut best_move = None;
     let mut alpha = lo;
@@ -482,9 +496,10 @@ pub(super) fn root_search_inner_tracked(
         ROOT_ORDER_STATE.with(|cell| *cell.borrow_mut() = (hash, order));
     }
 
-    // An abort means not all root moves were searched; do not publish a
-    // partial result as an exact/lower-bound entry for the full root.
-    if !state.budget.should_abort()
+    // An excluded certified loss depends on this game history. The restricted
+    // search must not publish an exact root entry shared with other histories.
+    if publish_root
+        && !state.budget.should_abort()
         && let Some(m) = best_move
     {
         let bound = if alpha >= hi {

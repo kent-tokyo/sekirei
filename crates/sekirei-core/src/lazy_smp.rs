@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 use crate::board::Board;
 use crate::search::{
     AspirationSnapshot, CooperativeRootStats, CooperativeRootWaitStats, HelperRetirement,
-    NmpSnapshot, RootHintChannel, SearchConfig, SearchDiagnostics, SearchDiagnosticsSnapshot,
-    SearchInfo, Searcher, TtReuseSnapshot, TtReuseStats, WorkOverlapSnapshot, WorkOverlapStats,
+    NmpSnapshot, RootHintChannel, RootMateResult, SearchConfig, SearchDiagnostics,
+    SearchDiagnosticsSnapshot, SearchInfo, Searcher, TtReuseSnapshot, TtReuseStats,
+    WorkOverlapSnapshot, WorkOverlapStats,
 };
 use crate::sfen::PositionHistory;
 use crate::tt::{Tt, TtWriteSnapshot, TtWriteStats};
@@ -750,7 +751,7 @@ impl LazySmpSearcher {
                 let diagnostics = self.diagnostics.get(index);
                 let before =
                     diagnostics.map(|observer| (observer.snapshot(), observer.tt_reuse_snapshot()));
-                let mut proved_root_mate = false;
+                let mut root_mate_result = RootMateResult::default();
                 let info = if let Some(searcher) = self.persistent.get(index) {
                     if cooperative {
                         let (info, stats, wait_stats) = if multi {
@@ -774,7 +775,7 @@ impl LazySmpSearcher {
                             &mut worker_board,
                             config,
                             history,
-                            &mut proved_root_mate,
+                            &mut root_mate_result,
                         )
                     }
                 } else {
@@ -816,7 +817,7 @@ impl LazySmpSearcher {
                             &mut worker_board,
                             config,
                             history,
-                            &mut proved_root_mate,
+                            &mut root_mate_result,
                         )
                     }
                 };
@@ -831,7 +832,7 @@ impl LazySmpSearcher {
                         tt_reuse_delta(observer.tt_reuse_snapshot(), before.1),
                     )
                 });
-                (info, counters, proved_root_mate)
+                (info, counters, root_mate_result)
             })
             .collect();
 
@@ -870,14 +871,10 @@ impl LazySmpSearcher {
             .collect();
         // The primary worker's bounded proof is certified even though the
         // mate distance is only a lower bound. Helpers are heuristic results.
-        let primary_proved_mate = results[0].2;
-        let mut search_results: Vec<SearchInfo> =
-            results.into_iter().map(|(info, _, _)| info).collect();
-        let selected_worker = if primary_proved_mate {
-            0
-        } else {
-            select_worker_index(&search_results, self.flags)
-        };
+        let primary_mate_result = results[0].2;
+        let mut search_results: Vec<_> = results.into_iter().map(|(info, _, _)| info).collect();
+        let selected_worker =
+            select_worker_with_mate_result(&search_results, self.flags, primary_mate_result);
         let result = search_results.remove(selected_worker);
         worker_results[selected_worker].selected = true;
         let info = LazySmpInfo {
@@ -972,6 +969,24 @@ pub fn select_worker_result(results: Vec<SearchInfo>, flags: u32) -> SearchInfo 
     let mut results = results;
     let selected = select_worker_index(&results, flags);
     results.remove(selected)
+}
+
+fn select_worker_with_mate_result(
+    results: &[SearchInfo],
+    flags: u32,
+    primary: RootMateResult,
+) -> usize {
+    if primary.proved_win {
+        return 0;
+    }
+    let preferred = select_worker_index(results, flags);
+    if results[preferred]
+        .best_move
+        .is_some_and(|m| primary.rejected_moves.contains(&Some(m)))
+    {
+        return 0;
+    }
+    preferred
 }
 
 fn select_worker_index(results: &[SearchInfo], flags: u32) -> usize {

@@ -43,6 +43,7 @@ fn applied_hint_records_first_move_cut_and_saturating_retry_nodes() {
         &history,
         false,
         Some(&hint),
+        true,
     );
     assert!(score >= -200_000);
     let stats = channel.snapshot(generation);

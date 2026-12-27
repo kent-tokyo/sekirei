@@ -2,6 +2,19 @@ use super::*;
 use crate::movegen::generate_legal_moves;
 use crate::search::{PruningConfig, SearchBound, Tt, on_search_stack};
 
+#[allow(clippy::too_many_arguments)]
+fn search(
+    state: &Arc<SearchState>,
+    board: &mut Board,
+    depth: u32,
+    ordered: &[Move],
+    lo: i32,
+    hi: i32,
+    history: &SearchHistory<'_>,
+) -> (Option<Move>, i32) {
+    search_with_root_tt(state, board, depth, ordered, lo, hi, history, true)
+}
+
 fn invocation(counters: Arc<Counters>) -> Rc<Invocation> {
     Rc::new(Invocation {
         counters,

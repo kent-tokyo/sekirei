@@ -33,50 +33,7 @@ pub(super) fn selective_mate_probe(
     hard_limit: Option<Duration>,
     stop: Arc<AtomicBool>,
 ) -> Option<Vec<Move>> {
-    let available_nodes = budget.nodes_remaining();
-    if budget.should_abort()
-        || board.ply < 80
-        || board.hand(board.side_to_move).is_empty()
-        || (hard_limit.is_none() && available_nodes.is_none())
-        || available_nodes.is_some_and(|nodes| {
-            nodes
-                <= ROOT_PROOF_SEARCH_NODES
-                    + ROOT_PROOF_EXTRACTION_NODES
-                    + ROOT_PROOF_VERIFICATION_NODES
-        })
-        || !king_mobility_at_most(board, board.side_to_move.flip(), 2)
-    {
-        return None;
-    }
-
-    let deadline = if let Some(hard) = hard_limit {
-        let remaining = hard.saturating_sub(budget.elapsed());
-        if remaining < ROOT_PROOF_MAX_TIME {
-            return None;
-        }
-        Some(Instant::now() + ROOT_PROOF_MAX_TIME)
-    } else {
-        None
-    };
-    let proof = prove_game_mate(
-        board,
-        history,
-        MateProofLimits {
-            search_nodes: ROOT_PROOF_SEARCH_NODES,
-            max_ply: 15,
-            deadline,
-            extraction_nodes: ROOT_PROOF_EXTRACTION_NODES,
-            verification_nodes: ROOT_PROOF_VERIFICATION_NODES,
-        },
-        Some(stop),
-    );
-    budget
-        .charge_root_probe(proof.search_nodes + proof.extraction_nodes + proof.verification_nodes);
-    if budget.should_abort() {
-        return None;
-    }
-
-    let tree = proof.tree?;
+    let tree = bounded_root_proof(budget, board, history, hard_limit, stop, 15, true)?;
     fn longest_line(tree: &MateProofTree, line: &mut Vec<Move>) {
         match tree {
             MateProofTree::Attack { mv, next } => {
@@ -97,6 +54,96 @@ pub(super) fn selective_mate_probe(
     let mut line = Vec::with_capacity(tree.longest_line_ply() as usize);
     longest_line(&tree, &mut line);
     Some(line)
+}
+
+/// Prove a short opponent mate after a legal root candidate. The caller's
+/// position and history remain ready for the alternative root search.
+pub(super) fn selective_countermate_probe(
+    budget: &Budget,
+    board: &mut Board,
+    history: &PositionHistory,
+    candidate: Move,
+    hard_limit: Option<Duration>,
+    stop: Arc<AtomicBool>,
+    require_king_danger: bool,
+) -> Option<u32> {
+    if require_king_danger && MoveBuffer::legal(board).len() < 2 {
+        return None;
+    }
+    let us = board.side_to_move;
+    let token = board.do_move(candidate);
+    let mut child_history = history.clone();
+    child_history.push_after_move(board.hash(), us, is_in_check(board, board.side_to_move));
+    let mate = bounded_root_proof(
+        budget,
+        board,
+        &child_history,
+        hard_limit,
+        stop,
+        5,
+        require_king_danger,
+    )
+    .map(|tree| tree.longest_line_ply());
+    board.undo_move(token);
+    mate
+}
+
+pub(super) fn can_budget_root_proof(budget: &Budget, hard_limit: Option<Duration>) -> bool {
+    let available_nodes = budget.nodes_remaining();
+    !budget.should_abort()
+        && (hard_limit.is_some() || available_nodes.is_some())
+        && available_nodes.is_none_or(|nodes| {
+            nodes
+                > ROOT_PROOF_SEARCH_NODES
+                    + ROOT_PROOF_EXTRACTION_NODES
+                    + ROOT_PROOF_VERIFICATION_NODES
+        })
+        && hard_limit
+            .is_none_or(|hard| hard.saturating_sub(budget.elapsed()) >= ROOT_PROOF_MAX_TIME)
+}
+
+fn bounded_root_proof(
+    budget: &Budget,
+    board: &Board,
+    history: &PositionHistory,
+    hard_limit: Option<Duration>,
+    stop: Arc<AtomicBool>,
+    max_ply: u32,
+    require_king_danger: bool,
+) -> Option<MateProofTree> {
+    if !can_budget_root_proof(budget, hard_limit)
+        || (require_king_danger
+            && (board.ply < 80
+                || board.hand(board.side_to_move).is_empty()
+                || !king_mobility_at_most(board, board.side_to_move.flip(), 2)))
+    {
+        return None;
+    }
+    let deadline = hard_limit.map(|hard| {
+        Instant::now()
+            + hard
+                .saturating_sub(budget.elapsed())
+                .min(ROOT_PROOF_MAX_TIME)
+    });
+    let proof = prove_game_mate(
+        board,
+        history,
+        MateProofLimits {
+            search_nodes: ROOT_PROOF_SEARCH_NODES,
+            max_ply,
+            deadline,
+            extraction_nodes: ROOT_PROOF_EXTRACTION_NODES,
+            verification_nodes: ROOT_PROOF_VERIFICATION_NODES,
+        },
+        Some(stop),
+    );
+    budget
+        .charge_root_probe(proof.search_nodes + proof.extraction_nodes + proof.verification_nodes);
+    if budget.should_abort() {
+        return None;
+    }
+
+    proof.tree
 }
 
 /// Per-search cache for root mate safety facts that do not depend on depth.
@@ -286,6 +333,79 @@ pub(super) fn safe_root_moves(ordered: &[Move], unsafe_moves: &[Move]) -> Option
 mod proof_probe_tests {
     use super::*;
     use crate::sfen::move_from_usi;
+
+    #[test]
+    fn countermate_probe_verifies_the_candidate_and_restores_board() {
+        // A fixed-r6 depth-4 search chose 7h8i in this game position.
+        let sfen =
+            "l2+R3nl/3n1kgs1/5p1p1/p2ps1P1p/P8/2PP1Pp2/1PG1P+b2P/2K5+r/L1S+b1G1P1 b G2NL3Ps 101";
+        let mut board = Board::from_sfen(sfen).unwrap();
+        let candidate = move_from_usi("7h8i", &board).unwrap();
+        assert!(
+            MoveBuffer::legal(&mut board)
+                .as_slice()
+                .contains(&candidate)
+        );
+        let hash = board.hash();
+        let accumulator = board.acc.clone();
+        let history = PositionHistory::initial(hash);
+        let stop = Arc::new(AtomicBool::new(false));
+        let budget = Budget::new(None, Some(2_048), stop.clone());
+
+        assert_eq!(
+            selective_countermate_probe(
+                &budget,
+                &mut board,
+                &history,
+                candidate,
+                None,
+                stop.clone(),
+                true,
+            ),
+            Some(3),
+        );
+        assert!((1..=512).contains(&budget.nodes()));
+        assert_eq!(board.hash(), hash);
+        assert_eq!(board.acc, accumulator);
+        assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+        assert_eq!(history.entries().len(), 1);
+
+        let small = Budget::new(None, Some(512), stop.clone());
+        assert_eq!(
+            selective_countermate_probe(&small, &mut board, &history, candidate, None, stop, true),
+            None,
+        );
+        assert_eq!(small.nodes(), 0);
+        assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+
+        let mover = board.side_to_move;
+        let token = board.do_move(candidate);
+        let child = board.hash();
+        board.undo_move(token);
+        // A synthetic repetition history exercises adjudication before proof.
+        let mut repetition = PositionHistory::initial(child);
+        for _ in 0..2 {
+            repetition.push_after_move(hash, mover.flip(), false);
+            repetition.push_after_move(child, mover, false);
+        }
+        repetition.push_after_move(hash, mover.flip(), false);
+        let stop = Arc::new(AtomicBool::new(false));
+        let budget = Budget::new(None, Some(2_048), stop.clone());
+        assert_eq!(
+            selective_countermate_probe(
+                &budget,
+                &mut board,
+                &repetition,
+                candidate,
+                None,
+                stop,
+                true
+            ),
+            None,
+        );
+        assert_eq!(budget.nodes(), 0);
+        assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+    }
 
     #[test]
     fn selective_probe_proves_the_2023_real_game_mate_within_its_budget() {

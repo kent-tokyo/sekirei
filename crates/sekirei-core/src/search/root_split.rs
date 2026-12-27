@@ -2668,7 +2668,7 @@ fn search_prestart(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn search(
+pub(super) fn search_with_root_tt(
     state: &Arc<SearchState>,
     board: &mut Board,
     depth: u32,
@@ -2676,6 +2676,7 @@ pub(super) fn search(
     lo: i32,
     hi: i32,
     history: &SearchHistory<'_>,
+    publish_root: bool,
 ) -> (Option<Move>, i32) {
     let Some(&first) = ordered.first() else {
         return (None, lo);
@@ -2711,7 +2712,16 @@ pub(super) fn search(
             hi,
             history,
         );
-        return finish_root(state, &main_state, board, depth, ordered, hi, result);
+        return finish_root(
+            state,
+            &main_state,
+            board,
+            depth,
+            ordered,
+            hi,
+            result,
+            publish_root,
+        );
     }
     counters.main_tasks.fetch_add(1, Ordering::Relaxed);
     let first_score = child(&main_state, board, first, depth - 1, lo, hi, history);
@@ -2985,9 +2995,19 @@ pub(super) fn search(
             .fetch_add(helper_budget.nodes(), Ordering::Relaxed);
     }
     generation.stop();
-    finish_root(state, &main_state, board, depth, ordered, hi, result)
+    finish_root(
+        state,
+        &main_state,
+        board,
+        depth,
+        ordered,
+        hi,
+        result,
+        publish_root,
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finish_root(
     state: &Arc<SearchState>,
     main_state: &Arc<SearchState>,
@@ -2996,6 +3016,7 @@ fn finish_root(
     ordered: &[Move],
     hi: i32,
     mut result: MainResult,
+    publish_root: bool,
 ) -> (Option<Move>, i32) {
     if !state.budget.should_abort() {
         let v2_root = p::SEARCH_V2() != 0 && p::V2_ROOT() != 0;
@@ -3015,7 +3036,7 @@ fn finish_root(
             );
             ROOT_ORDER_STATE.with(|cell| *cell.borrow_mut() = (board.hash(), order));
         }
-        if let Some(mv) = result.best {
+        if publish_root && let Some(mv) = result.best {
             store_tt_for_search(
                 main_state,
                 board.hash(),

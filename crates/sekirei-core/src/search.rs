@@ -257,7 +257,13 @@ pub struct MultiPvIteration {
 struct SearchTraces<'a> {
     iterations: Option<&'a mut Vec<SearchIteration>>,
     multi_pv: Option<&'a mut Vec<MultiPvIteration>>,
-    proved_root_mate: Option<&'a mut bool>,
+    root_mate_result: Option<&'a mut RootMateResult>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct RootMateResult {
+    pub(crate) proved_win: bool,
+    pub(crate) rejected_moves: [Option<Move>; 2],
 }
 
 /// Result for one explicitly requested root move in a diagnostic comparison.

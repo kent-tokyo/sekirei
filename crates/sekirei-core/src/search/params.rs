@@ -430,6 +430,8 @@ search_params! {
     TM_MODE = 1, 0, 1;
     /// Run one capped, history-aware proof in favorable late-game roots.
     ROOT_SELECTIVE_MATE = 1, 0, 1;
+    /// Verify a bounded opponent mate before excluding a vulnerable root move.
+    ROOT_COUNTERMATE = 1, 0, 1;
     /// Soft limit (percent) right after the best move changed (TM_MODE 1).
     TM_STAB_MAX = 130, 50, 300;
     /// Percent less per further iteration with the same best move.

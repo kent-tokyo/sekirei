@@ -42,6 +42,36 @@ fn fresh_state(tt: Arc<Tt>) -> Arc<SearchState> {
     })
 }
 
+#[test]
+fn selective_root_exclusion_does_not_publish_a_full_root_tt_score() {
+    let mut board = Board::startpos();
+    let hash = board.hash();
+    let excluded = MoveBuffer::legal(&mut board).as_slice()[0];
+    let history = PositionHistory::initial(hash);
+    let state = fresh_state(Tt::new(1));
+    let (best, _, bound) = root_search_with_window(
+        &state,
+        &mut board,
+        1,
+        0,
+        &[excluded],
+        None,
+        false,
+        &SearchHistory::root(&history),
+        0,
+        false,
+        None,
+        None,
+        None,
+        None,
+        false,
+    );
+    assert_eq!(bound, SearchBound::Exact);
+    assert!(best.is_some_and(|m| m != excluded));
+    assert!(state.tt.probe(hash).is_none());
+    assert_eq!(board.hash(), hash);
+}
+
 #[cfg(feature = "tune")]
 #[test]
 #[ignore = "QS_PROMO is a process-wide tuning parameter"]

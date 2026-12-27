@@ -280,7 +280,7 @@ impl Searcher {
         board: &mut Board,
         config: SearchConfig,
         history: &PositionHistory,
-        proved_root_mate: &mut bool,
+        root_mate_result: &mut RootMateResult,
     ) -> SearchInfo {
         self.search_impl(
             board,
@@ -289,7 +289,7 @@ impl Searcher {
             true,
             history,
             SearchTraces {
-                proved_root_mate: Some(proved_root_mate),
+                root_mate_result: Some(root_mate_result),
                 ..SearchTraces::default()
             },
         )
@@ -566,6 +566,8 @@ impl Searcher {
         let game_history = history;
         let history = &SearchHistory::root(history);
         let mut mate_probe_attempted = false;
+        let mut countermate_attempted = false;
+        let mut rejected_root_moves = Vec::new();
         // TM_MODE 1: completed iterations with an unchanged best move, and
         // the previous iteration's score.
         let mut stable_iters = 0u32;
@@ -594,7 +596,7 @@ impl Searcher {
             } else {
                 config.multi_pv.max(1)
             };
-            let mut excluded = Vec::new();
+            let mut excluded = rejected_root_moves.clone();
             let mut candidates = Vec::new();
             let mut primary = None;
             for rank in 1..=requested_lines {
@@ -642,6 +644,7 @@ impl Searcher {
                     root_hint,
                     adaptive_aspiration.then(|| score_changes.initial_delta(p::ASP_DELTA())),
                     root_hint_context,
+                    rejected_root_moves.is_empty(),
                 );
                 if rank == 1 {
                     primary = Some(candidate);
@@ -674,9 +677,97 @@ impl Searcher {
                 break;
             }
 
-            let Some((m, score, root_bound)) = primary else {
+            let Some((mut m, mut score, root_bound)) = primary else {
                 break;
             };
+            if p::ROOT_COUNTERMATE() != 0
+                && root_mate_safety
+                && root_move.is_none()
+                && config.multi_pv.max(1) == 1
+                && self.allow_selective_mate
+                && !countermate_attempted
+                && depth >= 4
+                && board.ply >= 80
+                && score.abs() < MATE_SCORE - 1000
+                && root_bound == SearchBound::Exact
+                && !board.hand(board.side_to_move.flip()).is_empty()
+                && let Some(blunder) = m
+            {
+                countermate_attempted = true;
+                if let Some(mate_plies) = root_safety::selective_countermate_probe(
+                    &state.budget,
+                    board,
+                    game_history,
+                    blunder,
+                    config.time_limit,
+                    self.external_abort.clone(),
+                    true,
+                ) {
+                    let mut losses = vec![blunder];
+                    // Try at most two alternatives. A second certified loss
+                    // must not displace the original completed result.
+                    for _ in 0..2 {
+                        let alternative = root_search_with_window(
+                            &state,
+                            board,
+                            depth,
+                            score,
+                            &losses,
+                            None,
+                            root_mate_safety,
+                            history,
+                            self.root_order_offset,
+                            self.full_root_lmr,
+                            Some(&mut root_mate_safety_cache),
+                            None,
+                            None,
+                            None,
+                            false,
+                        );
+                        let (Some(survivor), survivor_score, SearchBound::Exact) = alternative
+                        else {
+                            break;
+                        };
+                        if survivor_score <= -MATE_SCORE + mate_plies as i32 + 1
+                            || !root_safety::can_budget_root_proof(&state.budget, config.time_limit)
+                        {
+                            break;
+                        }
+                        if root_safety::selective_countermate_probe(
+                            &state.budget,
+                            board,
+                            game_history,
+                            survivor,
+                            config.time_limit,
+                            self.external_abort.clone(),
+                            false,
+                        )
+                        .is_some()
+                        {
+                            losses.push(survivor);
+                            continue;
+                        }
+                        if state.budget.should_abort() {
+                            break;
+                        }
+
+                        if let Some(result) = traces.root_mate_result.as_deref_mut() {
+                            for (slot, &mv) in result.rejected_moves.iter_mut().zip(&losses) {
+                                *slot = Some(mv);
+                            }
+                        }
+                        rejected_root_moves = losses;
+                        m = Some(survivor);
+                        score = survivor_score;
+                        if let Some(candidate) = candidates.first_mut() {
+                            candidate.root_move = survivor;
+                            candidate.score = score;
+                            candidate.pv = extract_pv(&self.tt, board, m, depth);
+                        }
+                        break;
+                    }
+                }
+            }
             if let Some(trace) = traces.multi_pv.as_deref_mut()
                 && !candidates.is_empty()
             {
@@ -749,7 +840,7 @@ impl Searcher {
                 });
             }
 
-            if score.abs() >= MATE_SCORE - 1000 {
+            if state.budget.should_abort() || score.abs() >= MATE_SCORE - 1000 {
                 break;
             }
             if p::ROOT_SELECTIVE_MATE() != 0
@@ -776,8 +867,8 @@ impl Searcher {
                     best_pv = line;
                     // The strategy proves mate by this ply, not its shortest distance.
                     bound = SearchBound::Lower;
-                    if let Some(proved) = traces.proved_root_mate.as_deref_mut() {
-                        *proved = true;
+                    if let Some(result) = traces.root_mate_result.as_deref_mut() {
+                        result.proved_win = true;
                     }
                     break;
                 }
