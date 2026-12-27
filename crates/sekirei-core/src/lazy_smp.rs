@@ -743,11 +743,7 @@ impl LazySmpSearcher {
         let cooperative =
             (self.workers == 2 || multi) && self.flags & LAZY_ROOT_SPLIT != 0 && self.share_tt;
         let participants = if cooperative { 1 } else { self.workers };
-        let results: Vec<(
-            SearchInfo,
-            Option<(SearchDiagnosticsSnapshot, TtReuseSnapshot)>,
-            bool,
-        )> = (0..participants)
+        let results: Vec<_> = (0..participants)
             .into_par_iter()
             .map(|index| {
                 let mut worker_board = board.clone();
