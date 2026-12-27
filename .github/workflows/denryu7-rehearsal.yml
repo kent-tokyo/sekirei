@@ -7,7 +7,11 @@ on:
         description: Git ref of the CSA client to rehearse
         type: string
         required: true
-        default: 4f39d0c49d054e583d2ae21167fc62f95327f126
+        default: 3016b0537dd7c963079ec612d429d2058607c476
+      ponder:
+        description: Exercise search reuse after a matched reply
+        type: boolean
+        default: true
   pull_request:
     paths:
       - .github/workflows/denryu7-rehearsal.yml
@@ -29,8 +33,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          # This revision waits for the referee when Max_Moves is reached.
-          ref: ${{ inputs.client_ref || '4f39d0c49d054e583d2ae21167fc62f95327f126' }}
+          # This revision can continue pondering after a matched reply.
+          ref: ${{ inputs.client_ref || '3016b0537dd7c963079ec612d429d2058607c476' }}
           path: candidate
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -59,6 +63,7 @@ jobs:
         timeout-minutes: 85
         env:
           CSA_PASSWORD: local
+          PONDER: ${{ github.event_name == 'pull_request' || inputs.ponder }}
         run: |
           out="$RUNNER_TEMP/denryu7"
           mkdir -p "$out"
@@ -80,11 +85,16 @@ jobs:
             --output "$out/referee" > "$out/referee.log" 2>&1 &
           referee=$!
 
+          ponder_args=()
+          if [[ "$PONDER" == true ]]; then
+            ponder_args+=(--ponder)
+          fi
+
           clients=()
           for user in sekirei-a sekirei-b; do
             scripts/run_tournament_client.sh "$out/$user" \
               --server 127.0.0.1 --port "$port" --user "$user" \
-              --weights "$RUNNER_TEMP/r6.bin" --threads 1 --hash 64 --max-games 2 \
+              --weights "$RUNNER_TEMP/r6.bin" --threads 1 --hash 64 --max-games 2 "${ponder_args[@]}" \
               --status-file "$out/$user-status.json" > "$out/$user-console.log" 2>&1 &
             clients+=("$!")
           done
@@ -103,13 +113,14 @@ jobs:
             wait "$client"
           done
 
-          python - "$out" <<'PY'
+          python - "$out" "$PONDER" <<'PY'
           import json
           import re
           from pathlib import Path
           import sys
 
           out = Path(sys.argv[1])
+          ponder = sys.argv[2] == "true"
           referee = out / "referee"
           summary = json.loads((referee / "summary.json").read_text())
           assert summary["preset"] == "denryu7", summary
@@ -145,6 +156,7 @@ jobs:
               black_by_game[game_id] = game["black"]
           assert len(referee_records) == 2
 
+          ponder_reuse = {}
           for name in ("sekirei-a", "sekirei-b"):
               client = out / name
               status = json.loads((out / f"{name}-status.json").read_text())
@@ -154,6 +166,7 @@ jobs:
               manifest = json.loads(manifest_path.read_text())
               assert manifest["evaluation"] == "nnue" and manifest["weights"]["active"], manifest
               assert (manifest["threads"], manifest["hash_mb"], manifest["fv_scale"]) == (1, 64, 24)
+              assert manifest["ponder"] == ("enabled" if ponder else "disabled"), manifest
               records = {}
               for record in (client / "records").glob("game_*.csa"):
                   text = record.read_text()
@@ -163,6 +176,20 @@ jobs:
                   assert f"N{color}{name}" in text.splitlines(), record
                   records[game_id] = move_pattern.findall(text)
               assert records == referee_records, name
+              log = (client / "client.log").read_text()
+              _, *games = re.split(r"^\[csa\] << START:(.+)$", log, flags=re.MULTILINE)
+              assert games[::2] == [first["game_id"], second["game_id"]], name
+              reuse = "[csa] used the ponder search for the matched reply"
+              ponder_reuse[name] = {
+                  game_id: {
+                      "color": "black" if black_by_game[game_id] == name else "white",
+                      "reused_searches": lines.splitlines().count(reuse),
+                  }
+                  for game_id, lines in zip(games[::2], games[1::2], strict=True)
+              }
+          (out / "ponder-reuse.json").write_text(json.dumps(ponder_reuse, indent=2) + "\n")
+          for games in ponder_reuse.values():
+              assert all((game["reused_searches"] > 0) == ponder for game in games.values()), ponder_reuse
           print(json.dumps(summary["games"], ensure_ascii=False))
           PY
 
