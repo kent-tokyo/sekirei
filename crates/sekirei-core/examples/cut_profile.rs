@@ -58,7 +58,10 @@ fn main() {
                 None
             } else if let Some(body) = line.strip_prefix("position ") {
                 Some(body.to_owned())
-            } else if line == "startpos" || line.starts_with("sfen ") {
+            } else if line == "startpos"
+                || line.starts_with("startpos ")
+                || line.starts_with("sfen ")
+            {
                 Some(line.to_owned())
             } else {
                 Some(format!("sfen {line}"))
@@ -92,6 +95,8 @@ fn main() {
     let mut qsearch = [0u64; 10];
     let mut elapsed_ns = 0u128;
     let mut decisions = Vec::with_capacity(positions.len());
+    #[cfg(feature = "tune")]
+    let mut research = Vec::with_capacity(positions.len());
     for body in &positions {
         let (mut board, history) = parse_position_cmd_with_history(body).expect("parse");
         let diagnostics = Arc::new(SearchDiagnostics::new());
@@ -197,12 +202,36 @@ fn main() {
         for i in 0..qsearch.len() {
             qsearch[i] += q[i];
         }
+        #[cfg(feature = "tune")]
+        research.push(diagnostics.v2_research());
     }
     let total: u64 = cuts.iter().flatten().sum();
     let labels = [
         "1", "2", "3", "4", "5-6", "7-8", "9-12", "13-16", "17-32", "33+",
     ];
     if json {
+        #[cfg(feature = "tune")]
+        let research_fields = format!(
+            ",\"v2_research\":[{}]",
+            research
+                .iter()
+                .map(|s| {
+                    let root = s
+                        .root_move_nodes
+                        .iter()
+                        .map(|(depth, mv, nodes)| format!("[{depth},{mv:?},{nodes}]"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    format!(
+                        "{{\"tt_move\":{:?},\"singular\":{:?},\"probcut\":{:?},\"child_tt\":{:?},\"root_move_nodes\":[{root}]}}",
+                        s.tt_move, s.singular, s.probcut, s.child_tt
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        #[cfg(not(feature = "tune"))]
+        let research_fields = "";
         #[cfg(feature = "tune")]
         let pruning = format!(
             ",\"v2_move_pruning\":{{\"late_move\":{},\"tactical_futility\":{},\"tactical_see\":{},\"quiet_history\":{},\"quiet_futility\":{},\"quiet_see\":{}}}",
@@ -216,7 +245,7 @@ fn main() {
         #[cfg(not(feature = "tune"))]
         let pruning = "";
         println!(
-            "{{\"schema\":\"sekirei.search-tree-profile.v1\",\"evaluator\":\"{evaluator}\",\"positions\":{},\"depth\":{depth},\"elapsed_ns\":{elapsed_ns},\"decisions\":{:?},\"nodes\":{nodes},\"alpha_beta_calls\":{ab},\"quiescence_calls\":{qs},\"static_evaluations\":{evals},\"cutoffs\":{total},\"fail_low_nodes\":{fail_low},\"loop_nodes\":{:?},\"pv_calls\":{pv_calls},\"loop_by_window\":{:?},\"searched_by_window\":{:?},\"research\":{:?},\"move_stages\":{:?},\"searched_checks\":{:?},\"exits\":{:?},\"qsearch\":{:?},\"depth_table\":{:?},\"cut_histogram\":{:?},\"move_kinds\":{:?},\"v2_nodes\":{:?},\"tt_probes\":{:?},\"tt_quiet_cut\":{:?}{pruning}}}",
+            "{{\"schema\":\"sekirei.search-tree-profile.v1\",\"evaluator\":\"{evaluator}\",\"positions\":{},\"depth\":{depth},\"elapsed_ns\":{elapsed_ns},\"decisions\":{:?},\"nodes\":{nodes},\"alpha_beta_calls\":{ab},\"quiescence_calls\":{qs},\"static_evaluations\":{evals},\"cutoffs\":{total},\"fail_low_nodes\":{fail_low},\"loop_nodes\":{:?},\"pv_calls\":{pv_calls},\"loop_by_window\":{:?},\"searched_by_window\":{:?},\"research\":{:?},\"move_stages\":{:?},\"searched_checks\":{:?},\"exits\":{:?},\"qsearch\":{:?},\"depth_table\":{:?},\"cut_histogram\":{:?},\"move_kinds\":{:?},\"v2_nodes\":{:?},\"tt_probes\":{:?},\"tt_quiet_cut\":{:?}{pruning}{research_fields}}}",
             positions.len(),
             decisions,
             loops,
@@ -235,6 +264,10 @@ fn main() {
             ttq,
         );
         return;
+    }
+    #[cfg(feature = "tune")]
+    for (index, stats) in research.iter().enumerate() {
+        println!("position {} v2_research: {stats:?}", index + 1);
     }
     println!(
         "positions {} depth {depth} nodes/pos {} ab/pos {} cutoffs {total} fail-low nodes {fail_low} loop nodes without/with TT move {}/{}",
