@@ -530,7 +530,9 @@ impl Tt {
         if mode & 2 != 0 && entry.mv.is_none() {
             data = (data & !MOVE_BITS) | (existing & MOVE_BITS);
         }
-        Some(data | if mode == 0 { 0 } else { generation })
+        data |= if mode == 0 { 0 } else { generation };
+        // A matching key and identical payload need no new publication.
+        (data != existing).then_some(data)
     }
 
     #[inline]
@@ -606,12 +608,16 @@ impl Tt {
                 stats.collision_overwrites.fetch_add(1, Ordering::Relaxed);
             }
         }
+        let existing_depth = ((existing_data >> 25) & 0x7F) as u8;
+        if same_hash && entry.depth < existing_depth {
+            if let Some(stats) = &self.write_stats {
+                stats.shallower_rejections.fetch_add(1, Ordering::Relaxed);
+            }
+            return false;
+        }
+        let data = pack(&entry) | flags;
         if same_hash {
-            let existing_depth = ((existing_data >> 25) & 0x7F) as u8;
-            if entry.depth < existing_depth {
-                if let Some(stats) = &self.write_stats {
-                    stats.shallower_rejections.fetch_add(1, Ordering::Relaxed);
-                }
+            if data == existing_data {
                 return false;
             }
             if entry.depth == existing_depth
@@ -620,12 +626,7 @@ impl Tt {
                 stats.equal_depth_overwrites.fetch_add(1, Ordering::Relaxed);
             }
         }
-        let data = pack(&entry) | flags;
-        slot.data.store(data, Ordering::Relaxed);
-        slot.key.store(key_hash ^ data, Ordering::Relaxed);
-        if let Some(stats) = &self.write_stats {
-            stats.committed.fetch_add(1, Ordering::Relaxed);
-        }
+        self.write(slot, key_hash, data);
         true
     }
 

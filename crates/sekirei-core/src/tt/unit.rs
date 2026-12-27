@@ -369,6 +369,27 @@ fn depth_preferred_store_keeps_deeper_entry_and_accepts_deeper_replacement() {
 }
 
 #[test]
+fn identical_entry_is_not_republished_but_pv_and_generation_updates_are() {
+    for layout in 0..=3 {
+        let stats = Arc::new(TtWriteStats::default());
+        let tt = Tt::new_with_layout(1, Some(stats.clone()), layout);
+        let hash = 0x55aa_1234;
+        let exact = entry(8, Bound::Exact, None);
+        assert!(tt.store_pv_with_result(hash, exact, false));
+        assert!(!tt.store_pv_with_result(hash, exact, false));
+        assert!(tt.store_pv_with_result(hash, exact, true));
+        assert!(!tt.store_pv_with_result(hash, exact, true));
+        assert!(tt.probe_pv(hash).unwrap().1);
+        assert_eq!(stats.snapshot().committed, 2);
+
+        tt.new_search();
+        assert_eq!(tt.store_pv_with_result(hash, exact, true), layout != 0);
+        assert_eq!(stats.snapshot().committed, if layout == 0 { 2 } else { 3 });
+        assert_eq!(stats.snapshot().attempted, 5);
+    }
+}
+
+#[test]
 fn tracked_store_reports_only_committed_entries() {
     let tt = Tt::new_with_layout(1, None, 0);
     let hash = 0x55aa_1234;
