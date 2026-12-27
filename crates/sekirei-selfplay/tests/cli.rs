@@ -249,6 +249,55 @@ fn restarts_replay_parent_moves_and_keep_their_identity() {
 }
 
 #[test]
+fn variable_budget_reports_each_tier_and_excludes_light_rows() {
+    let dir = scratch("variable-budget");
+    let out = dir.join("variable.tsv");
+    let options = [
+        "--games",
+        "4",
+        "--seed",
+        "2",
+        "--depth",
+        "2",
+        "--nodes",
+        "1200",
+        "--max-ply",
+        "40",
+        "--hash-mb",
+        "1",
+        "--variable-nodes",
+    ];
+    let (rows, _) = gensfen(&out, &options);
+    let sidecar = dir.join("variable.tsv.diagnostics.jsonl");
+    let text = std::fs::read_to_string(&sidecar).unwrap();
+    let mut searched = [0; 3];
+    let mut retained = 0;
+    for line in text.lines() {
+        let game: serde_json::Value = serde_json::from_str(line).unwrap();
+        for (i, (name, limit)) in [("light", 200), ("normal", 1200), ("deep", 3600)]
+            .into_iter()
+            .enumerate()
+        {
+            let totals = &game["budgets"][name];
+            let samples = totals["searched"].as_u64().unwrap();
+            searched[i] += samples;
+            assert_eq!(totals["requested_nodes"], samples * limit);
+            assert!(totals["depth_completed"].as_u64().unwrap() <= samples);
+            retained += totals["retained"].as_u64().unwrap();
+        }
+        assert_eq!(game["budgets"]["light"]["retained"], 0);
+        assert_eq!(game["budgets"]["fixed"]["searched"], 0);
+    }
+    assert!(searched.into_iter().all(|count| count > 0));
+    assert_eq!(retained as usize, rows.lines().count());
+    let mut resume = options.to_vec();
+    resume.extend(["--resume", "--threads", "2"]);
+    assert_eq!(gensfen(&out, &resume).0, rows);
+    assert_eq!(std::fs::read_to_string(sidecar).unwrap(), text);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn packs_and_checks_with_a_network() {
     let dir = scratch("pack");
     let weights = dir.join("nn.bin");

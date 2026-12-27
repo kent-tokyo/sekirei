@@ -125,6 +125,21 @@ Use the same `--restart-pool` in both arms. Pass the corresponding
 supplies 6% middle-game and 4% late-game starts in each arm. Pass the child
 sidecars to the split script through repeated `--lineage` options.
 
+For the variable-budget comparison, run the same generator and teacher twice
+with `--nodes 12000`. Use `--record-games` in the fixed arm and
+`--variable-nodes` in the other. Both write the per-game budget totals. The
+variable arm requests 2,000, 12,000 or 36,000 nodes with probabilities 70%,
+20% and 10%, respectively, and emits labels from the two deeper tiers.
+The report's node counts cover the primary move search.
+
+Record user plus system CPU time for each arm, then run
+`summarize_gensfen_diagnostics.py DATA.diagnostics.jsonl --training-rows DATA --cpu-seconds SECONDS`.
+The report includes actual and requested nodes, depth cap completion, and
+unique training rows per CPU second. Compare weights trained using equal
+generation CPU budgets and the same training recipe before adopting the
+schedule.
+
+
 
 
 For JSONL ingestion without training:
