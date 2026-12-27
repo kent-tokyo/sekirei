@@ -2097,6 +2097,12 @@ fn node(
         && !(tt_hit && tt_depth >= depth - 3 && tt_score < pc_beta)
         && static_eval != NO_EVAL
     {
+        #[cfg(feature = "tune")]
+        let probcut = state.counters().map(|c| &c.v2_research.probcut);
+        #[cfg(feature = "tune")]
+        if let Some(counters) = probcut {
+            counters[0].fetch_add(1, Ordering::Relaxed);
+        }
         // The losing-tactical list is free until the move loop: use it here.
         let caps = &mut lists.2;
         caps.clear();
@@ -2116,6 +2122,10 @@ fn node(
             d.ss[i].capture = true;
             let (tok, child_check, child_history) = play(board, m, history);
             d.ss[i + 1].in_check = child_check;
+            #[cfg(feature = "tune")]
+            if let Some(counters) = probcut {
+                counters[1].fetch_add(1, Ordering::Relaxed);
+            }
             let mut v = -qs(
                 state,
                 board,
@@ -2127,6 +2137,10 @@ fn node(
                 &child_history,
             );
             if v >= pc_beta {
+                #[cfg(feature = "tune")]
+                if let Some(counters) = probcut {
+                    counters[2].fetch_add(1, Ordering::Relaxed);
+                }
                 v = -search(
                     d,
                     state,
@@ -2145,6 +2159,10 @@ fn node(
                 return 0;
             }
             if v >= pc_beta {
+                #[cfg(feature = "tune")]
+                if let Some(counters) = probcut {
+                    counters[3].fetch_add(1, Ordering::Relaxed);
+                }
                 store_tt_for_search_pv(
                     state,
                     hash,
@@ -2612,6 +2630,10 @@ fn node(
             if state.budget.should_abort() {
                 return 0;
             }
+            #[cfg(feature = "tune")]
+            if let Some(counters) = state.counters() {
+                counters.v2_research.singular[0].fetch_add(1, Ordering::Relaxed);
+            }
             if v < sbeta {
                 let double_margin = p::V2_SE_DBL_PV() * i32::from(pv)
                     - p::V2_SE_DBL_QUIET() * i32::from(!tt_capture);
@@ -2620,6 +2642,10 @@ fn node(
                     + p::V2_SE_TRI_TTPV() * i32::from(tt_pv);
                 ext =
                     1 + i32::from(v < sbeta - double_margin) + i32::from(v < sbeta - triple_margin);
+                #[cfg(feature = "tune")]
+                if let Some(counters) = state.counters() {
+                    counters.v2_research.singular[ext as usize].fetch_add(1, Ordering::Relaxed);
+                }
                 // The other moves of a node with a singular move go deeper too.
                 if !pv && depth < 14 {
                     depth += 1;
@@ -2654,6 +2680,31 @@ fn node(
         d.ss[i].pt = pt;
         d.ss[i].capture = capture;
         let (mut tok, child_check, child_history) = play_main(board, m, history);
+        #[cfg(feature = "tune")]
+        if let Some(c) = state.counters()
+            && !pv
+            && excluded.is_none()
+            && move_count <= 4
+            && depth >= 6
+            && !is_decisive(beta)
+            && child_history.outcome_at_current_position().is_none()
+        {
+            let counts = &c.v2_research.child_tt;
+            counts[0].fetch_add(1, Ordering::Relaxed);
+            if let Some(entry) = state.tt.probe(board.hash()) {
+                counts[1].fetch_add(1, Ordering::Relaxed);
+                if i32::from(entry.depth) >= depth - 1 {
+                    counts[2].fetch_add(1, Ordering::Relaxed);
+                    let score = score_from_tt(entry.score, ply + 1);
+                    if matches!(entry.bound, Bound::Upper | Bound::Exact)
+                        && !is_decisive(score)
+                        && -score >= beta
+                    {
+                        counts[3].fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
         if let Some(c) = state.counters() {
             if move_count > 1 && child_check {
                 c.searched_checks[usize::from(pv)].fetch_add(1, Ordering::Relaxed);
@@ -2915,6 +2966,12 @@ fn node(
 
     // Learn from the result.
     if let Some(bm) = best_move {
+        #[cfg(feature = "tune")]
+        if let Some(c) = state.counters()
+            && let Some(tt) = tt_move
+        {
+            c.v2_research.tt_move[usize::from(tt != bm)].fetch_add(1, Ordering::Relaxed);
+        }
         let bonus = stat_bonus(depth);
         let malus = stat_malus(depth);
         if !is_tactical(board, bm) {

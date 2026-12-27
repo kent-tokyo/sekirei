@@ -39,6 +39,24 @@ bash scripts/check_rust_coverage.sh
 CIでは`sekirei-core`の公開APIをv0.3.73と比較します。
 WASM固有の検証は[WASM README](../crates/sekirei-wasm/README.md)を参照してください。
 
+## TT推薦手・特異延長・ProbCutを測る
+
+```bash
+cargo run --release --locked -p sekirei-core --features tune --example cut_profile -- \
+  "$R6" docs/yardstick/gauge.sfen 20 12 24 --json
+```
+
+`R6`には公開済みのr6のパスを指定します。JSONの`v2_research`は入力局面順です。
+各行にTT推薦手と探索で選んだ手の一致・不一致、特異探索の完了数と延長手数別の件数、
+捕獲手に対するProbCutの試行とカットの件数が入ります。TT推薦手の一致率は
+探索でαを更新したノードから求めます。非PVノードではβカットを起こした手との比較です。
+ProbCutの誤判定率には別途、深い探索との突き合わせが必要です。
+
+子局面TTの集計対象は深さ6以上の非PVノードで実際に探索した序列上位4手です。
+照会数、ヒット数、深さを満たしたヒット数、親でβカットできる向きの境界を持つヒット数を出します。
+`root_move_nodes`は深さと指し手ごとのノード数で、探索窓を広げた再試行や打ち切りまでの作業も合算します。
+追加の集計は`tune`ビルドで診断を指定したときに実行されます。
+
 ## 対局用の高速ビルド
 
 対局・大会用の実行ファイルは、PGO（実行記録を使った最適化）とFat LTOで作れます。
