@@ -546,3 +546,55 @@ fn spec_top_n_zero_uses_the_root_safety_enabled_usi_backend() {
     assert!(root_safety.root_mate_in_one_cache_hits > 0);
     assert!(root_safety.root_mate_blunder_cache_hits > 0);
 }
+
+#[test]
+fn ponder_uses_the_completed_legal_pv_before_the_tt_reply() {
+    use sekirei_core::sfen::{board_to_sfen, move_from_usi};
+
+    let mut board = Board::startpos();
+    let before = board_to_sfen(&board);
+    let before_hash = board.hash();
+    let best = move_from_usi("7g7f", &board).unwrap();
+    let other_root = move_from_usi("2g2f", &board).unwrap();
+    let backend = SearchBackend::speculative(1, 0);
+
+    let token = board.do_move(best);
+    let history = PositionHistory::initial(board.hash());
+    backend.search(
+        &mut board,
+        SearchConfig {
+            max_depth: 3,
+            ..SearchConfig::default()
+        },
+        &history,
+    );
+    let tt_reply = backend
+        .probe_tt(board.hash())
+        .expect("child search stores a TT move");
+    let pv_reply = generate_legal_moves(&mut board)
+        .into_iter()
+        .find(|&candidate| candidate != tt_reply)
+        .expect("the opponent has another legal reply");
+    let mut illegal = move_from_usi("3c3d", &board).unwrap();
+    illegal.to = move_from_usi("8c8d", &board).unwrap().to;
+    assert!(!generate_legal_moves(&mut board).contains(&illegal));
+    board.undo_move(token);
+
+    assert_eq!(
+        report::legal_ponder_move(&backend, &mut board, best, &[best, pv_reply]),
+        Some(pv_reply)
+    );
+    for pv in [
+        &[best, illegal][..],
+        &[other_root, pv_reply][..],
+        &[best][..],
+        &[],
+    ] {
+        assert_eq!(
+            report::legal_ponder_move(&backend, &mut board, best, pv),
+            Some(tt_reply)
+        );
+    }
+    assert_eq!(board.hash(), before_hash);
+    assert_eq!(board_to_sfen(&board), before);
+}

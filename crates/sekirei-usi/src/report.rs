@@ -166,19 +166,30 @@ pub(crate) fn render_pv(
     }
 }
 
-/// Look up a TT ponder reply without ever applying an unvalidated move to the
-/// caller's board.  `bestmove` is checked before this helper is called; the
-/// TT reply itself is still only a cache hint and must be legal in the child
-/// position before it may be emitted to a GUI.
+/// Predict the opponent's reply from the completed principal variation.
+/// A TT hint can supply the reply when the principal variation is unavailable.
+/// The caller validates the root move. Both reply sources are checked on its child.
 pub(crate) fn legal_ponder_move(
     searcher: &SearchBackend,
     board: &mut Board,
     best_move: sekirei_core::mv::Move,
+    pv: &[sekirei_core::mv::Move],
 ) -> Option<sekirei_core::mv::Move> {
+    let pv_reply = pv
+        .strip_prefix(&[best_move])
+        .and_then(|tail| tail.first())
+        .copied();
     let token = board.do_move(best_move);
-    let ponder = searcher
-        .probe_tt(board.hash())
-        .filter(|candidate| generate_legal_moves(board).contains(candidate));
+    let tt_reply = searcher.probe_tt(board.hash());
+    let ponder = if pv_reply.is_some() || tt_reply.is_some() {
+        let legal = generate_legal_moves(board);
+        pv_reply
+            .into_iter()
+            .chain(tt_reply)
+            .find(|reply| legal.contains(reply))
+    } else {
+        None
+    };
     board.undo_move(token);
     ponder
 }
@@ -728,7 +739,7 @@ pub(crate) fn emit_search_result(
     }
     let ponder_token = info
         .best_move
-        .and_then(|m| legal_ponder_move(searcher, board, m));
+        .and_then(|m| legal_ponder_move(searcher, board, m, &info.pv));
     if let Some(pm) = ponder_token {
         println!("bestmove {best} ponder {}", move_to_usi(pm));
     } else {
