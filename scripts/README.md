@@ -152,6 +152,11 @@ set -o pipefail
   mv train.bin.partial train.bin
 ```
 
+For a space-constrained HalfKP training run, use `pack-compact` in place of
+`pack`. The 82-byte records use 48% less space than the 158-byte records.
+`train_halfkp.py` recognizes both formats and reconstructs the same two
+perspectives per batch. Existing packed data can be used in the same run.
+
 
 For the variable-budget comparison, run the same generator and teacher twice
 with `--nodes 12000`. Use `--record-games` in the fixed arm and

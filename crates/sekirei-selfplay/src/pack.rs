@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! halfkp_pack pack  OUT.bin IN.txt...     # training records (one input may be - for stdin)
+//! halfkp_pack pack-compact OUT.bin IN.txt...   # same records in less space
 //! halfkp_pack check NN.bin FV_SCALE IN.txt [N]   # sfen \t engine eval (first N lines)
 //! ```
 //!
@@ -23,6 +24,9 @@
 //! King squares and piece features are the two parts of a HalfKP feature
 //! index (`king * 1548 + piece`) as computed by `sekirei_core::halfkp`, so the
 //! trainer uses exactly the engine's feature mapping. Unused slots hold 1548.
+//! The compact file starts with `SKHKP82\x01` and omits the last 76 bytes
+//! from each record. The opponent's piece features are recoverable by
+//! rotating the board and exchanging friendly and enemy pieces.
 use sekirei_core::board::Board;
 use sekirei_core::color::Color;
 use sekirei_core::halfkp::{PIECE_FEATURES, board_feature, hand_feature};
@@ -31,6 +35,7 @@ use sekirei_core::square::Square;
 use std::io::{BufRead, BufWriter, Write};
 
 const SLOTS: usize = 38;
+const COMPACT_MAGIC: &[u8] = b"SKHKP82\x01";
 const HAND_KINDS: [PieceKind; 7] = [
     PieceKind::Fu,
     PieceKind::Kyou,
@@ -79,25 +84,29 @@ fn features(board: &Board, perspective: Color) -> (u8, [u16; SLOTS]) {
     (king_index, out)
 }
 
-/// Runs the `pack` or `check` command in `args`.
+/// Runs the `pack`, `pack-compact` or `check` command in `args`.
 ///
 /// # Panics
 ///
 /// Panics on a bad command or when a file cannot be read or written.
 pub fn run(args: &[String]) {
     match args.first().map(String::as_str) {
-        Some("pack") => pack(&args[1], &args[2..]),
+        Some("pack") => pack(&args[1], &args[2..], false),
+        Some("pack-compact") => pack(&args[1], &args[2..], true),
         Some("check") => check(&args[1], args[2].parse().unwrap(), &args[3], args.get(4)),
-        _ => panic!("usage: halfkp_pack pack OUT IN... | check NN FV IN [N]"),
+        _ => panic!("usage: halfkp_pack {{pack|pack-compact}} OUT IN... | check NN FV IN [N]"),
     }
 }
 
-fn pack(out: &str, inputs: &[String]) {
+fn pack(out: &str, inputs: &[String], compact: bool) {
     assert!(
         inputs.iter().filter(|path| path.as_str() == "-").count() <= 1,
         "stdin may only be included once"
     );
     let mut w = BufWriter::new(std::fs::File::create(out).expect("output"));
+    if compact {
+        w.write_all(COMPACT_MAGIC).expect("write compact header");
+    }
     let mut records = 0u64;
     let mut skipped = 0u64;
     let stdin = std::io::stdin();
@@ -138,8 +147,13 @@ fn pack(out: &str, inputs: &[String]) {
             rec.extend_from_slice(&(score.clamp(-32_000, 32_000) as i16).to_le_bytes());
             rec.push(k_us);
             rec.push(k_them);
-            for f in f_us.iter().chain(f_them.iter()) {
+            for f in f_us {
                 rec.extend_from_slice(&f.to_le_bytes());
+            }
+            if !compact {
+                for f in f_them {
+                    rec.extend_from_slice(&f.to_le_bytes());
+                }
             }
             w.write_all(&rec).expect("write");
             records += 1;
