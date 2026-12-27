@@ -79,6 +79,7 @@ fn main() {
     let mut loops = [0u64; 2];
     let (mut pv_calls, mut lw, mut sw) = (0u64, [0u64; 2], [0u64; 2]);
     let mut rs = [0u64; 3];
+    let mut quiet_root_order = [0u64; 3];
     let mut stages = [0u64; 4];
     let mut ex = [0u64; 8];
     let mut chk = [0u64; 2];
@@ -95,9 +96,15 @@ fn main() {
     let mut qsearch = [0u64; 10];
     let mut elapsed_ns = 0u128;
     let mut decisions = Vec::with_capacity(positions.len());
+    let compare_quiet_root_order = std::env::var_os("CP_QUIET_ROOT_ORDER").is_some();
     for body in &positions {
         let (mut board, history) = parse_position_cmd_with_history(body).expect("parse");
-        let diagnostics = Arc::new(SearchDiagnostics::new());
+        let diagnostics = SearchDiagnostics::new();
+        let diagnostics = Arc::new(if compare_quiet_root_order {
+            diagnostics.with_quiet_root_order_comparison()
+        } else {
+            diagnostics
+        });
         let searcher = Searcher::with_diagnostics(
             Tt::new(
                 std::env::var("CP_HASH")
@@ -143,6 +150,12 @@ fn main() {
         let r3 = diagnostics.research_counts();
         for i in 0..3 {
             rs[i] += r3[i];
+        }
+        for (total, value) in quiet_root_order
+            .iter_mut()
+            .zip(diagnostics.quiet_root_order_counts())
+        {
+            *total += value;
         }
         let s4 = diagnostics.move_stage_counts();
         for i in 0..4 {
@@ -203,7 +216,7 @@ fn main() {
     ];
     if json {
         println!(
-            "{{\"schema\":\"sekirei.search-tree-profile.v1\",\"evaluator\":\"{evaluator}\",\"positions\":{},\"depth\":{depth},\"elapsed_ns\":{elapsed_ns},\"decisions\":{:?},\"nodes\":{nodes},\"alpha_beta_calls\":{ab},\"quiescence_calls\":{qs},\"static_evaluations\":{evals},\"cutoffs\":{total},\"fail_low_nodes\":{fail_low},\"loop_nodes\":{:?},\"pv_calls\":{pv_calls},\"loop_by_window\":{:?},\"searched_by_window\":{:?},\"research\":{:?},\"move_stages\":{:?},\"searched_checks\":{:?},\"exits\":{:?},\"qsearch\":{:?},\"depth_table\":{:?},\"cut_histogram\":{:?},\"move_kinds\":{:?},\"v2_nodes\":{:?},\"tt_probes\":{:?},\"tt_quiet_cut\":{:?}}}",
+            "{{\"schema\":\"sekirei.search-tree-profile.v1\",\"evaluator\":\"{evaluator}\",\"positions\":{},\"depth\":{depth},\"elapsed_ns\":{elapsed_ns},\"decisions\":{:?},\"nodes\":{nodes},\"alpha_beta_calls\":{ab},\"quiescence_calls\":{qs},\"static_evaluations\":{evals},\"cutoffs\":{total},\"fail_low_nodes\":{fail_low},\"loop_nodes\":{:?},\"pv_calls\":{pv_calls},\"loop_by_window\":{:?},\"searched_by_window\":{:?},\"research\":{:?},\"quiet_root_order\":{quiet_root_order:?},\"move_stages\":{:?},\"searched_checks\":{:?},\"exits\":{:?},\"qsearch\":{:?},\"depth_table\":{:?},\"cut_histogram\":{:?},\"move_kinds\":{:?},\"v2_nodes\":{:?},\"tt_probes\":{:?},\"tt_quiet_cut\":{:?}}}",
             positions.len(),
             decisions,
             loops,
@@ -232,6 +245,10 @@ fn main() {
         loops[1]
     );
     let per = |a: u64, b: u64| a as f64 / b.max(1) as f64;
+    let [compared, changed, reused] = quiet_root_order;
+    println!(
+        "V2 root orders: {compared} fresh model comparisons, {changed} changed, {reused} reused"
+    );
     println!(
         "pv calls/pos {}  loop nodes null/pv {}/{}  moves searched per loop node null {:.2} pv {:.2}",
         pv_calls / positions.len() as u64,

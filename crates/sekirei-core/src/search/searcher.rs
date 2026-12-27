@@ -122,7 +122,7 @@ impl Searcher {
             board.side_to_move,
             None,
         );
-        v2::root_keys(&state, board, moves.as_slice(), None)
+        v2::root_keys(&state, board, moves.as_slice(), None, None)
             .into_iter()
             .filter_map(|(key, mv)| (!v2::is_tactical(board, mv)).then_some((mv, key)))
             .collect()

@@ -143,6 +143,13 @@ order changes on the validation positions. The engine reads the weights from
 the USI `QuietOrderFile` option. Omit the option on the control arm. To profile
 cutoff indices, node count, and speed, run the existing `cut_profile` example
 with and without `CP_QUIET_ORDER=/path/to/quiet-order.txt` on the same positions.
+Set `CP_QUIET_ROOT_ORDER=1` to report fresh V2 root comparisons, changed
+orders, and reused orders. Fresh comparisons use the same scores, TT move,
+tactical moves and safety-filtered legal list with the model bonus removed.
+Counts are taken before root hints and cover the root, with no child-node
+ordering comparisons. Compute the changed fraction over fresh comparisons.
+Leave `CP_QUIET_ROOT_ORDER` unset for speed runs so the comparison sort does
+not affect the observed search time.
 Use the standard SPRT for adoption.
 
 

@@ -1047,12 +1047,24 @@ fn with_data<R>(state: &SearchState, f: impl FnOnce(&mut Data) -> R) -> R {
 /// Root move order from these tables (V2_ROOT): the TT move, winning
 /// tactical moves, quiet moves by history (root-ply history weighted
 /// most; safe checks first), losing tactical moves.
-pub(super) fn order_root(state: &SearchState, board: &Board, moves: &mut [Move], tt: Option<Move>) {
-    let mut keyed = root_keys(state, board, moves, tt);
+pub(super) fn order_root(
+    state: &SearchState,
+    board: &Board,
+    moves: &mut [Move],
+    tt: Option<Move>,
+) -> Option<Vec<Move>> {
+    let mut baseline = (state.counters().is_some_and(|d| d.compare_quiet_root_order)
+        && state.history.quiet_order.get().is_some())
+    .then(|| Vec::with_capacity(moves.len()));
+    let mut keyed = root_keys(state, board, moves, tt, baseline.as_mut());
     keyed.sort_by_key(|&(k, _)| std::cmp::Reverse(k));
     for (slot, (_, m)) in moves.iter_mut().zip(keyed) {
         *slot = m;
     }
+    baseline.map(|mut keys| {
+        keys.sort_by_key(|&(key, _)| std::cmp::Reverse(key));
+        keys.into_iter().map(|(_, mv)| mv).collect()
+    })
 }
 
 pub(super) fn root_keys(
@@ -1060,6 +1072,7 @@ pub(super) fn root_keys(
     board: &Board,
     moves: &[Move],
     tt: Option<Move>,
+    mut baseline: Option<&mut Vec<(i32, Move)>>,
 ) -> Vec<(i32, Move)> {
     with_data(state, |d| {
         let stm = board.side_to_move;
@@ -1068,6 +1081,7 @@ pub(super) fn root_keys(
         moves
             .iter()
             .map(|&m| {
+                let mut bonus = 0;
                 let k = if Some(m) == tt {
                     i32::MAX
                 } else if is_tactical(board, m) {
@@ -1090,11 +1104,14 @@ pub(super) fn root_keys(
                         s += p::V2_CHECK_BONUS();
                     }
                     if let Some(model) = state.history.quiet_order.get() {
-                        s += model.bonus(board, m);
+                        bonus = model.bonus(board, m);
                     }
                     s
                 };
-                (k, m)
+                if let Some(keys) = baseline.as_mut() {
+                    keys.push((k, m));
+                }
+                (k + bonus, m)
             })
             .collect()
     })
