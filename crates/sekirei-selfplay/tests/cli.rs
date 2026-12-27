@@ -376,6 +376,49 @@ fn packs_stdin_identically_to_a_file() {
 }
 
 #[test]
+fn empty_training_rows_do_not_erase_an_existing_run_identity() {
+    let dir = scratch("empty-diagnostic-resume");
+    let out = dir.join("games.tsv");
+    let note = dir.join("games.tsv.args");
+    let diagnostics = dir.join("games.tsv.diagnostics.jsonl");
+    let options = ["--games", "2", "--max-ply", "4", "--diagnostics-every", "1"];
+    let (rows, _) = gensfen(&out, &options);
+    assert!(rows.is_empty());
+    let original_options = std::fs::read(&note).unwrap();
+    let original_games = std::fs::read_to_string(&diagnostics).unwrap();
+    assert_eq!(original_games.lines().count(), 2);
+
+    for (extra, reason) in [
+        (vec!["--resume", "--depth", "3"], "options differ"),
+        (vec![], "new training file"),
+    ] {
+        let output = Command::new(GENSFEN)
+            .args(["--out", out.to_str().unwrap()])
+            .args(options)
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8(output.stderr).unwrap().contains(reason));
+        assert_eq!(std::fs::read(&note).unwrap(), original_options);
+        assert_eq!(
+            std::fs::read_to_string(&diagnostics).unwrap(),
+            original_games
+        );
+    }
+
+    let mut resume = options.to_vec();
+    resume.extend(["--resume", "--games", "3"]);
+    let (rows, _) = gensfen(&out, &resume);
+    assert!(rows.is_empty());
+    let games = std::fs::read_to_string(diagnostics).unwrap();
+    assert_eq!(games.lines().count(), 3);
+    assert!(games.starts_with(&original_games));
+    assert_eq!(std::fs::read(note).unwrap(), original_options);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn packs_and_checks_with_a_network() {
     let dir = scratch("pack");
     let weights = dir.join("nn.bin");
