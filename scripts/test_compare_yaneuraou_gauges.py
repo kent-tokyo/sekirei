@@ -45,11 +45,11 @@ class FixedGaugeComparisonTest(unittest.TestCase):
             baseline = {"engine1_sha256": "old", "options1": ["Threads=1", "FV_SCALE=24"],
                         "byoyomi": 1000, "engine2_sha256": OPPONENT}
             candidate = {**baseline, "engine1_sha256": "new", "options1": [
-                *baseline["options1"], "V2_RED_SCALE=400", f"QuietOrderFile={fingerprint}",
+                *baseline["options1"], "T_V2_RED_SCALE=400", f"QuietOrderFile={fingerprint}",
             ]}
-            declared = ["V2_RED_SCALE=400", f"QuietOrderFile={model}"]
+            declared = ["T_V2_RED_SCALE=400", f"QuietOrderFile={model}"]
             self.assertEqual(checked_option_changes(baseline, candidate, declared), {
-                "V2_RED_SCALE": {"baseline": None, "candidate": "400"},
+                "T_V2_RED_SCALE": {"baseline": None, "candidate": "400"},
                 "QuietOrderFile": {"baseline": None, "candidate": fingerprint},
             })
             with self.assertRaisesRegex(ValueError, "gauge conditions differ: options1"):

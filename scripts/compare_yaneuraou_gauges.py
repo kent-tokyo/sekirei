@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GAUGE = ROOT / "docs/yardstick/gauge.sfen"
 OPPONENT = "83ed10ca6708eda4dd7984096ebdd0adebcee115f4085eb0c003d169a4e5f26c"
 WDL = ("engine1_wins", "draws", "engine2_wins")
-SEARCH_OPTIONS = {"V2_RED_SCALE", "V2_RED_BASE", "V2_RED_NONIMP", "V2_TTPV_R", "V2_CUT_R", "V2_STAT_R"}
+SEARCH_OPTIONS = {"T_V2_RED_SCALE", "T_V2_RED_BASE", "T_V2_RED_NONIMP", "T_V2_TTPV_R", "T_V2_CUT_R", "T_V2_STAT_R"}
 MODEL_OPTIONS = {"QuietOrderFile", "KingZoneFile"}
 
 
