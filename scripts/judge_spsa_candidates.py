@@ -113,8 +113,10 @@ def run_standard(args, name, candidate, opponent):
         for key, value in sorted(params.items()):
             argv.extend((f"--option{number}", f"T_{key}={value}"))
 
-    if previous.is_file():
-        saved = json.loads(previous.read_text(encoding="utf-8"))
+    saved = json.loads(previous.read_text(encoding="utf-8")) if previous.is_file() else None
+    if saved is None or saved["conditions"].get("pair_artifacts") == "zip-records-v1":
+        argv.append("--archive-pairs")
+    if saved is not None:
         if saved["verdict"] in TERMINAL:
             settings = sprt.parse_args([*argv, "--resume"])
             settings.resume = False
