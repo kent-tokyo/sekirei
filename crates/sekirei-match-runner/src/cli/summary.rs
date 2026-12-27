@@ -151,6 +151,9 @@ pub(crate) fn result_summary_text(
     let los = elo::los(e1_wins, draws, e2_wins);
     let diversity = diversity_stats(game_moves);
     let duplicates = duplicate_stats(game_keys);
+    let node_limit = args.nodes_per_move.map_or_else(String::new, |nodes| {
+        format!("  \"nodes_per_move\": {nodes},\n")
+    });
     let entering_rule = match args.entering_king_rule {
         EnteringKingRule::NoEnteringKing => "off",
         EnteringKingRule::CsaRule27 => "csa27",
@@ -158,7 +161,7 @@ pub(crate) fn result_summary_text(
     format!(
         r#"{{
   "status": {status:?},
-  "entering_king_rule": {entering_rule:?},
+{node_limit}  "entering_king_rule": {entering_rule:?},
   "engine1": {e1_label:?},
   "engine1_command": {:?},
   "engine1_args": {:?},
