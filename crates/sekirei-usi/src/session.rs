@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::backend::SearchResult;
 
@@ -16,11 +16,14 @@ pub(crate) struct AbortDeadline {
 
 impl AbortDeadline {
     pub(crate) fn new(abort: &Arc<AtomicBool>, limit: Duration) -> Self {
+        let armed_at = Instant::now();
         let abort = Arc::clone(abort);
         let (cancel, wait) = mpsc::channel();
         let thread = std::thread::spawn(move || {
+            // Starting the watchdog thread can take part of the move budget.
+            let remaining = limit.saturating_sub(armed_at.elapsed());
             if matches!(
-                wait.recv_timeout(limit),
+                wait.recv_timeout(remaining),
                 Err(mpsc::RecvTimeoutError::Timeout)
             ) {
                 abort.store(true, Ordering::Relaxed);

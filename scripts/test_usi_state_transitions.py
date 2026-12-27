@@ -152,9 +152,8 @@ def test_mate_score_is_positive_for_the_current_root_on_both_sides() -> None:
 
 
 def test_ponderhit_mate_score_is_positive_for_the_current_root_on_both_sides() -> None:
-    # Ponderhit cancels the speculative search and starts a real timed search.
-    # Its score must keep the restarted root's side-to-move convention rather
-    # than leaking the ponder generation's state or a GUI-oriented viewpoint.
+    # Ponderhit releases the result of the same root. The USI score uses
+    # the side to move even when the mate proof completed before the hit.
     black_to_move = "k8/2K6/9/9/4R4/9/9/9/9 b - 1"
     white_to_move = "K8/2k6/9/9/4r4/9/9/9/9 w - 1"
     stdout, _ = run_session(
@@ -191,6 +190,23 @@ def test_stop_releases_a_completed_ponder_result_exactly_once() -> None:
     assert len(bestmoves(stdout)) == 1, stdout
     assert len(mate_scores(stdout)) == 1, stdout
     assert "score mate 1" in mate_scores(stdout)[0], stdout
+
+
+def test_position_discards_an_unreleased_ponder_result() -> None:
+    mate_in_one = "k8/2K6/9/9/4R4/9/9/9/9 b - 1"
+    stdout, _ = run_session(
+        setup()
+        + [
+            (f"position sfen {mate_in_one}", 0.0),
+            ("go ponder depth 1", 0.15),
+            ("position startpos", 0.0),
+            ("go depth 2", 0.25),
+            ("quit", 0.0),
+        ]
+    )
+    assert len(bestmoves(stdout)) == 1, stdout
+    assert not mate_scores(stdout), stdout
+    assert len(metrics(stdout)) == 1, stdout
 
 
 def test_multipv_keeps_one_bestmove_and_primary_metrics() -> None:
@@ -281,6 +297,7 @@ if __name__ == "__main__":
     test_mate_score_is_positive_for_the_current_root_on_both_sides()
     test_ponderhit_mate_score_is_positive_for_the_current_root_on_both_sides()
     test_stop_releases_a_completed_ponder_result_exactly_once()
+    test_position_discards_an_unreleased_ponder_result()
     test_multipv_keeps_one_bestmove_and_primary_metrics()
     test_multipv_larger_than_legal_move_count_stays_well_formed()
     test_quit_during_ponder_exits_without_a_duplicate_reply()
