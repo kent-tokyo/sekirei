@@ -22,7 +22,7 @@ use sekirei_core::{
     color::Color,
     entering_king::{EnteringKingRule, check_declaration},
     lazy_smp::{LAZY_DEFAULT_FLAGS, LazySmpSearcher},
-    search::{SearchConfig, SearchInfo, Searcher},
+    search::{AbortDeadline, SearchConfig, SearchInfo, Searcher},
     sfen::{PositionHistory, board_to_sfen},
     time_budget::{
         clock_limits, csa_fischer_bank_reserve_budget_ms,
@@ -1079,15 +1079,30 @@ impl CsaClient {
         config: SearchConfig,
         history: &PositionHistory,
     ) -> SearchInfo {
-        let Some(lazy) = &self.lazy else {
-            return self.searcher.search_with_history(board, config, history);
+        let started = Instant::now();
+        // Join the deadline below before reusing this flag on another turn.
+        let abort = if let Some(lazy) = &self.lazy {
+            lazy.reset_abort_flag();
+            lazy.new_search();
+            lazy.abort_flag()
+        } else {
+            self.searcher.reset_abort_flag();
+            self.searcher.abort_flag()
         };
-        // The main worker leaves the group's stop flag set when it finishes.
-        lazy.reset_abort_flag();
-        lazy.new_search();
-        let group = lazy.search_with_history(board, config, history);
-        let mut info = group.result;
-        info.nodes = group.total_nodes;
+        let deadline = config
+            .time_limit
+            .map(|limit| AbortDeadline::starting_at(&abort, limit, started));
+        let mut info = if let Some(lazy) = &self.lazy {
+            let group = lazy.search_with_history(board, config, history);
+            let mut info = group.result;
+            info.nodes = group.total_nodes;
+            info
+        } else {
+            self.searcher.search_with_history(board, config, history)
+        };
+        if deadline.is_some_and(AbortDeadline::finish) && info.abort_reason == "external_stop" {
+            info.abort_reason = "budget";
+        }
         info
     }
 

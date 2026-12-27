@@ -1,54 +1,13 @@
 //! Lifecycle helpers for the single in-flight USI search generation.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use sekirei_core::search::DeferredSoftLimit;
+use sekirei_core::search::{AbortDeadline, DeferredSoftLimit};
 
 use super::backend::SearchResult;
-
-/// A deadline that cannot survive the search it belongs to. Searchers reuse
-/// their abort flag, so even an early completion must join the watchdog.
-pub(crate) struct AbortDeadline {
-    cancel: mpsc::Sender<()>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl AbortDeadline {
-    pub(crate) fn new(abort: &Arc<AtomicBool>, limit: Duration) -> Self {
-        Self::starting_at(abort, limit, Instant::now())
-    }
-
-    fn starting_at(abort: &Arc<AtomicBool>, limit: Duration, armed_at: Instant) -> Self {
-        let abort = Arc::clone(abort);
-        let (cancel, wait) = mpsc::channel();
-        let thread = std::thread::spawn(move || {
-            // Starting the watchdog thread can take part of the move budget.
-            let remaining = limit.saturating_sub(armed_at.elapsed());
-            if matches!(
-                wait.recv_timeout(remaining),
-                Err(mpsc::RecvTimeoutError::Timeout)
-            ) {
-                abort.store(true, Ordering::Relaxed);
-            }
-        });
-        Self {
-            cancel,
-            thread: Some(thread),
-        }
-    }
-}
-
-impl Drop for AbortDeadline {
-    fn drop(&mut self) {
-        let _ = self.cancel.send(());
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
 
 #[derive(Default)]
 struct PonderState {

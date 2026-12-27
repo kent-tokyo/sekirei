@@ -29,7 +29,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 use crate::board::Board;
-pub use crate::budget::DeferredSoftLimit;
+pub use crate::budget::{AbortDeadline, DeferredSoftLimit};
 use crate::budget::{Budget, active_soft_limit, soft_limit_expired};
 use crate::color::Color;
 use crate::eval::{PIECE_VALUE, evaluate, evaluation_cache_key};
