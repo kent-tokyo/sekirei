@@ -333,7 +333,7 @@ impl CsaClient {
                     return Ok(Some(terminal));
                 }
                 if t_line.starts_with('%') {
-                    if t_line == "%KACHI" {
+                    if is_kachi_event(&t_line) {
                         game.pending_kachi_event = true;
                     } else if let Some(record) = record.as_mut() {
                         record.append(&t_line);
@@ -605,7 +605,7 @@ impl CsaClient {
                     return Ok(Some(GameResult::Aborted));
                 }
                 ServerLine::Event(event) => {
-                    if event == "%KACHI" {
+                    if is_kachi_event(event) {
                         game.pending_kachi_event = true;
                     } else if let Some(record) = record.as_mut() {
                         record.append(event);

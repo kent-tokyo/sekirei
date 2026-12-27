@@ -247,6 +247,15 @@ pub(crate) fn classify_server_line(line: &str) -> ServerLine<'_> {
     }
 }
 
+/// Recognize both bare and timed acknowledgements of an entering-king declaration.
+pub(crate) fn is_kachi_event(line: &str) -> bool {
+    line == "%KACHI"
+        || line
+            .strip_prefix("%KACHI,")
+            .and_then(parse_time_units)
+            .is_some()
+}
+
 /// Return a validated bare CSA move from a server line with an optional
 /// `,T<units>` suffix. Extra fields and malformed time suffixes are protocol
 /// errors rather than ignorable noise.
