@@ -135,6 +135,42 @@ class SplitGensfenByGameTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cyclic"):
                 load_lineage([lineage])
 
+    def test_validation_filters_transpositions_without_joining_unrelated_games(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "rows.tsv"
+            games = ("parent", "child", "other-1", "other-2")
+            shared = "9/9/9/9/4k4/9/9/9/K8"
+            source.write_text("".join(
+                row(shared, "b", 0, 20 + index, game).replace(" - 1\t", f" - {21 + index}\t")
+                + row(f"9/9/9/9/4k4/9/9/9/{index + 1}K{7 - index}", "b", 0, 50, game)
+                for index, game in enumerate(games)
+            ), encoding="utf-8")
+            lineage = root / "lineage.jsonl"
+            lineage.write_text('{"source_game_id":"child","parent_source_game_id":"parent"}\n')
+            train, validation = root / "train.tsv", root / "validation.tsv"
+            args = ([source], train, validation, root / "manifest.json", 0.5, 42, 0, [lineage])
+            with self.assertRaisesRegex(ValueError, "two independent game components"):
+                split_files(*args)
+            report = split_files(*args, exclude_shared_validation_positions=True)
+            train_rows = load_records([train])[0]
+            validation_rows = load_records([validation])[0]
+            train_ids = {record.game_id for record in train_rows}
+            validation_ids = {record.game_id for record in validation_rows}
+            self.assertFalse(train_ids & validation_ids)
+            self.assertEqual(train_ids | validation_ids, set(games))
+            self.assertEqual("parent" in train_ids, "child" in train_ids)
+            self.assertEqual(len(train_rows), 2 * len(train_ids))
+            self.assertEqual(report["validation"]["excluded_training_overlap"], len(validation_ids))
+            self.assertTrue(all(record.sfen.split()[0] != shared for record in validation_rows))
+            self.assertEqual(report["cross_arm_sfen_overlap"], 0)
+
+            source.write_text("".join(row(shared, "b", 0, 20, game) for game in games), encoding="utf-8")
+            saved = (train.read_bytes(), validation.read_bytes())
+            with self.assertRaisesRegex(ValueError, "no positions after filtering"):
+                split_files(*args, exclude_shared_validation_positions=True)
+            self.assertEqual((train.read_bytes(), validation.read_bytes()), saved)
+
     def test_disk_owner_index_matches_in_memory_partition(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
