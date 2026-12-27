@@ -1144,10 +1144,10 @@ impl Solver {
 fn legal_checks(board: &mut Board) -> Vec<Move> {
     let discoverers = discovered_check_candidates(board);
     let check_squares = CheckSquares::new(board);
-    let pseudo = MoveBuffer::pseudo_with_drop_mask(board, check_squares.drop_squares());
+    let pseudo = MoveBuffer::pseudo_check_candidates(board, &check_squares);
     let mut checks = Vec::new();
     for &m in pseudo.as_slice() {
-        let direct = check_squares.gives_direct_check(m);
+        let direct = m.from.is_none() || check_squares.gives_direct_check(m);
         let discovering = m.from.is_some_and(|from| discoverers.contains(from));
         if !direct && !discovering {
             continue;
