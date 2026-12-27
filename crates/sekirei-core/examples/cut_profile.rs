@@ -59,7 +59,7 @@ fn main() {
                 None
             } else if let Some(body) = line.strip_prefix("position ") {
                 Some(body.to_owned())
-            } else if line == "startpos" || line.starts_with("sfen ") {
+            } else if matches!(line.split_whitespace().next(), Some("startpos" | "sfen")) {
                 Some(line.to_owned())
             } else {
                 Some(format!("sfen {line}"))
