@@ -17,17 +17,7 @@ pub(super) fn is_attacked_with_occupancy(
     occupied: Bitboard,
 ) -> bool {
     let square_index = sq.index() as usize;
-    let reverse_color = by.flip().index();
-
-    let step_attackers = (PAWN_ATTACKS[reverse_color][square_index]
-        & board.pieces(by, PieceKind::Fu))
-        | (KNIGHT_ATTACKS[reverse_color][square_index] & board.pieces(by, PieceKind::Kei))
-        | (SILVER_ATTACKS[reverse_color][square_index] & board.pieces(by, PieceKind::Gin))
-        | (GOLD_ATTACKS[reverse_color][square_index] & board.gold_like(by))
-        | (ORTHOGONAL_STEP_ATTACKS[square_index] & board.pieces(by, PieceKind::Uma))
-        | (DIAGONAL_STEP_ATTACKS[square_index] & board.pieces(by, PieceKind::Ryu))
-        | (KING_ATTACKS[square_index] & board.pieces(by, PieceKind::Ou));
-    if !step_attackers.is_empty() {
+    if !step_attackers_to_square(board, sq, by).is_empty() {
         return true;
     }
 
@@ -293,17 +283,32 @@ pub(super) fn attackers_to_square(
     by: Color,
     occupied: Bitboard,
 ) -> Bitboard {
+    step_attackers_to_square(board, sq, by) | slider_attackers_to_square(board, sq, by, occupied)
+}
+
+#[inline]
+pub(super) fn step_attackers_to_square(board: &Board, sq: Square, by: Color) -> Bitboard {
     let square_index = sq.index() as usize;
     let reverse_color = by.flip().index();
-    let mut attackers = (PAWN_ATTACKS[reverse_color][square_index]
-        & board.pieces(by, PieceKind::Fu))
+    (PAWN_ATTACKS[reverse_color][square_index] & board.pieces(by, PieceKind::Fu))
         | (KNIGHT_ATTACKS[reverse_color][square_index] & board.pieces(by, PieceKind::Kei))
         | (SILVER_ATTACKS[reverse_color][square_index] & board.pieces(by, PieceKind::Gin))
         | (GOLD_ATTACKS[reverse_color][square_index] & board.gold_like(by))
         | (ORTHOGONAL_STEP_ATTACKS[square_index] & board.pieces(by, PieceKind::Uma))
         | (DIAGONAL_STEP_ATTACKS[square_index] & board.pieces(by, PieceKind::Ryu))
-        | (KING_ATTACKS[square_index] & board.pieces(by, PieceKind::Ou));
+        | (KING_ATTACKS[square_index] & board.pieces(by, PieceKind::Ou))
+}
 
+/// Return only the sliding attackers under the supplied occupancy.
+#[inline]
+pub(super) fn slider_attackers_to_square(
+    board: &Board,
+    sq: Square,
+    by: Color,
+    occupied: Bitboard,
+) -> Bitboard {
+    let square_index = sq.index() as usize;
+    let mut attackers = Bitboard::EMPTY;
     let lance_direction = match by {
         Color::Black => Direction::S,
         Color::White => Direction::N,

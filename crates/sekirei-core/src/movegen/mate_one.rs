@@ -27,7 +27,6 @@ pub fn mate_in_one(board: &mut Board) -> Option<Move> {
     // Our attacks on the squares next to the king: step pieces through the
     // reverse attack tables, and each slider's rays computed once, instead
     // of a full attacker scan per square.
-    let reverse = them.index();
     let mut sliders: [(Square, Bitboard); 8] = [(Square::from_index(0), Bitboard::EMPTY); 8];
     let mut slider_count = 0;
     {
@@ -61,17 +60,6 @@ pub fn mate_in_one(board: &mut Board) -> Option<Move> {
         }
     }
     let sliders = &sliders[..slider_count];
-    let step_attackers = |sq: Square| {
-        let i = sq.index() as usize;
-        (PAWN_ATTACKS[reverse][i] & board.pieces(us, PieceKind::Fu))
-            | (KNIGHT_ATTACKS[reverse][i] & board.pieces(us, PieceKind::Kei))
-            | (SILVER_ATTACKS[reverse][i] & board.pieces(us, PieceKind::Gin))
-            | (GOLD_ATTACKS[reverse][i] & board.gold_like(us))
-            | (ORTHOGONAL_STEP_ATTACKS[i] & board.pieces(us, PieceKind::Uma))
-            | (DIAGONAL_STEP_ATTACKS[i] & board.pieces(us, PieceKind::Ryu))
-            | (KING_ATTACKS[i] & board.pieces(us, PieceKind::Ou))
-    };
-
     // Squares next to the king that we attack at least once and at least
     // twice, gathered piece by piece: few pieces are close enough to step
     // onto them, so this is much cheaper than asking for each square.
@@ -121,13 +109,15 @@ pub fn mate_in_one(board: &mut Board) -> Option<Move> {
     let mut move_squares = attacked & twice;
     let mut single = attacked.and_not(twice);
     while let Some(sq) = single.pop_lsb() {
-        let mut attackers = step_attackers(sq);
+        let mut attackers = step_attackers_to_square(board, sq, us);
         for &(from, attacks) in sliders {
             if attacks.contains(sq) {
                 attackers.set(from);
             }
         }
-        if !(attackers_to_square(board, sq, us, occ & !attackers) & !attackers).is_empty() {
+        // Step attacks do not depend on occupancy and are already in
+        // attackers. Removing the mover can only expose a sliding attack.
+        if !(slider_attackers_to_square(board, sq, us, occ & !attackers) & !attackers).is_empty() {
             move_squares.set(sq);
         }
     }
