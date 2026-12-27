@@ -298,6 +298,35 @@ fn variable_budget_reports_each_tier_and_excludes_light_rows() {
 }
 
 #[test]
+fn requested_node_totals_support_the_full_per_position_limit() {
+    let dir = scratch("large-node-cap");
+    let out = dir.join("large.tsv");
+    let limit = u64::MAX.to_string();
+    let options = [
+        "--games",
+        "1",
+        "--depth",
+        "1",
+        "--nodes",
+        &limit,
+        "--max-ply",
+        "12",
+        "--seed",
+        "1",
+        "--hash-mb",
+        "1",
+        "--record-games",
+    ];
+    gensfen(&out, &options);
+    let sidecar = std::fs::read_to_string(dir.join("large.tsv.diagnostics.jsonl")).unwrap();
+    let game: serde_json::Value = serde_json::from_str(sidecar.trim()).unwrap();
+    assert_eq!(game["budgets"]["fixed"]["searched"], 4);
+    let total = 4 * u128::from(u64::MAX);
+    assert!(sidecar.contains(&format!("\"requested_nodes\":{total},")));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn packs_and_checks_with_a_network() {
     let dir = scratch("pack");
     let weights = dir.join("nn.bin");
