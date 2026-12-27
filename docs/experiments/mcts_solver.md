@@ -20,3 +20,6 @@ cargo run --release --locked -p sekirei-core --example mcts_fixed_budget_diagnos
 公開r6と尺度24を使用します。通常のMCTS、DFPNを併用するMCTS、Alpha-Betaの
 指し手、経過時間と仕事量を表示します。MCTSの木のノード数、DFPNの訪問数、Alpha-Betaの
 訪問数は別々に記録します。
+未決着の局面では、ソルバーが選んだ一手を指し、部分木を引き継いだ探索と
+新しい木で始めた探索を同じ設定で実行します。引き継いだルートの訪問数と、
+各探索が実行したシミュレーション数を確認できます。

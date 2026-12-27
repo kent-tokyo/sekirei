@@ -1,4 +1,4 @@
-//! Emit a deterministic, fixed-budget comparison for the two MCTS pilots.
+//! Compare the MCTS pilots and optionally the solver and Alpha-Beta search.
 
 use sekirei_core::board::Board;
 use sekirei_core::mcts::{
@@ -6,7 +6,9 @@ use sekirei_core::mcts::{
     TreeMctsConfig, UniformPolicy,
 };
 use sekirei_core::search::{SearchConfig, Searcher};
-use sekirei_core::sfen::PositionHistory;
+use sekirei_core::sfen::{
+    PositionHistory, board_to_sfen, move_to_usi, parse_position_cmd_with_history,
+};
 use sekirei_core::tt::Tt;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -84,16 +86,12 @@ fn main() {
     }
     for repeat in 1..=3 {
         for (position, board) in &boards {
+            let start = Instant::now();
             let tree =
                 TreeMcts::default().search(board, tree_config, &UniformPolicy, &MaterialValue);
-            let shared = SharedTreeMcts::default().search(
-                board,
-                shared_config,
-                &UniformPolicy,
-                &MaterialValue,
-            );
+            let timing = timing_suffix(compare_solver, start);
             println!(
-                "repeat={repeat} position={position} mode=TreeMcts simulations={} max_depth={} nodes={} score={} best_move={:?} value_cache_hits={}",
+                "repeat={repeat} position={position} mode=TreeMcts simulations={} max_depth={} nodes={} score={} best_move={:?} value_cache_hits={}{timing}",
                 tree.simulations,
                 max_depth,
                 tree.nodes,
@@ -101,8 +99,16 @@ fn main() {
                 tree.best_move,
                 tree.value_cache_hits
             );
+            let start = Instant::now();
+            let shared = SharedTreeMcts::default().search(
+                board,
+                shared_config,
+                &UniformPolicy,
+                &MaterialValue,
+            );
+            let timing = timing_suffix(compare_solver, start);
             println!(
-                "repeat={repeat} position={position} mode=SharedTreeMcts simulations={} max_depth={} nodes={} score={} best_move={:?} transposition_hits={}",
+                "repeat={repeat} position={position} mode=SharedTreeMcts simulations={} max_depth={} nodes={} score={} best_move={:?} transposition_hits={}{timing}",
                 shared.simulations,
                 max_depth,
                 shared.nodes,
@@ -117,6 +123,14 @@ fn main() {
     }
 }
 
+fn timing_suffix(enabled: bool, start: Instant) -> String {
+    if enabled {
+        format!(" nanos={}", start.elapsed().as_nanos())
+    } else {
+        String::new()
+    }
+}
+
 fn compare_with_solver(
     board: &Board,
     tree: TreeMctsConfig,
@@ -128,20 +142,47 @@ fn compare_with_solver(
     let mut solver = SolverMcts::new(board.clone(), history.clone(), UniformPolicy, MaterialValue)
         .expect("matching initial history");
     let abort = AtomicBool::new(false);
+    let config = SolverMctsConfig {
+        tree,
+        ..SolverMctsConfig::default()
+    };
     let start = Instant::now();
-    let result = solver.search(
-        SolverMctsConfig {
-            tree,
-            ..SolverMctsConfig::default()
-        },
-        &abort,
-    );
+    let result = solver.search(config, &abort);
     let nanos = start.elapsed().as_nanos();
     let tree = result.tree;
     println!(
         "repeat={repeat} position={position} mode=SolverMcts simulations={} tree_nodes={} dfpn_nodes={} outcome={:?} score={} best_move={:?} nanos={nanos}",
         tree.simulations, tree.nodes, result.mate_nodes, result.outcome, tree.score, tree.best_move,
     );
+    if result.outcome.is_none()
+        && let Some(mv) = tree.best_move
+    {
+        let next = format!("sfen {} moves {}", board_to_sfen(board), move_to_usi(mv));
+        let (next_board, next_history) =
+            parse_position_cmd_with_history(&next).expect("solver move is legal");
+        assert!(solver.advance(mv));
+        let mut fresh = SolverMcts::new(next_board, next_history, UniformPolicy, MaterialValue)
+            .expect("matching advanced history");
+        for (mode, search) in [
+            ("SolverMctsReused", &mut solver),
+            ("SolverMctsFresh", &mut fresh),
+        ] {
+            let start = Instant::now();
+            let result = search.search(config, &abort);
+            let nanos = start.elapsed().as_nanos();
+            println!(
+                "repeat={repeat} position={position} mode={mode} previous_move={} reused_visits={} simulations={} tree_nodes={} dfpn_nodes={} outcome={:?} score={} best_move={:?} nanos={nanos}",
+                move_to_usi(mv),
+                result.reused_visits,
+                result.tree.simulations,
+                result.tree.nodes,
+                result.mate_nodes,
+                result.outcome,
+                result.tree.score,
+                result.tree.best_move,
+            );
+        }
+    }
     let mut board = board.clone();
     let result = Searcher::new(Tt::new(64)).search_with_history(
         &mut board,
