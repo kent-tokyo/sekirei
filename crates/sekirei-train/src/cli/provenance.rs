@@ -81,6 +81,8 @@ pub(crate) struct OpeningBookManifest<'a> {
     pub(crate) build_config_fingerprint: u64,
     pub(crate) observation_count: usize,
     pub(crate) retained_state_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) outcome_rejected_actions: Option<usize>,
     pub(crate) output_sha256: &'a str,
 }
 
@@ -105,6 +107,8 @@ pub(crate) struct OpeningBookParameters<'a> {
     pub(crate) min_rate: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) max_rating_gap: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) min_outcomes: Option<u64>,
     pub(crate) max_ply: usize,
     pub(crate) min_count: u64,
     pub(crate) output_format: &'a str,
