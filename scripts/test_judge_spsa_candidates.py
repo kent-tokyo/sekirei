@@ -73,8 +73,8 @@ class FinalistTest(unittest.TestCase):
                 self.assertEqual(run_standard(args, "candidate", {"V2": 3}, {}), ACCEPTED)
             def value(flag):
                 return observed[observed.index(flag) + 1]
-            self.assertEqual(value("--sprt"), "0,5")
-            self.assertEqual(value("--pairs"), "5000")
+            self.assertEqual(value("--sprt"), "0,10")
+            self.assertEqual(value("--pairs"), "10000")
             self.assertEqual(value("--byoyomi"), "200")
             common = [observed[i + 1] for i, item in enumerate(observed) if item == "--option-both"]
             self.assertIn(f"EvalFile={args.eval_file.resolve()}", common)
