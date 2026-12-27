@@ -2,6 +2,35 @@
 
 use super::*;
 
+#[derive(Default)]
+struct IterationTiming {
+    elapsed: std::time::Duration,
+    previous_cost: std::time::Duration,
+}
+
+impl IterationTiming {
+    /// Estimate the next iteration from growth between the last two
+    /// completed iterations. Disregard tiny or shrinking samples, bound the
+    /// estimated growth to 3× and require a 25% miss before giving up.
+    fn next_exceeds_deadline(
+        &mut self,
+        elapsed: std::time::Duration,
+        hard_limit: std::time::Duration,
+    ) -> bool {
+        let cost = elapsed.saturating_sub(self.elapsed);
+        self.elapsed = elapsed;
+        let previous = std::mem::replace(&mut self.previous_cost, cost);
+        if previous.as_millis() < 2 || cost < previous || elapsed < hard_limit / 2 {
+            return false;
+        }
+        let cost_us = cost.as_micros();
+        let estimated_us =
+            (cost_us.saturating_mul(cost_us) / previous.as_micros()).min(cost_us * 3);
+        let remaining_us = hard_limit.saturating_sub(elapsed).as_micros();
+        estimated_us * 4 > remaining_us * 5
+    }
+}
+
 /// TM_MODE 1: whether to stop after a completed iteration. The soft limit
 /// is scaled by the best move's stability (`TM_STAB_MAX` percent after a
 /// change, `TM_STAB_STEP` less per further unchanged iteration, at least
@@ -542,6 +571,16 @@ impl Searcher {
         // the previous iteration's score.
         let mut stable_iters = 0u32;
         let mut prev_score: Option<i32> = None;
+        let prediction_limit = if p::TM_PREDICT_ITERATION() != 0
+            && root_move.is_none()
+            && config.multi_pv.max(1) == 1
+            && config.node_limit.is_none()
+        {
+            config.time_limit
+        } else {
+            None
+        };
+        let mut iteration_timing = IterationTiming::default();
         // Capture the invocation token once. A helper from an earlier `go`
         // retains its old token and therefore cannot publish into this one.
         let root_hint_generation = self
@@ -752,6 +791,18 @@ impl Searcher {
             if stop {
                 break;
             }
+            if let Some(hard_limit) = prediction_limit {
+                let predicted_miss =
+                    iteration_timing.next_exceeds_deadline(state.budget.elapsed(), hard_limit);
+                if predicted_miss
+                    && depth >= 6
+                    && root_bound == SearchBound::Exact
+                    && stable_iters >= 2
+                    && prev_score.is_some_and(|previous| score >= previous)
+                {
+                    break;
+                }
+            }
             prev_best = best_move;
             prev_score = Some(score);
         }
@@ -790,5 +841,30 @@ impl Searcher {
             aborted,
             abort_reason: state.budget.abort_reason(),
         }
+    }
+}
+
+#[cfg(test)]
+mod iteration_timing_tests {
+    use super::IterationTiming;
+    use std::time::Duration;
+
+    #[test]
+    fn prediction_requires_enough_data_and_a_clear_deadline_miss() {
+        let ms = Duration::from_millis;
+        let limit = ms(200);
+        let mut timing = IterationTiming::default();
+        assert!(!timing.next_exceeds_deadline(ms(30), limit));
+        assert!(!timing.next_exceeds_deadline(ms(80), limit));
+        assert!(timing.next_exceeds_deadline(ms(145), limit));
+
+        let mut timing = IterationTiming::default();
+        assert!(!timing.next_exceeds_deadline(ms(40), limit));
+        assert!(!timing.next_exceeds_deadline(ms(100), limit));
+        assert!(!timing.next_exceeds_deadline(ms(140), limit));
+
+        let mut timing = IterationTiming::default();
+        assert!(!timing.next_exceeds_deadline(ms(1), limit));
+        assert!(!timing.next_exceeds_deadline(ms(130), limit));
     }
 }

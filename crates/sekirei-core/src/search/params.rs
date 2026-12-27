@@ -428,6 +428,9 @@ search_params! {
     /// once the best move repeats (0), or at a soft limit scaled by the best
     /// move's stability and the score's fall (1, see `TM_STAB_*`).
     TM_MODE = 1, 0, 1;
+    /// Skip the next iteration when timing estimates put it well past the
+    /// hard deadline and the completed principal move and score are stable.
+    TM_PREDICT_ITERATION = 1, 0, 1;
     /// Soft limit (percent) right after the best move changed (TM_MODE 1).
     TM_STAB_MAX = 130, 50, 300;
     /// Percent less per further iteration with the same best move.
