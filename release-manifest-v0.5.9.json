@@ -1,0 +1,74 @@
+{
+  "schema": "sekirei.release-manifest.v1",
+  "release": "v0.5.9",
+  "commit": "b948cca2ed3c4d27e7b2f80ff5430a5f3bf737f8",
+  "branch_at_release": "main",
+  "candidate_state": "release preparation; tag, GitHub Release, crates.io and npm publication pending",
+  "packages": {
+    "sekirei": "0.5.9",
+    "sekirei-types": "0.5.9",
+    "sekirei-nnue": "0.5.9",
+    "sekirei-core": "0.5.9",
+    "sekirei-stats": "0.5.9",
+    "sekirei-data": "0.5.9",
+    "sekirei-book": "0.5.9",
+    "sekirei-bench": "0.5.9",
+    "sekirei-csa": "0.5.9",
+    "sekirei-match-runner": "0.5.9",
+    "sekirei-train": "0.5.9"
+  },
+  "dependencies": {},
+  "toolchain": "rustc 1.97.0 (2d8144b78 2026-07-07); crates.io workflow uses stable",
+  "binary": {
+    "path": "target/release/sekirei",
+    "sha256": "427ebb50cc469d31230bc6e27910cbe28383c68bea2f9d808c9424425cb136f6"
+  },
+  "publish": {
+    "workflow_run": null,
+    "registry": "crates.io",
+    "status": "planned",
+    "crates": [
+      "sekirei",
+      "sekirei-types",
+      "sekirei-nnue",
+      "sekirei-core",
+      "sekirei-stats",
+      "sekirei-data",
+      "sekirei-book",
+      "sekirei-bench",
+      "sekirei-csa",
+      "sekirei-match-runner",
+      "sekirei-train"
+    ]
+  },
+  "webassembly": {
+    "package": "sekirei-wasm",
+    "version": "0.5.9",
+    "registry": "github-release",
+    "asset": "sekirei-wasm-0.5.9.tgz",
+    "url": "https://github.com/kent-tokyo/sekirei/releases/download/v0.5.9/sekirei-wasm-0.5.9.tgz",
+    "status": "planned",
+    "npm_registry_status": "not_published"
+  },
+  "internal_measurement": {
+    "spec_top_n": 0,
+    "threads": 1,
+    "parallel": 1,
+    "status": "release_preparation",
+    "strength_claim": false,
+    "evaluator": "native USI smoke with material and with nn_r9",
+    "results": "The release-mode USI binary built from preparation commit b948cca2ed3c4d27e7b2f80ff5430a5f3bf737f8 answered usiok and readyok, loaded sekirei-halfkp-r9-v0.5.9.bin without EvalFile from the user data directory and returned a best move. Playing-strength evidence is the standard SPRTs recorded in docs/strength_testing.md (nn_r9 against nn_r8, #413; search changes #379, #406, #407, #409, #410), not this smoke test."
+  },
+  "external_opponents": {
+    "status": "excluded_from_release_evidence",
+    "configuration": "No external engine, evaluator, weights, labels or derived positions were used to train nn_r9 or to tune or accept the search changes; all games were Sekirei against Sekirei with Sekirei's own nets."
+  },
+  "known_limitations": [
+    "Local binary checksum identifies the preparation build, not distributed byte identity or playing strength.",
+    "nn_r9 is a separate v0.5.9 release asset; executables and crates do not embed it. Without it the USI engine uses an installed nn_r8, and otherwise material evaluation.",
+    "nn_r9 was compared with nn_r8 on commit e04e1da at one thread and 200 ms per move; more threads and longer time controls were not measured.",
+    "The search changes were measured with nn_r6, one at a time; their combined effect with nn_r9 was not measured.",
+    "The YaneuraOu gauge was not run for v0.5.9 or nn_r9.",
+    "Parallel search can vary by scheduler; deterministic diagnostics require one thread and SpecTopN=0."
+  ]
+}
