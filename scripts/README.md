@@ -131,12 +131,16 @@ Split own-game positions by game before sampling. Build the
 
 ```sh
 cargo build --locked --release -p sekirei-core --example quiet_order_samples
-target/release/examples/quiet_order_samples "$R6" train-positions.tsv > train-quiet.tsv
-target/release/examples/quiet_order_samples "$R6" validation-positions.tsv > validation-quiet.tsv
+python3 scripts/replay_gensfen_positions.py train-positions.tsv --lineage games.jsonl > train-replay.tsv
+python3 scripts/replay_gensfen_positions.py validation-positions.tsv --lineage games.jsonl > validation-replay.tsv
+target/release/examples/quiet_order_samples "$R6" train-replay.tsv --verify-sfen > train-quiet.tsv
+target/release/examples/quiet_order_samples "$R6" validation-replay.tsv --verify-sfen > validation-quiet.tsv
 python3 scripts/train_quiet_order.py --train train-quiet.tsv \
   --validation validation-quiet.tsv --out quiet-order.txt
 ```
 
+The game records must include the moves recorded by `gensfen --record-games`.
+The sampler replays each prefix and checks the resulting SFEN before searching.
 The example includes positions whose deeper search completes with an exact
 score and a quiet best move. The trainer reports quiet top-3 accuracy and
 order changes on the validation positions. The engine reads the weights from
