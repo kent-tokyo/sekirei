@@ -5,6 +5,7 @@
 //!         [--seed S] [--eval PATH] [--fv-scale F] [--max-ply P] [--hash-mb M]
 //!         [--stop-file PATH] [--threads T] [--diagnostics-every PLY] [--resume]
 //!         [--record-games] [--restart-pool FILE] [--focus-pool FILE]
+//!         [--variable-nodes]
 //! ```
 //!
 //! Each game starts from the initial position, plays `--random-plies` uniformly
@@ -49,6 +50,9 @@
 //! usual opening. A restarted game also records its parent's game ID.
 //! `--focus-pool` supplies positions with an explicit `selected_ply`.
 //! It replaces 6 percentage points of middle starts and 4 of late starts.
+//! `--variable-nodes` uses 1/6, 1, or 3 times the explicit node limit for
+//! 70%, 20%, or 10% of searched moves, respectively. Light searches play
+//! moves and do not generate training rows.
 use sekirei_core::board::Board;
 use sekirei_core::movegen::{generate_legal_moves, is_in_check};
 use sekirei_core::search::{RECURSIVE_SEARCH_STACK_BYTES, SearchConfig, SearchIteration, Searcher};
@@ -113,6 +117,7 @@ struct Args {
     record_games: bool,
     restart_pool: Option<String>,
     focus_pool: Option<String>,
+    variable_nodes: bool,
 }
 
 fn parse_args(argv: &[String]) -> Args {
@@ -134,11 +139,17 @@ fn parse_args(argv: &[String]) -> Args {
         record_games: false,
         restart_pool: None,
         focus_pool: None,
+        variable_nodes: false,
     };
     let mut i = 0;
     while i < argv.len() {
         if argv[i] == "--resume" {
             a.resume = true;
+            i += 1;
+            continue;
+        }
+        if argv[i] == "--variable-nodes" {
+            a.variable_nodes = true;
             i += 1;
             continue;
         }
@@ -179,6 +190,12 @@ fn parse_args(argv: &[String]) -> Args {
         "--focus-pool needs --restart-pool"
     );
     a.record_games |= a.restart_pool.is_some();
+    assert!(
+        !a.variable_nodes
+            || a.nodes
+                .is_some_and(|limit| (6..=u64::MAX / 3).contains(&limit)),
+        "--variable-nodes requires --nodes between 6 and u64::MAX / 3"
+    );
     a
 }
 
@@ -231,6 +248,57 @@ struct PositionDiagnostic {
     iterations: Vec<Iteration>,
 }
 
+#[derive(Clone, Copy)]
+enum BudgetClass {
+    Fixed,
+    Light,
+    Normal,
+    Deep,
+}
+
+impl BudgetClass {
+    fn choose(base: Option<u64>, rng: Option<&mut Rng>) -> (Self, Option<u64>) {
+        let Some(rng) = rng else {
+            return (Self::Fixed, base);
+        };
+        let base = base.expect("validated variable node budget");
+        match rng.below(100) {
+            0..70 => (Self::Light, Some(base / 6)),
+            70..90 => (Self::Normal, Some(base)),
+            _ => (Self::Deep, Some(3 * base)),
+        }
+    }
+}
+
+#[derive(Default, Serialize)]
+struct SearchTotals {
+    // Each position can request a u64 budget, and this total spans a game.
+    requested_nodes: u128,
+    nodes: u64,
+    searched: u64,
+    depth_completed: u64,
+    retained: u64,
+}
+
+#[derive(Default, Serialize)]
+struct BudgetTotals {
+    fixed: SearchTotals,
+    light: SearchTotals,
+    normal: SearchTotals,
+    deep: SearchTotals,
+}
+
+impl BudgetTotals {
+    fn class_mut(&mut self, class: BudgetClass) -> &mut SearchTotals {
+        match class {
+            BudgetClass::Fixed => &mut self.fixed,
+            BudgetClass::Light => &mut self.light,
+            BudgetClass::Normal => &mut self.normal,
+            BudgetClass::Deep => &mut self.deep,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct GameDiagnostic {
     source_game_id: String,
@@ -245,20 +313,28 @@ struct GameDiagnostic {
     restart_ply: Option<u32>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     focused_restart: bool,
+    budgets: BudgetTotals,
+}
+
+#[derive(Default)]
+struct GameOutput {
+    lines: Vec<Line>,
+    samples: Vec<PositionDiagnostic>,
+    moves: Vec<String>,
+    budgets: BudgetTotals,
 }
 
 /// Plays a game and reports its Black-relative result and termination reason.
 fn play_game(
     args: &Args,
     rng: &mut Rng,
-    lines: &mut Vec<Line>,
-    samples: &mut Vec<PositionDiagnostic>,
+    mut budget_rng: Option<Rng>,
     restart: Option<Restart<'_>>,
-    moves: &mut Vec<String>,
+    output: &mut GameOutput,
 ) -> (i32, EndReason) {
     let (mut board, mut history, mut ply) = if let Some(start) = restart {
         let (board, history) = start.replay();
-        moves.extend_from_slice(start.prefix());
+        output.moves.extend_from_slice(start.prefix());
         (board, history, start.ply as u32)
     } else {
         let board = Board::startpos();
@@ -267,7 +343,7 @@ fn play_game(
     };
     let searcher = Searcher::new(Tt::new(args.hash_mb));
     let diagnostic_searcher = args.diagnostics_every.map(|_| Searcher::new(Tt::new(1)));
-    let config = SearchConfig {
+    let base_config = SearchConfig {
         max_depth: args.depth,
         time_limit: None,
         node_limit: args.nodes,
@@ -288,6 +364,11 @@ fn play_game(
         let m = if ply < args.random_plies {
             legal[rng.below(legal.len())]
         } else {
+            let (class, nodes) = BudgetClass::choose(args.nodes, budget_rng.as_mut());
+            let config = SearchConfig {
+                node_limit: nodes,
+                ..base_config
+            };
             let sample = args
                 .diagnostics_every
                 .is_some_and(|period| ply.is_multiple_of(period));
@@ -304,16 +385,25 @@ fn play_game(
                 .best_move
                 .is_some_and(|best| best.from.is_some() && board.piece_at(best.to).is_some());
             let in_check = is_in_check(&board, stm);
-            let retained = info.best_move.is_some()
+            let retained = !matches!(class, BudgetClass::Light)
+                && info.best_move.is_some()
                 && !capture
                 && !in_check
                 && (-DECISIVE + 1..DECISIVE).contains(&score);
+            if write_sidecar(args) {
+                let counters = output.budgets.class_mut(class);
+                counters.requested_nodes += u128::from(nodes.unwrap_or_default());
+                counters.nodes += info.nodes;
+                counters.searched += 1;
+                counters.depth_completed += u64::from(info.depth == config.max_depth);
+                counters.retained += u64::from(retained);
+            }
             if sample {
                 let (static_score, quiescence_score, quiescence_nodes) = diagnostic_searcher
                     .as_ref()
                     .expect("diagnostic searcher")
                     .probe_quiescence_with_history(&mut board.clone(), &history, 12_000);
-                samples.push(PositionDiagnostic {
+                output.samples.push(PositionDiagnostic {
                     sfen: board_to_sfen(&board),
                     ply,
                     in_check,
@@ -336,7 +426,9 @@ fn play_game(
                 return (-sign, EndReason::DecisiveScore);
             }
             if retained {
-                lines.push((board_to_sfen(&board), score, black, ply, move_to_usi(best)));
+                output
+                    .lines
+                    .push((board_to_sfen(&board), score, black, ply, move_to_usi(best)));
             }
             if let Some(start) = restart.filter(|start| start.ply == ply as usize) {
                 start.branch_move(&mut board, &history, config, best, rng)
@@ -345,7 +437,7 @@ fn play_game(
             }
         };
         if args.record_games {
-            moves.push(move_to_usi(m));
+            output.moves.push(move_to_usi(m));
         }
         let mover = stm;
         board.do_move(m);
@@ -392,6 +484,9 @@ fn game_options(args: &Args, pool: Option<&RestartPool>, focus: Option<&RestartP
     }
     if let Some(pool) = focus {
         options.push_str(&format!("focus_pool_sha256={}\n", pool.sha256));
+    }
+    if args.variable_nodes {
+        options.push_str("variable_nodes=true\n");
     }
     options
 }
@@ -471,7 +566,7 @@ fn open_output(
 }
 
 fn write_sidecar(args: &Args) -> bool {
-    args.record_games || args.diagnostics_every.is_some()
+    args.record_games || args.diagnostics_every.is_some() || args.variable_nodes
 }
 
 /// Keep the sidecar aligned with the training file's resume prefix. Each
@@ -555,23 +650,20 @@ pub fn run(argv: &[String]) {
                     if game >= args.games {
                         break;
                     }
-                    let mut lines = Vec::new();
-                    let mut samples = Vec::new();
-                    let mut moves = Vec::new();
+                    let budget_rng = args
+                        .variable_nodes
+                        .then(|| Rng::for_game(args.seed ^ 0xAA38_1940_A007_5CA3, game));
+                    let mut output = GameOutput::default();
                     let mut restart_rng = Rng::for_game(args.seed ^ 0xAF9C_99B7_186D_54D4, game);
                     let restart = pool.and_then(|pool| pool.choose(focus, &mut restart_rng));
                     let (result, reason) = play_game(
                         args,
                         &mut Rng::for_game(args.seed, game),
-                        &mut lines,
-                        &mut samples,
+                        budget_rng,
                         restart,
-                        &mut moves,
+                        &mut output,
                     );
-                    if send
-                        .send((game, result, reason, lines, samples, restart, moves))
-                        .is_err()
-                    {
+                    if send.send((game, result, reason, restart, output)).is_err() {
                         break;
                     }
                 }
@@ -583,11 +675,15 @@ pub fn run(argv: &[String]) {
         }
         drop(send);
         let mut waiting = BTreeMap::new();
-        for (game, result, reason, lines, samples, restart, moves) in receive {
-            waiting.insert(game, (result, reason, lines, samples, restart, moves));
-            while let Some((black_result, reason, lines, samples, restart, moves)) =
-                waiting.remove(&done)
-            {
+        for (game, result, reason, restart, output) in receive {
+            waiting.insert(game, (result, reason, restart, output));
+            while let Some((black_result, reason, restart, output)) = waiting.remove(&done) {
+                let GameOutput {
+                    lines,
+                    samples,
+                    moves,
+                    budgets,
+                } = output;
                 let game_id = source_game_id(args.seed, done);
                 if let Some(out) = &mut diagnostics {
                     let diagnostic = GameDiagnostic {
@@ -599,6 +695,7 @@ pub fn run(argv: &[String]) {
                         parent_source_game_id: restart.map(|s| s.parent_id().to_owned()),
                         restart_ply: restart.map(|s| s.ply as u32),
                         focused_restart: restart.is_some_and(|s| s.focused),
+                        budgets,
                     };
                     let mut json = serde_json::to_vec(&diagnostic).expect("serialize diagnostics");
                     json.push(b'\n');
