@@ -89,6 +89,8 @@ fn main() {
     let mut qsearch = [0u64; 10];
     let mut elapsed_ns = 0u128;
     let mut decisions = Vec::with_capacity(positions.len());
+    #[cfg(feature = "tune")]
+    let mut etc = [0u64; 4];
     for body in &positions {
         let (mut board, history) = parse_position_cmd_with_history(body).expect("parse");
         let diagnostics = Arc::new(SearchDiagnostics::new());
@@ -187,7 +189,16 @@ fn main() {
         for i in 0..qsearch.len() {
             qsearch[i] += q[i];
         }
+        #[cfg(feature = "tune")]
+        for (total, count) in etc.iter_mut().zip(diagnostics.v2_etc_counts()) {
+            *total += count;
+        }
     }
+    #[cfg(feature = "tune")]
+    eprintln!(
+        "ETC: queries={} hits={} cuts={} probe_ns={}",
+        etc[0], etc[1], etc[2], etc[3]
+    );
     let total: u64 = cuts.iter().flatten().sum();
     let labels = [
         "1", "2", "3", "4", "5-6", "7-8", "9-12", "13-16", "17-32", "33+",

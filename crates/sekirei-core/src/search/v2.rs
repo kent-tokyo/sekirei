@@ -1573,6 +1573,45 @@ fn materialize_pending(board: &mut Board, pending: Option<&mut QuietHalfKpToken>
     }
 }
 
+/// Accept only a full-depth child upper bound. The child's normal search
+/// handles repetition before probing the table, so an ETC hit must do the
+/// same. Decisive scores stay on the normal mate-distance path.
+fn etc_child_cuts(
+    state: &SearchState,
+    board: &mut Board,
+    history: &SearchHistory<'_>,
+    m: Move,
+    child_depth: i32,
+    child_ply: u32,
+    beta: i32,
+) -> bool {
+    let (token, _, child_history) = play_main(board, m, history);
+    #[cfg(feature = "tune")]
+    let timer = state.timer(|d| &d.v2_etc[3]);
+    let entry = state.tt.probe(board.hash());
+    #[cfg(feature = "tune")]
+    drop(timer);
+    let cuts = entry.is_some_and(|entry| {
+        if i32::from(entry.depth) < child_depth
+            || !matches!(entry.bound, Bound::Upper | Bound::Exact)
+        {
+            return false;
+        }
+        let score = score_from_tt(entry.score, child_ply);
+        !is_decisive(score)
+            && -score >= beta
+            && child_history.outcome_at_current_position().is_none()
+    });
+    token.undo(board);
+    #[cfg(feature = "tune")]
+    if let Some(c) = state.counters() {
+        c.v2_etc[0].fetch_add(1, Ordering::Relaxed);
+        c.v2_etc[1].fetch_add(u64::from(entry.is_some()), Ordering::Relaxed);
+        c.v2_etc[2].fetch_add(u64::from(cuts), Ordering::Relaxed);
+    }
+    cuts
+}
+
 #[cfg(test)]
 thread_local! {
     // Fallback child probes and those actually searched below new_depth.
@@ -2239,6 +2278,42 @@ fn node(
     }
     if p::V2_EAGER_LOSING_SORT() != 0 {
         bad_list.sort_unstable_by_key(|&(k, _, _, _)| std::cmp::Reverse(k));
+    }
+    if p::V2_ETC_MOVES() > 0
+        && !pv
+        && !in_check
+        && excluded.is_none()
+        && depth >= 8
+        && !is_decisive(beta)
+    {
+        // The first stage is already ordered. In the staged quiet-TT path
+        // only the TT move is ordered so far. Do not force early quiet
+        // generation or tactical sorting just to query the table.
+        let count = if pending_tacticals {
+            1
+        } else {
+            p::V2_ETC_MOVES() as usize
+        };
+        for &(_, m, _, _) in list.iter().take(count) {
+            let cuts = etc_child_cuts(state, board, history, m, depth - 1, ply + 1, beta);
+            if state.budget.should_abort() {
+                return 0;
+            }
+            if cuts {
+                store_tt_for_search_pv(
+                    state,
+                    hash,
+                    TtEntry {
+                        score: score_to_tt(beta, ply),
+                        depth: depth.clamp(0, 255) as u8,
+                        bound: Bound::Lower,
+                        mv: Some(m),
+                    },
+                    tt_pv,
+                );
+                return beta;
+            }
+        }
     }
     diag(state, entry_depth, 7);
     if let Some(c) = state.counters() {

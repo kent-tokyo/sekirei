@@ -2,6 +2,101 @@ use super::*;
 use crate::movegen::{generate_legal_captures, generate_legal_moves};
 
 #[test]
+fn etc_requires_the_child_upper_bound_at_full_depth() {
+    use crate::sfen::{PositionHistory, board_to_sfen, move_from_usi};
+
+    let mut board = Board::startpos();
+    let original = board_to_sfen(&board);
+    let original_hash = board.hash();
+    let original_acc = board.acc.clone();
+    let mv = move_from_usi("7g7f", &board).unwrap();
+    let game = PositionHistory::initial(original_hash);
+    let history = SearchHistory::root(&game);
+    let token = board.do_move(mv);
+    let child_hash = board.hash();
+    board.undo_move(token);
+    let (state, _) = diagnostic_state();
+
+    for (depth, bound, score, expected) in [
+        (7, Bound::Upper, -124, true),
+        (7, Bound::Exact, -124, true),
+        (6, Bound::Upper, -124, false),
+        (7, Bound::Lower, -124, false),
+        (7, Bound::Upper, -123, false),
+        (7, Bound::Exact, -MATE_SCORE + 4, false),
+    ] {
+        state.tt.clear();
+        state.tt.store(
+            child_hash,
+            TtEntry {
+                score: score_to_tt(score, 2),
+                depth,
+                bound,
+                mv: None,
+            },
+        );
+        assert_eq!(
+            etc_child_cuts(&state, &mut board, &history, mv, 7, 2, 124),
+            expected
+        );
+        assert_eq!(board_to_sfen(&board), original);
+        assert_eq!(board.hash(), original_hash);
+        assert_eq!(board.acc, original_acc);
+    }
+}
+
+#[test]
+fn etc_leaves_legal_draw_and_perpetual_check_to_normal_search() {
+    use crate::sfen::{
+        PositionHistory, RepetitionOutcome, move_from_usi, parse_position_cmd_with_history,
+    };
+
+    for (sfen, cycle, expected) in [
+        (
+            "k8/9/4g4/9/9/9/4G4/9/8K b - 1",
+            ["5g5f", "5c5d", "5f5g", "5d5c"],
+            RepetitionOutcome::Draw,
+        ),
+        (
+            "4k4/4R4/9/9/9/9/9/9/8K w - 1",
+            ["5a4a", "5b4b", "4a5a", "4b5b"],
+            RepetitionOutcome::PerpetualCheck(Color::Black),
+        ),
+    ] {
+        let moves = cycle
+            .into_iter()
+            .cycle()
+            .take(11)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let (mut board, game): (Board, PositionHistory) =
+            parse_position_cmd_with_history(&format!("sfen {sfen} moves {moves}")).unwrap();
+        assert!(game.outcome_at_current_position().is_none());
+        let history = SearchHistory::root(&game);
+        let mv = move_from_usi(cycle[3], &board).unwrap();
+        let original_hash = board.hash();
+        let (token, _, child_history) = play_main(&mut board, mv, &history);
+        assert_eq!(child_history.outcome_at_current_position(), Some(expected));
+        let child_hash = board.hash();
+        token.undo(&mut board);
+        let (state, _) = diagnostic_state();
+        state.tt.store(
+            child_hash,
+            TtEntry {
+                score: -200,
+                depth: 7,
+                bound: Bound::Exact,
+                mv: None,
+            },
+        );
+        assert!(!etc_child_cuts(
+            &state, &mut board, &history, mv, 7, 12, 100
+        ));
+        assert_eq!(board.hash(), original_hash);
+    }
+}
+
+#[test]
 fn partial_sort_quiets_orders_the_good_moves_and_keeps_the_rest() {
     let m = generate_legal_moves(&mut Board::startpos())[0];
     let scores = [-9000, 5, -1, 700, -6000, 0, -2999, -3001];

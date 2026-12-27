@@ -679,6 +679,8 @@ search_params! {
     V2_PC_IMP = 60, 0, 200;
     /// SEARCH_V2 small ProbCut margin over beta for a TT lower bound.
     V2_PC2_MARGIN = 400, 100, 1200;
+    /// SEARCH_V2 maximum number of ordered children queried by ETC.
+    V2_ETC_MOVES = 4, 0, 8;
     /// SEARCH_V2 futility of tactical moves: constant part.
     V2_CFUT_BASE = 245, 50, 800;
     /// SEARCH_V2 futility of tactical moves per ply of reduced depth.

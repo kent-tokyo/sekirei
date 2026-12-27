@@ -59,6 +59,8 @@ pub struct SearchDiagnostics {
     /// Main-search TT probes by node depth (capped at 16): probes, hits,
     /// hits at least as deep as the node, hits at most one ply shallower.
     pub(super) tt_by_depth: [[AtomicU64; 4]; 17],
+    #[cfg(feature = "tune")]
+    pub(super) v2_etc: [AtomicU64; 4],
     /// SEARCH_V2 nodes by depth: all, PV-like (ttPv), with a static eval at
     /// or above beta, in check.
     pub(super) v2_nodes: [[AtomicU64; 4]; 17],
@@ -660,6 +662,8 @@ impl SearchDiagnostics {
             cut_index: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
             tt_quiet_cut: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
             tt_by_depth: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
+            #[cfg(feature = "tune")]
+            v2_etc: std::array::from_fn(|_| AtomicU64::new(0)),
             v2_nodes: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
             v2_moves: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
             loop_nodes: std::array::from_fn(|_| AtomicU64::new(0)),
@@ -680,6 +684,12 @@ impl SearchDiagnostics {
             qsearch_samples: None,
             root_child_eval_samples: None,
         }
+    }
+
+    /// ETC queries, hits, cuts and nanoseconds spent probing the child TT.
+    #[cfg(feature = "tune")]
+    pub fn v2_etc_counts(&self) -> [u64; 4] {
+        self.v2_etc.each_ref().map(|v| v.load(Ordering::Relaxed))
     }
 
     #[inline]
