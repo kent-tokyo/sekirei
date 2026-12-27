@@ -2,8 +2,9 @@
 """Train a HalfKP 256x2-32-32 network for Sekirei and write it as nn.bin.
 
 PyTorch implementation of the in-house trainer. Training data: records written
-by `halfkp_pack pack` (158 bytes each, features computed by the engine's own
-HalfKP mapping). The exported file is read by Sekirei's `EvalFile` with
+by `halfkp_pack pack` (158 bytes each) or `pack-compact` (82 bytes each plus a
+file header). Both store features computed by the engine's own HalfKP mapping.
+The exported file is read by Sekirei's `EvalFile` with
 `FV_SCALE` equal to --fv-scale.
 
 usage:
@@ -66,6 +67,8 @@ SLOTS = 38
 
 REC = np.dtype([("stm", "u1"), ("res", "i1"), ("score", "<i2"), ("kus", "u1"),
                 ("kthem", "u1"), ("fus", "<u2", SLOTS), ("fthem", "<u2", SLOTS)])
+COMPACT_MAGIC = b"SKHKP82\x01"
+COMPACT_REC = np.dtype(REC.descr[:-1])
 
 # nn.bin structural hashes, as in sekirei_core::halfkp.
 VERSION = 0x7AF32F16
@@ -182,6 +185,24 @@ def indices(rec):
 HAND_FEATURES = 90             # king-relative indices below this are hand pieces
 
 
+def opposite_piece_indices():
+    """Map a piece feature to the opposing view using halfkp.rs's file numbering."""
+    opposite = np.full(PIECE + 1, -1, dtype=np.int16)
+    opposite[PIECE] = PIECE
+    # Hand count is unchanged, but friend and enemy ranges are exchanged.
+    for friend, enemy in [(1, 20), (39, 44), (49, 54), (59, 64),
+                          (69, 74), (79, 82), (85, 88)]:
+        count = np.arange(enemy - friend - 1)
+        opposite[friend + count] = enemy + count
+        opposite[enemy + count] = friend + count
+    group, square = np.divmod(np.arange(PIECE - HAND_FEATURES), 81)
+    opposite[HAND_FEATURES:PIECE] = HAND_FEATURES + (group ^ 1) * 81 + (80 - square)
+    return opposite
+
+
+OPPOSITE_PIECE = opposite_piece_indices()
+
+
 def _mirror_square(sq):
     """Left-right mirror of a square index (file * 9 + rank), either perspective."""
     return (8 - sq // 9) * 9 + sq % 9
@@ -214,16 +235,23 @@ class MappedRecords:
         self.parts = []
         offsets = [0]
         for path in paths:
-            size = os.path.getsize(path)
-            if size % REC.itemsize:
-                raise ValueError(
-                    f"dataset size is not a multiple of {REC.itemsize} bytes: {path}"
-                )
-            count = size // REC.itemsize
-            if count:
-                part = np.memmap(path, dtype=REC, mode="r", shape=(count,))
-                self.parts.append(part)
-                offsets.append(offsets[-1] + count)
+            with open(path, "rb") as source:
+                magic = source.read(len(COMPACT_MAGIC))
+                size = os.fstat(source.fileno()).st_size
+                compact = magic == COMPACT_MAGIC
+                if magic.startswith(COMPACT_MAGIC[:-1]) and not compact:
+                    raise ValueError(f"invalid or unsupported compact dataset header: {path}")
+                offset = len(COMPACT_MAGIC) if compact else 0
+                layout = COMPACT_REC if compact else REC
+                count, remainder = divmod(size - offset, layout.itemsize)
+                if remainder:
+                    raise ValueError(
+                        f"dataset payload size is not a multiple of {layout.itemsize} bytes: {path}"
+                    )
+                if count:
+                    part = np.memmap(source, dtype=layout, offset=offset, mode="r", shape=(count,))
+                    self.parts.append(part)
+                    offsets.append(offsets[-1] + count)
         if offsets[-1] == 0:
             raise ValueError("dataset contains no records")
         self.offsets = np.asarray(offsets, dtype=np.int64)
@@ -245,7 +273,19 @@ class MappedRecords:
         for shard_id in np.unique(shard_ids):
             mask = shard_ids == shard_id
             local = flat[mask] - self.offsets[shard_id]
-            result[mask] = self.parts[int(shard_id)][local]
+            records = self.parts[int(shard_id)][local]
+            if records.dtype == COMPACT_REC:
+                pieces = records["fus"]
+                if np.any(pieces > PIECE):
+                    raise ValueError("piece feature out of range in compact dataset")
+                opposing = OPPOSITE_PIECE[pieces]
+                if np.any(opposing < 0):
+                    raise ValueError("unused piece feature in compact dataset")
+                for name in COMPACT_REC.names:
+                    result[name][mask] = records[name]
+                result["fthem"][mask] = opposing
+            else:
+                result[mask] = records
         return result.reshape(requested.shape)
 
 

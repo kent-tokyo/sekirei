@@ -166,6 +166,47 @@ class MappedDatasetTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no records"):
                 th.MappedRecords([empty])
 
+    def test_compact_shard_reconstructs_both_perspectives(self):
+        first = np.zeros(2, dtype=th.REC)
+        first["stm"] = [0, 1]
+        first["score"] = [343, -127]
+        first["res"] = [1, -1]
+        first["kus"] = [76, 12]
+        first["kthem"] = [73, 17]
+        first["fus"][:] = th.PIECE
+        first["fthem"][:] = th.PIECE
+        first["fus"][:, :8] = [[1, 18, 20, 89, 90, 170, 171, 1547],
+                               [39, 47, 49, 88, 172, 569, 1359, 1467]]
+        first["fthem"][:, :8] = [[20, 37, 1, 86, 251, 171, 170, 1386],
+                                 [44, 42, 54, 85, 169, 420, 1250, 1466]]
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy = os.path.join(tmp, "legacy.bin")
+            compact = os.path.join(tmp, "compact.bin")
+            first.tofile(legacy)
+            with open(compact, "wb") as stream:
+                stream.write(th.COMPACT_MAGIC)
+                for record in first:
+                    stream.write(record.tobytes()[:82])
+            records = th.MappedRecords([legacy, compact])
+            self.assertEqual(os.path.getsize(compact), 8 + 2 * 82)
+            self.assertEqual(records.take([[3, 0], [2, 1]]).tobytes(), first[[1, 0, 0, 1]].tobytes())
+
+    def test_rejects_truncated_compact_and_invalid_piece(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            compact = os.path.join(tmp, "compact.bin")
+            with open(compact, "wb") as stream:
+                stream.write(th.COMPACT_MAGIC + b"\x00")
+            with self.assertRaisesRegex(ValueError, "multiple of 82"):
+                th.MappedRecords([compact])
+            records = np.zeros(1, dtype=th.COMPACT_REC)
+            records["fus"] = th.PIECE
+            records["fus"][0, 0] = 19
+            with open(compact, "wb") as stream:
+                stream.write(th.COMPACT_MAGIC)
+                records.tofile(stream)
+            with self.assertRaisesRegex(ValueError, "unused piece feature"):
+                th.MappedRecords([compact]).take([0])
+
     def test_affine_permutation_is_deterministic_and_bijective(self):
         ranks = np.arange(997, dtype=np.int64)
         first = th.AffinePermutation(len(ranks), 17).take(ranks)
