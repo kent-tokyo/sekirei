@@ -66,6 +66,20 @@ const PT_NB: usize = 2 * PieceKind::COUNT * SQ;
 const FT_NB: usize = 2 * (SQ + 7) * SQ;
 const PAWN_NB: usize = 512;
 const LOW_PLIES: usize = 4;
+// Shifts from the 161/101 cp baseline to the r6 empirical 95th percentile.
+// Rows: depth 5–6, 7–8, 9+. Columns: improving false and true.
+const PROBCUT_DEPTH_ADJUST: [[i32; 2]; 3] = [[32, 125], [59, 108], [19, 66]];
+
+#[inline]
+fn capture_probcut_beta(beta: i32, depth: i32, improving: bool) -> i32 {
+    let improving = usize::from(improving);
+    let mut margin = p::V2_PC_MARGIN() - p::V2_PC_IMP() * improving as i32;
+    if p::V2_PC_DEPTH_MARGIN() != 0 {
+        let band = usize::from(depth >= 7) + usize::from(depth >= 9);
+        margin += PROBCUT_DEPTH_ADJUST[band][improving];
+    }
+    beta + margin
+}
 
 /// At the parent move-ordering boundary, correction keys are still valid
 /// after ProbCut has undone its children. In-check nodes have no such keys.
@@ -2088,7 +2102,7 @@ fn node(
     let tt_move = quiet_tt.or_else(|| tt_move.filter(|t| moves.contains(t)));
 
     // ProbCut.
-    let pc_beta = beta + p::V2_PC_MARGIN() - p::V2_PC_IMP() * i32::from(improving);
+    let pc_beta = capture_probcut_beta(beta, depth, improving);
     if !pv
         && !in_check
         && excluded.is_none()

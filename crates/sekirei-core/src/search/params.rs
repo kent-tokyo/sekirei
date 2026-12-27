@@ -677,6 +677,8 @@ search_params! {
     V2_PC_MARGIN = 161, 50, 500;
     /// SEARCH_V2 ProbCut margin reduction at improving nodes.
     V2_PC_IMP = 60, 0, 200;
+    /// SEARCH_V2 use depth-calibrated adjustments to the capture ProbCut margin.
+    V2_PC_DEPTH_MARGIN = 1, 0, 1;
     /// SEARCH_V2 small ProbCut margin over beta for a TT lower bound.
     V2_PC2_MARGIN = 400, 100, 1200;
     /// SEARCH_V2 futility of tactical moves: constant part.
