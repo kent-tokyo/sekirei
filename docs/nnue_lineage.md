@@ -26,6 +26,7 @@ cloud: nn_g10_base (init nn_gen9.pt) -> nn_g11 -> nn_g12e1 -> nn_g14 -> nn_pool
 Mac (2026-11-28..): r6 self-play, 60.4M positions -> candidate A (256x2) = nn_r7 (published v0.5.6), candidate B (512x2, rejected)
 Mac (2026-12-08..12-11): r7 self-play, 60.3M positions -> candidate C (256x2, lost before a verdict)
 cloud (2026-12-25): the r6 self-play data again, half of each batch mirrored -> candidate F (256x2) = nn_r8 (published v0.5.8)
+cloud (2026-12-24..27): r7 self-play again, 60.8M positions -> not trained yet
 ```
 
 ## Sources
@@ -112,6 +113,18 @@ kings and all board features; hands, score and result are unchanged). Its
 output was checked against the engine's `halfkp_pack` on 20,000 mirrored
 positions. Apart from it, the recipe and seed match the `--lam 1.0` control
 under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
+
+## Self-play data with r7 as teacher, second attempt (not trained yet)
+
+| Item | Value |
+|---|---|
+| Teacher | `nn_r7` (SHA-256 `fcecc63b64f2ca64bc0af1a99e2bb9cefd1dccfe49d2b8edaca0afbe42c4e84f`), `FV_SCALE=24` |
+| Options | `gensfen --depth 8 --nodes 12000 --random-plies 8 --max-ply 256`, hash 16 MiB, cloud containers, 2026-12-24..27 |
+| First set | 80 chunks of 10,000 games, seeds `3000000 + chunk` (3000000..3000079), 54,267,471 positions. Chunks 0000-0067 (46,100,797 positions): `gensfen` built from `main` after PR #356 (merge `32d105f`), binary SHA-256 `a9fdf1b19f07da3c8fc28923e8c0992901cf8b047629e8f273dc21d3984c78bf`. Chunks 0068-0079: built from `e04e1da`, binary SHA-256 `443184cd5eebadec0c9ad0f3cd04e87b33db9afc7adef7660b414cb630de09a9` |
+| Second set | 48 chunks of 2,000 games, seeds `4000000 + chunk` (4000000..4000047), 6,534,002 positions, built from `e04e1da`, binary SHA-256 `6926d415bf0e48e214d0204c96bfe5e38fad2b6ee7a9874c797e52bedb22b212` |
+| Total | 60,801,473 positions. Game outcomes differ between the two builds because the search changed; teacher, depth and node limit are the same |
+| Interruptions | Runs were stopped by a 2-hour limit and environment restarts, and continued with `gensfen --resume`, which writes the same output |
+| Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directories `selfplay-r7-d8-202612/` and `selfplay-r7-d8-202612-b/` (commit `09ab4777`), all 128 `.zst` hashes verified by cloning it again on 2026-12-27. SHA-256 of the two `sha256sums.txt` files: `859ffe4ba2776ea2a8b4e55de7fc979f797263bbff2525065349c13dc2bb7fde`, `93c663a491ebe22b733e33b8878a8becdff94ae01b5fd129f9b67eadc80c30c9`. Not yet copied to the SSD |
 
 ## Known gaps
 
