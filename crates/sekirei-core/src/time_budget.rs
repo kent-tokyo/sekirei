@@ -17,9 +17,9 @@ use std::time::Duration;
 ///
 /// `our_time_ms` is the main time left before this move, `increment_ms` the
 /// Fischer increment credited for this move, and `byoyomi_ms` the byoyomi
-/// period. The soft limit is `None` in byoyomi panic mode, where the whole
-/// period is used because unused byoyomi is lost. With main time left and
-/// byoyomi, a move gets the period plus a share of the main time.
+/// period. The search budget stays within the clock balance after overhead.
+/// Byoyomi panic mode uses one hard limit, since unused byoyomi expires.
+/// A clock with no usable balance also has no soft limit.
 pub fn clock_limits(
     our_time_ms: u64,
     increment_ms: u64,
@@ -58,21 +58,24 @@ pub fn clock_limits(
         base.saturating_mul(3) / 2
     }
     .max(50);
-    let hard_ms = if increment_use_percent > 0 && byoyomi_ms == 0 {
-        hard_ms.min(effective_time.saturating_sub(overhead_ms).max(20))
+    let available_ms = if byoyomi_ms > 0 {
+        our_time_ms.saturating_add(byoyomi_ms)
     } else {
-        hard_ms
+        effective_time
     };
+    // The normal allocation has a useful floor. An exhausted clock has
+    // priority over that floor, including with IncrementUsePercent=0.
+    let hard_ms = hard_ms.min(available_ms.saturating_sub(overhead_ms));
     let soft_ms = base.saturating_mul(4) / 5;
     let soft_ms = if main_then_byo {
         // Stopping inside the period would save nothing.
-        soft_ms.max(byo_safe).min(hard_ms)
+        soft_ms.max(byo_safe)
     } else {
         soft_ms
     };
     (
         Duration::from_millis(hard_ms),
-        (!panic).then(|| Duration::from_millis(soft_ms)),
+        (!panic && hard_ms > 0).then(|| Duration::from_millis(soft_ms.min(hard_ms))),
     )
 }
 
@@ -166,6 +169,28 @@ mod tests {
             ms(clock_limits(900_000, 0, 0, None, 200, 75)),
             (44_700, 23_840)
         );
+    }
+
+    #[test]
+    fn clock_limits_reserve_overhead_even_below_the_normal_floor() {
+        for percent in [0, 75, 100] {
+            let (hard, soft) = clock_limits(10, 0, 0, None, 2, percent);
+            assert_eq!(hard, Duration::from_millis(8));
+            assert_eq!(soft, Some(hard));
+
+            let (hard, soft) = clock_limits(3, 30, 0, None, 10, percent);
+            assert_eq!(hard, Duration::from_millis(23));
+            assert_eq!(soft, Some(hard));
+
+            assert_eq!(
+                clock_limits(0, 0, 27, None, 20, percent),
+                (Duration::from_millis(7), None)
+            );
+            assert_eq!(
+                clock_limits(0, 10, 0, None, 25, percent),
+                (Duration::ZERO, None)
+            );
+        }
     }
 
     #[test]

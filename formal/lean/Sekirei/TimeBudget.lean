@@ -13,6 +13,13 @@ structure Limits where
   soft : Option Nat
   deriving DecidableEq, Repr
 
+/-- The search can use the remaining balance after reserving overhead. -/
+def available (time inc byo overhead : Nat) : Nat :=
+  (if byo > 0 then satAdd time byo else satAdd time inc) - overhead
+
+def softLimit (panic : Bool) (soft hard : Nat) : Option Nat :=
+  if panic || hard == 0 then none else some (min soft hard)
+
 /-- `clock_limits`. -/
 def clockLimits (time inc byo : Nat) (movesToGo : Option Nat) (overhead percent : Nat) :
     Limits :=
@@ -31,10 +38,10 @@ def clockLimits (time inc byo : Nat) (movesToGo : Option Nat) (overhead percent 
   let byoSafe := max (byo - overhead) 50
   let limit := if mainThenByo then satAdd time byo - overhead else byoSafe
   let hard := max (if byo > 0 then min (satMul base 3 / 2) limit else satMul base 3 / 2) 50
-  let hard := if percent > 0 ∧ byo = 0 then min hard (max (effective - overhead) 20) else hard
+  let hard := min hard (available time inc byo overhead)
   let soft := satMul base 4 / 5
-  let soft := if mainThenByo then min (max soft byoSafe) hard else soft
-  { hard, soft := if panic then none else some soft }
+  let soft := if mainThenByo then max soft byoSafe else soft
+  { hard, soft := softLimit panic soft hard }
 
 /-- `csa_legacy_budget_ms`. -/
 def csaLegacy (main period : Nat) (fischer : Bool) : Nat :=
@@ -53,45 +60,37 @@ def csaBankReserve (main inc : Nat) : Nat :=
   let reserve := min (max (inc / 5) 200) available
   min (satAdd (inc - reserve) ((main - 60000) / 20)) (available - reserve)
 
-/-- With the default increment share and no byoyomi, the hard limit leaves the
-transport overhead on the clock (or is the 20 ms floor). -/
-theorem hard_within_fischer_balance (time inc overhead percent : Nat) (mtg : Option Nat)
-    (hp : percent > 0) :
-    (clockLimits time inc 0 mtg overhead percent).hard ≤
-      max (satAdd time inc - overhead) 20 := by
-  simp only [clockLimits, hp, true_and, if_true]
+/-- The hard limit stays inside the usable balance before rounding and lag. -/
+theorem hard_within_available (time inc byo overhead percent : Nat) (mtg : Option Nat) :
+    (clockLimits time inc byo mtg overhead percent).hard ≤ available time inc byo overhead := by
+  unfold clockLimits
   exact Nat.min_le_right _ _
 
-/-- In byoyomi the hard limit stays inside the main time plus one period (or is
-the 50 ms floor). -/
+theorem hard_within_fischer_balance (time inc overhead percent : Nat) (mtg : Option Nat) :
+    (clockLimits time inc 0 mtg overhead percent).hard ≤ satAdd time inc - overhead := by
+  simpa [available] using hard_within_available time inc 0 overhead percent mtg
+
 theorem hard_within_byoyomi (time inc byo overhead percent : Nat) (mtg : Option Nat)
     (hb : byo > 0) :
-    (clockLimits time inc byo mtg overhead percent).hard ≤
-      max (max (satAdd time byo - overhead) (byo - overhead)) 50 := by
-  have h0 : byo ≠ 0 := by omega
-  simp only [clockLimits, hb, h0, and_false, if_false, if_true]
-  generalize satMul _ 3 / 2 = x
-  split <;> omega
+    (clockLimits time inc byo mtg overhead percent).hard ≤ satAdd time byo - overhead := by
+  simpa [available, hb] using hard_within_available time inc byo overhead percent mtg
 
-/-- With `IncrementUsePercent` 0 and no byoyomi, the 50 ms floor can exceed
-the whole balance. -/
-theorem percent_zero_can_exceed_balance :
-    (clockLimits 10 0 0 none 0 0).hard = 75 := by decide
+theorem percent_zero_respects_balance :
+    (clockLimits 10 0 0 none 0 0).hard = 10 := by decide
 
-/-- With byoyomi, the soft limit is never past the hard one. -/
-theorem soft_within_hard_in_byoyomi (time inc byo overhead percent : Nat) (mtg : Option Nat)
-    (hb : byo > 0) (s : Nat)
-    (hs : (clockLimits time inc byo mtg overhead percent).soft = some s) :
-    s ≤ (clockLimits time inc byo mtg overhead percent).hard := by
-  simp only [clockLimits] at hs ⊢
-  by_cases hp : time < 5000
-  · simp [hp, hb] at hs
-  · have ht : time > 0 := by omega
-    simp only [hp, hb, ht, and_true, gt_iff_lt, decide_true, decide_false,
-      Bool.not_false, Bool.and_true, Bool.false_eq_true, if_false, if_true,
-      Option.some.injEq] at hs ⊢
-    subst hs
+theorem softLimit_le (panic : Bool) (soft hard s : Nat)
+    (hs : softLimit panic soft hard = some s) : s ≤ hard := by
+  unfold softLimit at hs
+  split at hs
+  · contradiction
+  · cases hs
     exact Nat.min_le_right _ _
+
+theorem soft_within_hard (time inc byo overhead percent : Nat) (mtg : Option Nat)
+    (s : Nat) (hs : (clockLimits time inc byo mtg overhead percent).soft = some s) :
+    s ≤ (clockLimits time inc byo mtg overhead percent).hard := by
+  unfold clockLimits at hs ⊢
+  exact softLimit_le _ _ _ s hs
 
 theorem csaLegacy_fischer_within_balance (main period : Nat) :
     csaLegacy main period true ≤ satAdd main period := by
@@ -126,43 +125,41 @@ def neverFlags (inc : Nat) : Nat → List Nat → Prop
   | time, used :: rest => used ≤ time + inc ∧ neverFlags inc (time + inc - used) rest
 
 theorem fischer_move (time inc overhead percent lag used : Nat) (mtg : Option Nat)
-    (hp : percent > 0) (hlag : lag ≤ overhead) (hinc : lag + 20 ≤ inc)
-    (start : overhead + 20 ≤ time + inc)
+    (hlag : lag ≤ overhead) (hinc : lag ≤ inc)
+    (start : overhead ≤ time + inc)
     (within : used ≤ (clockLimits time inc 0 mtg overhead percent).hard + lag) :
-    used ≤ time + inc ∧ overhead + 20 ≤ time + inc - used + inc := by
-  have h := hard_within_fischer_balance time inc overhead percent mtg hp
+    used ≤ time + inc ∧ overhead ≤ time + inc - used + inc := by
+  have h := hard_within_fischer_balance time inc overhead percent mtg
   have hs : satAdd time inc ≤ time + inc := by
     unfold satAdd cap; omega
   omega
 
-/-- With an increment of at least `lag + 20` ms and `lag` covered by the
-overhead, a game of any length never runs out of time. -/
-theorem fischer_never_flags (inc overhead percent lag : Nat) (hp : percent > 0)
-    (hlag : lag ≤ overhead) (hinc : lag + 20 ≤ inc) (time : Nat) (moves : List Nat)
-    (start : overhead + 20 ≤ time + inc)
+/-- A Fischer game fits when its increment covers lag and the starting
+balance covers the reserved overhead. -/
+theorem fischer_never_flags (inc overhead percent lag : Nat)
+    (hlag : lag ≤ overhead) (hinc : lag ≤ inc) (time : Nat) (moves : List Nat)
+    (start : overhead ≤ time + inc)
     (game : Fischer inc overhead percent lag time moves) :
     neverFlags inc time moves := by
   induction game with
   | done _ => trivial
   | move time used rest mtg within _ ih =>
-    have h := fischer_move time inc overhead percent lag used mtg hp hlag hinc start within
+    have h := fischer_move time inc overhead percent lag used mtg hlag hinc start within
     exact ⟨h.1, ih h.2⟩
 
-/-- In byoyomi every single move fits, whatever main time is left, once the
-period covers the overhead plus the 50 ms floor. -/
+/-- A byoyomi move fits when the balance covers the reserved overhead
+and lag stays within it. -/
 theorem byoyomi_never_flags (time inc byo overhead percent lag used : Nat)
-    (mtg : Option Nat) (hb : overhead + 50 ≤ byo) (hu : byo ≤ 2 ^ 64 - 1)
+    (mtg : Option Nat) (hb : byo > 0) (start : overhead ≤ time + byo)
     (hlag : lag ≤ overhead)
     (within : used ≤ (clockLimits time inc byo mtg overhead percent).hard + lag) :
     used ≤ time + byo := by
-  have h := hard_within_byoyomi time inc byo overhead percent mtg (by omega)
-  have hs : byo ≤ satAdd time byo ∧ satAdd time byo ≤ time + byo := by
+  have h := hard_within_byoyomi time inc byo overhead percent mtg hb
+  have hs : satAdd time byo ≤ time + byo := by
     unfold satAdd cap; omega
   omega
 
-/-- Without an increment no such guarantee exists: the 20 ms floor spends
-what is left. -/
-theorem sudden_death_can_flag :
-    (clockLimits 10 0 0 none 200 75).hard = 20 := by decide
+theorem overhead_exhausts_sudden_death_balance :
+    (clockLimits 10 0 0 none 200 75).hard = 0 := by decide
 
 end Sekirei.Time

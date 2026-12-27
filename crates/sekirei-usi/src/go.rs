@@ -85,9 +85,7 @@ pub(crate) fn parse(
         (None, None)
     } else if let Some(mt) = movetime {
         (
-            Some(Duration::from_millis(
-                mt.saturating_sub(overhead_ms).max(50),
-            )),
+            Some(Duration::from_millis(mt.saturating_sub(overhead_ms))),
             None,
         )
     } else if depth.is_some() && !has_clock {
@@ -140,6 +138,24 @@ pub(crate) fn parse(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_move_time_respects_short_requests_and_overhead() {
+        for (requested, overhead, expected) in [(20, 4, 16), (2, 0, 2), (20, 30, 0), (300, 50, 250)]
+        {
+            let limits = parse(
+                &format!("movetime {requested}"),
+                Color::Black,
+                overhead,
+                false,
+                1,
+                75,
+                TimePolicy::Standard,
+            );
+            assert_eq!(limits.time_limit, Some(Duration::from_millis(expected)));
+            assert_eq!(limits.soft_limit, None);
+        }
+    }
 
     #[test]
     fn zero_increment_percentage_restores_the_combined_clock_budget() {
