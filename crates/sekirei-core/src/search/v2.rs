@@ -1388,6 +1388,12 @@ fn qs2_with_pending(
     let mut list = std::mem::take(&mut d.lists[p_idx]);
     list.clear();
     {
+        let countercheck_bonus = if in_check && p::V2_QS_COUNTERCHECK_ORDER() != 0 {
+            p::V2_CHECK_BONUS()
+        } else {
+            0
+        };
+        let counterchecks = (countercheck_bonus > 0).then(|| CheckSquares::new(board));
         let buf = if in_check {
             MoveBuffer::legal_with_in_check(board, true)
         } else {
@@ -1398,6 +1404,12 @@ fn qs2_with_pending(
                 continue;
             }
             let capture = m.from.is_some() && board.piece_at(m.to).is_some();
+            let safe_countercheck = !capture
+                && Some(m) != tt_move
+                && counterchecks
+                    .as_ref()
+                    .is_some_and(|checks| checks.gives_direct_check(m))
+                && see2_at_least(board, m, 0);
             let key = if Some(m) == tt_move {
                 i32::MAX
             } else if capture {
@@ -1405,9 +1417,18 @@ fn qs2_with_pending(
             } else {
                 // A quiet evasion (drops included).
                 let pt = pt_key(stm, m);
-                2 * i32::from(d.main[ft_key(stm, m)]) + d.cont_at(i, 1, pt) + d.cont_at(i, 2, pt)
+                2 * i32::from(d.main[ft_key(stm, m)])
+                    + d.cont_at(i, 1, pt)
+                    + d.cont_at(i, 2, pt)
+                    + if safe_countercheck {
+                        countercheck_bonus
+                    } else {
+                        0
+                    }
             };
-            list.push((key, m, u8::from(capture), i32::MIN));
+            // Reuse the same SEE bound when considering quiet-evasion pruning.
+            let flags = u8::from(capture) | (u8::from(safe_countercheck) << 1);
+            list.push((key, m, flags, i32::MIN));
         }
     }
     let promo = p::V2_QS_PROMO();
@@ -1464,7 +1485,8 @@ fn qs2_with_pending(
                 let h = 2 * i32::from(d.main[ft_key(stm, m)])
                     + d.cont_at(i, 1, pt)
                     + d.cont_at(i, 2, pt);
-                if h < -p::V2_QS_EVH() || !see2_at_least(board, m, 0) {
+                let known_safe_exchange = flags & 2 != 0;
+                if h < -p::V2_QS_EVH() || (!known_safe_exchange && !see2_at_least(board, m, 0)) {
                     continue;
                 }
             }

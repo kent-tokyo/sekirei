@@ -793,6 +793,8 @@ search_params! {
     /// V2_QS: once an evasion avoids mate, quiet evasions whose history is
     /// below minus this are skipped.
     V2_QS_EVH = 3000, 0, 20000;
+    /// V2_QS: give safe quiet counterchecks the ordinary quiet-check ordering bonus.
+    V2_QS_COUNTERCHECK_ORDER = 1, 0, 1;
     /// V2_QS: promotions that capture nothing (bit mask: 1 pawn pushes,
     /// 2 bishop and rook moves).
     V2_QS_PROMO = 1, 0, 3;
