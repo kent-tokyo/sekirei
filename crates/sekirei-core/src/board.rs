@@ -1280,14 +1280,16 @@ impl Board {
         debug_assert_eq!(self.mailbox[from.index() as usize], Some(moved));
         debug_assert_ne!(captured.color, color);
 
-        self.piece_bb[color_index][kind.index()].unset(from);
-        self.piece_bb[color_index][kind.index()].set(to);
-        self.piece_bb[captured_index][captured_kind.index()].unset(to);
-        self.occ[color_index].unset(from);
-        self.occ[color_index].set(to);
-        self.occ[captured_index].unset(to);
-        self.occupied.unset(from);
-        self.occupied.set(to);
+        let from_mask = Bitboard::from_square(from);
+        let to_mask = Bitboard::from_square(to);
+        let move_mask = from_mask | to_mask;
+        self.piece_bb[color_index][kind.index()] ^= move_mask;
+        let captured_bb = &mut self.piece_bb[captured_index][captured_kind.index()];
+        *captured_bb = captured_bb.and_not(to_mask);
+        self.occ[color_index] ^= move_mask;
+        self.occ[captured_index] = self.occ[captured_index].and_not(to_mask);
+        // The destination stays occupied by the capturing piece.
+        self.occupied = self.occupied.and_not(from_mask);
         self.mailbox[from.index() as usize] = None;
         self.mailbox[to.index() as usize] = Some(moved);
 
@@ -1305,16 +1307,13 @@ impl Board {
             | PieceKind::Narikyo
             | PieceKind::Narikei
             | PieceKind::Narigin => {
-                self.gold_like[color_index].unset(from);
-                self.gold_like[color_index].set(to);
+                self.gold_like[color_index] ^= move_mask;
             }
             PieceKind::Kaku | PieceKind::Uma => {
-                self.bishop_sliders[color_index].unset(from);
-                self.bishop_sliders[color_index].set(to);
+                self.bishop_sliders[color_index] ^= move_mask;
             }
             PieceKind::Hisha | PieceKind::Ryu => {
-                self.rook_sliders[color_index].unset(from);
-                self.rook_sliders[color_index].set(to);
+                self.rook_sliders[color_index] ^= move_mask;
             }
             PieceKind::Ou => self.king_square[color_index] = Some(to),
             PieceKind::Kyou | PieceKind::Kei | PieceKind::Gin => {}
@@ -1331,9 +1330,18 @@ impl Board {
             | PieceKind::Tokin
             | PieceKind::Narikyo
             | PieceKind::Narikei
-            | PieceKind::Narigin => self.gold_like[captured_index].unset(to),
-            PieceKind::Kaku | PieceKind::Uma => self.bishop_sliders[captured_index].unset(to),
-            PieceKind::Hisha | PieceKind::Ryu => self.rook_sliders[captured_index].unset(to),
+            | PieceKind::Narigin => {
+                let gold_like = &mut self.gold_like[captured_index];
+                *gold_like = gold_like.and_not(to_mask);
+            }
+            PieceKind::Kaku | PieceKind::Uma => {
+                let sliders = &mut self.bishop_sliders[captured_index];
+                *sliders = sliders.and_not(to_mask);
+            }
+            PieceKind::Hisha | PieceKind::Ryu => {
+                let sliders = &mut self.rook_sliders[captured_index];
+                *sliders = sliders.and_not(to_mask);
+            }
             PieceKind::Ou => self.king_square[captured_index] = None,
             PieceKind::Kyou | PieceKind::Kei | PieceKind::Gin => {}
         }
