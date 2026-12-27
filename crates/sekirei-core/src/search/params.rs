@@ -528,6 +528,9 @@ search_params! {
     V2_KEEP = 1, 0, 4;
     /// SEARCH_V2: a move that gives check is reduced at most this many plies.
     V2_CHECK_R = 64, 0, 64;
+    /// SEARCH_V2: reduce contact checking drops by at most one ply when
+    /// the defending king has at most one legal destination (1).
+    V2_CONTACT_DROP_LMR = 1, 0, 1;
     /// SEARCH_V2: tactical moves are reduced like the others (1) or not (0).
     V2_CAPT_LMR = 1, 0, 1;
     /// SEARCH_V2 constants (see `search/v2.rs`): history bonus and penalty

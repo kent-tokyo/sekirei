@@ -226,6 +226,37 @@ pub(super) fn generate_legal_drops(
     gen_drop_kind(board, mover, PieceKind::Hisha, base_targets, present, moves);
 }
 
+/// Whether an adjacent checker leaves the defending king at most one legal
+/// destination. Other evasions, such as captures by a different piece, are
+/// irrelevant to this king-mobility test. The position is after the check.
+pub(crate) fn contact_check_limits_king_mobility(board: &Board, checker: Square) -> bool {
+    let defender = board.side_to_move;
+    let Some(king) = board.king_square(defender) else {
+        return false;
+    };
+    let neighbors = KING_ATTACKS[king.index() as usize];
+    if !neighbors.contains(checker) {
+        return false;
+    }
+    let mut targets = neighbors
+        .and_not(board.occ_for(defender))
+        .and_not(board.pieces(defender.flip(), PieceKind::Ou));
+    let mut found_escape = false;
+    while let Some(to) = targets.pop_lsb() {
+        if king_destination_is_safe(
+            board,
+            defender,
+            Move::normal(king, to, PieceKind::Ou, false),
+        ) {
+            if found_escape {
+                return false;
+            }
+            found_escape = true;
+        }
+    }
+    true
+}
+
 /// Squares attacked by one piece, with `occupied` as the ray blockers.
 pub(super) fn piece_attacks(
     kind: PieceKind,

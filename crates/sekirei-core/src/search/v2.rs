@@ -43,8 +43,8 @@ use crate::board::{Board, QuietHalfKpToken};
 use crate::color::Color;
 use crate::eval::PIECE_VALUE;
 use crate::movegen::{
-    CheckSquares, MoveBuffer, attacks_by_class, is_in_check, is_legal_move, mate_in_one,
-    see_at_least, see_exchange, threat_class,
+    CheckSquares, MoveBuffer, attacks_by_class, contact_check_limits_king_mobility, is_in_check,
+    is_legal_move, mate_in_one, see_at_least, see_exchange, threat_class,
 };
 use crate::mv::{Move, MoveToken};
 use crate::piece::PieceKind;
@@ -2745,6 +2745,13 @@ fn node(
             // many plies; V2_CAPT_LMR 0: tactical moves are not reduced.
             if child_check {
                 dd = dd.max(new_depth - p::V2_CHECK_R());
+                if p::V2_CONTACT_DROP_LMR() != 0
+                    && m.from.is_none()
+                    && dd < new_depth - 1
+                    && contact_check_limits_king_mobility(board, m.to)
+                {
+                    dd = new_depth - 1;
+                }
             }
             if tactical && p::V2_CAPT_LMR() == 0 {
                 dd = dd.max(new_depth);
