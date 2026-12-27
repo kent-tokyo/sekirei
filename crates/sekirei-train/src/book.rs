@@ -11,6 +11,7 @@
 //! opponent deviates, so the eval still needs to carry its own weight past
 //! the book's coverage.
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 
 use sekirei_book::{BuildConfig, Builder, Outcome};
@@ -49,8 +50,13 @@ pub fn build_book(
     out: &mut impl Write,
 ) -> io::Result<BookBuildReport> {
     let mut builder = Builder::default();
+    let mut matchups = HashMap::new();
 
     for game in games {
+        let matchup = min_outcomes.and(game.players.as_ref()).map(|players| {
+            let next = matchups.len();
+            *matchups.entry(players).or_insert(next)
+        });
         let mut board = game.initial_board.clone();
         for &mv in game.moves.iter().take(max_ply) {
             // From the board, not the ply: a game may start with White to move.
@@ -65,7 +71,13 @@ pub fn build_book(
                 (_, GameResult::Unknown) => (Outcome::Unknown, None),
             };
 
-            builder.add(&board_to_sfen(&board), &move_to_usi(mv), outcome, score);
+            let state = board_to_sfen(&board);
+            let action = move_to_usi(mv);
+            if let Some(matchup) = matchup {
+                builder.add_with_matchup(&state, &action, outcome, score, matchup);
+            } else {
+                builder.add(&state, &action, outcome, score);
+            }
 
             board.do_move(mv);
         }
@@ -172,6 +184,7 @@ mod tests {
             result,
             black_rate: None,
             white_rate: None,
+            players: None,
         })
         .collect();
 

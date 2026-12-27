@@ -47,6 +47,8 @@ pub struct CsaGame {
     pub result: GameResult,
     pub black_rate: Option<f32>,
     pub white_rate: Option<f32>,
+    /// The ordered player labels from the CSA header, when both are present.
+    pub players: Option<(String, String)>,
 }
 
 /// Whether a `P` line agrees with the even-game starting position.
@@ -78,6 +80,8 @@ pub fn parse_csa(text: &str) -> Option<CsaGame> {
     let mut initial_board = board.clone();
     let mut black_rate: Option<f32> = None;
     let mut white_rate: Option<f32> = None;
+    let mut black_name = None;
+    let mut white_name = None;
     let mut perpetual_check_loser = None;
     let mut kachi_turn = None;
     let mut explicit_sfen = false;
@@ -85,6 +89,12 @@ pub fn parse_csa(text: &str) -> Option<CsaGame> {
 
     for line in text.lines() {
         let line = line.trim();
+        if let Some(name) = line.strip_prefix("N+") {
+            black_name = Some(name.trim()).filter(|name| !name.is_empty());
+        }
+        if let Some(name) = line.strip_prefix("N-") {
+            white_name = Some(name.trim()).filter(|name| !name.is_empty());
+        }
         if line.is_empty()
             || line.starts_with('$')
             || line.starts_with('V')
@@ -266,6 +276,9 @@ pub fn parse_csa(text: &str) -> Option<CsaGame> {
         result,
         black_rate,
         white_rate,
+        players: black_name
+            .zip(white_name)
+            .map(|(black, white)| (black.to_owned(), white.to_owned())),
     })
 }
 
@@ -428,7 +441,7 @@ T1
     fn metadata_comments_and_all_clean_result_directions_are_preserved() {
         let one_move = |ending: &str| {
             format!(
-                "V2.2\nPI\n+\n'black_rate:Black+hash:2800.5\n'white_rate:White+hash:2700.25\n'ordinary comment\n+7776FU\n{ending}\n"
+                "V2.2\nN+Black\nN-White\nPI\n+\n'black_rate:Black+hash:2800.5\n'white_rate:White+hash:2700.25\n'ordinary comment\n+7776FU\n{ending}\n"
             )
         };
 
@@ -442,6 +455,7 @@ T1
             assert_eq!(game.result, expected, "ending {ending}");
             assert_eq!(game.black_rate, Some(2800.5));
             assert_eq!(game.white_rate, Some(2700.25));
+            assert_eq!(game.players, Some(("Black".to_owned(), "White".to_owned())));
         }
 
         let white_loser = one_move("'sekirei_perpetual_check_loser: white\n%SENNICHITE");
