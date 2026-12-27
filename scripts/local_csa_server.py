@@ -83,6 +83,33 @@ class GameState:
     reason: str | None = None
     # Lines outside the CSA protocol. The WCSC forfeits a program that sends one.
     violations: list[str] = field(default_factory=list)
+    position_plies: dict[str, list[int]] = field(init=False)
+    checks: list[bool] = field(default_factory=list, init=False)
+
+    def __post_init__(self) -> None:
+        self.position_plies = {self.position_key(): [0]}
+
+    def position_key(self) -> str:
+        # The last SFEN field is the move number, independent of repetition.
+        return self.board.sfen().rsplit(" ", 1)[0]
+
+    def record_position(self) -> tuple[int | None, str] | None:
+        """Record one legal move and adjudicate the fourth occurrence."""
+        self.checks.append(self.board.is_check())
+        occurrences = self.position_plies.setdefault(self.position_key(), [])
+        occurrences.append(len(self.moves))
+        if len(occurrences) < 4:
+            return None
+
+        start = occurrences[-4]
+        # Repeated positions have the same side to move. Check each side's
+        # moves through the entire interval, including all three cycles.
+        first_checks = all(self.checks[start::2])
+        second_checks = all(self.checks[start + 1::2])
+        if first_checks != second_checks:
+            loser = self.board.turn if first_checks else self.board.turn ^ 1
+            return loser, "#OUTE_SENNICHITE"
+        return None, "#SENNICHITE"
 
 
 def accept_login(server: socket.socket) -> Client:
@@ -236,16 +263,10 @@ def play(clients: dict[str, Client], state: GameState, args, stop_after_ply: int
         state.moves.append(record)
         broadcast(clients, record + "\n")
         # A mated side is expected to resign, as on the CSA reference server.
-        draw = board.is_draw()
-        if draw == cshogi.REPETITION_DRAW:
-            finish(clients, state, None, "#SENNICHITE")
-            return True
-        if draw == cshogi.REPETITION_WIN:
-            # The side now to move is being checked perpetually: the checker loses.
-            finish(clients, state, mover, "#OUTE_SENNICHITE")
-            return True
-        if draw == cshogi.REPETITION_LOSE:
-            finish(clients, state, mover ^ 1, "#OUTE_SENNICHITE")
+        repetition = state.record_position()
+        if repetition is not None:
+            loser, reason = repetition
+            finish(clients, state, loser, reason)
             return True
         if len(state.moves) >= args.max_moves:
             finish(clients, state, None, "#MAX_MOVES")
