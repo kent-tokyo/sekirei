@@ -4,9 +4,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from judge_spsa_candidates import ACCEPTED, compare, finalists, load_state
+from judge_spsa_candidates import ACCEPTED, compare, finalists, load_state, run_standard
 from spsa import FIXED_OPTIONS
 
 
@@ -50,6 +52,35 @@ class FinalistTest(unittest.TestCase):
         bspsa["seed"] = 2
         with self.assertRaisesRegex(ValueError, "matching tuning conditions"):
             finalists(spsa, bspsa, ranges, binaries)
+
+    def test_standard_sprt_uses_requested_limits_and_same_r6(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            args = SimpleNamespace(
+                out_dir=folder, engine=folder / "engine", match=folder / "match",
+                eval_file=folder / "r6.bin", concurrency=3,
+            )
+            observed = []
+
+            def fake_runner(argv):
+                observed.extend(argv)
+                output = folder / "candidate"
+                output.mkdir()
+                (output / "summary.json").write_text(json.dumps({"verdict": ACCEPTED}))
+                return 0
+
+            with patch("judge_spsa_candidates.sprt.main", side_effect=fake_runner):
+                self.assertEqual(run_standard(args, "candidate", {"V2": 3}, {}), ACCEPTED)
+            def value(flag):
+                return observed[observed.index(flag) + 1]
+            self.assertEqual(value("--sprt"), "0,5")
+            self.assertEqual(value("--pairs"), "5000")
+            self.assertEqual(value("--byoyomi"), "200")
+            common = [observed[i + 1] for i, item in enumerate(observed) if item == "--option-both"]
+            self.assertIn(f"EvalFile={args.eval_file.resolve()}", common)
+            self.assertIn("FV_SCALE=24", common)
+            self.assertIn("Threads=1", common)
+            self.assertEqual(value("--option1"), "T_V2=3")
 
     def test_unfinished_pair_state_cannot_enter_sprt(self):
         with tempfile.TemporaryDirectory() as directory:
