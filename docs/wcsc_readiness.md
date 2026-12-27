@@ -79,6 +79,10 @@ CSA_PASSWORD=... scripts/run_tournament_client.sh ~/wcsc37/RUN_ID \
 の後に両方の接続を切り、再接続したクライアントへ指し手と消費時間つきのGame_Summaryを送って
 同じ対局を続けます。合否判定にcshogiを使います（`pip install cshogi==1.3.3`、開発用のみ）。
 
+[第7回電竜戦本戦](https://denryu-sen.jp/denryusen/dr7_prd/dr1_live.php)の時計は
+`--black-total 180 --white-total 600 --increment 2`で再現できます。
+サーバーは`Time+`と`Time-`を送り、再接続時も先後別の初期値を通知します。
+
 ```bash
 cargo build --release -p sekirei-csa
 OUT=data/wcsc-soak/RUN_ID

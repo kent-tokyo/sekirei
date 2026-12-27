@@ -3,8 +3,9 @@
 
 Two clients log in (any user names), play ``--games`` games with a Fischer
 clock (default 600 s + 5 s, the WCSC37 preliminaries; its final is
-``--total 60``), and the server writes one
-CSA record per game plus ``summary.json``. Colours alternate by login name
+``--total 60``). Set ``--black-total`` and ``--white-total`` for asymmetric
+clocks. The server writes one CSA record per game plus ``summary.json``.
+Colours alternate by login name
 order each game. Moves are validated with cshogi, which also detects
 repetition (including perpetual check), and entering-king
 declarations. Time is charged in whole seconds, rounded down, like the CSA
@@ -111,16 +112,20 @@ def game_summary(state: GameState, your_turn: str, args, with_history: bool) -> 
         "Rematch_On_Draw:NO",
         "To_Move:+" if not with_history or len(state.moves) % 2 == 0 else "To_Move:-",
         f"Max_Moves:{args.max_moves}",
-        "BEGIN Time",
-        "Time_Unit:1sec",
-        f"Total_Time:{args.total}",
-        f"Increment:{args.increment}",
-        "END Time",
-        "END Game_Summary",
-        "BEGIN Position",
-        "PI",
-        "+",
     ]
+    if args.black_total == args.white_total:
+        time_blocks = [("Time", args.black_total)]
+    else:
+        time_blocks = [("Time+", args.black_total), ("Time-", args.white_total)]
+    for block, total in time_blocks:
+        lines.extend([
+            f"BEGIN {block}",
+            "Time_Unit:1sec",
+            f"Total_Time:{total}",
+            f"Increment:{args.increment}",
+            f"END {block}",
+        ])
+    lines.extend(["END Game_Summary", "BEGIN Position", "PI", "+"])
     if with_history:
         lines.extend(state.moves)
     lines.append("END Position")
@@ -253,10 +258,15 @@ def write_record(path: Path, state: GameState, args) -> None:
         f"N+{state.black}",
         f"N-{state.white}",
         f"$EVENT:{state.game_id}",
-        f"$TIME:{args.total}+{args.increment}",
-        "PI",
-        "+",
     ]
+    if args.black_total == args.white_total:
+        lines.append(f"$TIME:{args.black_total}+{args.increment}")
+    else:
+        lines.extend([
+            f"'Time+:{args.black_total}+{args.increment}",
+            f"'Time-:{args.white_total}+{args.increment}",
+        ])
+    lines.extend(["PI", "+"])
     for record in state.moves:
         token, used = record.split(",")
         lines.extend([token, used])
@@ -268,13 +278,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=4081)
     parser.add_argument("--games", type=int, default=24)
-    parser.add_argument("--total", type=int, default=600, help="main time in seconds")
+    parser.add_argument("--total", type=int, default=600, help="default main time in seconds")
+    parser.add_argument("--black-total", type=int, help="Black's main time in seconds")
+    parser.add_argument("--white-total", type=int, help="White's main time in seconds")
     parser.add_argument("--increment", type=int, default=5, help="Fischer increment in seconds")
     parser.add_argument("--max-moves", type=int, default=320)
     parser.add_argument("--resume-game", type=int, help="1-based game to interrupt")
     parser.add_argument("--resume-ply", type=int, default=40)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.black_total is None:
+        args.black_total = args.total
+    if args.white_total is None:
+        args.white_total = args.total
+    if min(args.black_total, args.white_total, args.increment) < 0:
+        parser.error("main time and increment must be nonnegative")
 
     args.output.mkdir(parents=True, exist_ok=False)
     server = socket.create_server(("127.0.0.1", args.port))
@@ -284,7 +302,9 @@ def main() -> int:
         cshogi_version = version("cshogi")
     except Exception:  # pragma: no cover
         cshogi_version = "unknown"
-    summary: dict = {"schema": "sekirei.local-csa-soak.v1", "total": args.total,
+    common_total = args.black_total if args.black_total == args.white_total else None
+    summary: dict = {"schema": "sekirei.local-csa-soak.v1", "total": common_total,
+                     "black_total": args.black_total, "white_total": args.white_total,
                      "increment": args.increment, "max_moves": args.max_moves,
                      "resume_game": args.resume_game,
                      "resume_ply": args.resume_ply if args.resume_game else None,
@@ -312,7 +332,7 @@ def main() -> int:
         names = sorted(clients)
         black, white = (names[0], names[1]) if index % 2 else (names[1], names[0])
         state = GameState(game_id=f"soak-{index:03d}", black=black, white=white)
-        state.remaining = {cshogi.BLACK: args.total, cshogi.WHITE: args.total}
+        state.remaining = {cshogi.BLACK: args.black_total, cshogi.WHITE: args.white_total}
         resume = args.resume_game == index
         game_started = time.time()
         for attempt in range(3):
