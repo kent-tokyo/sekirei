@@ -47,7 +47,8 @@ than the total dataset size; mapped pages remain reclaimable by the OS.
 Input datasets are never overwritten in place: data, validation and initial
 checkpoint paths are checked against every output by canonical path and inode,
 including symlinks and hardlinks. Network, float-state and resume-checkpoint
-writes use a temporary sibling followed by atomic replacement.
+writes use a temporary sibling followed by atomic replacement. A new resume
+checkpoint records the ordered checksums of the training and validation shards.
 
 When continuing from the previous network on new self-play data, one epoch
 avoids memorising the new games; several epochs lowered the training loss
@@ -55,6 +56,7 @@ while the by-game validation loss rose. The validation loss is a diagnostic,
 not a substitute for a playing-strength gate.
 """
 import argparse, math, os, struct, sys, time
+import hashlib
 import numpy as np
 import torch
 import torch.nn as nn
@@ -246,15 +248,17 @@ def unpack_features(packed):
 class MappedRecords:
     """A logical record array backed by separate read-only mmap shards."""
 
-    def __init__(self, paths):
+    def __init__(self, paths, track_contents=False):
         if not paths:
             raise ValueError("at least one dataset path is required")
         self.parts = []
+        self.digests = []
         offsets = [0]
         for path in paths:
             with open(path, "rb") as source:
                 magic = source.read(len(COMPACT_MAGIC))
-                size = os.fstat(source.fileno()).st_size
+                initial = os.fstat(source.fileno())
+                size = initial.st_size
                 layout = COMPACT_LAYOUTS.get(magic, REC)
                 if layout == REC and magic.startswith((COMPACT_MAGIC[:-1], BITPACKED_MAGIC[:-1])):
                     raise ValueError(f"invalid or unsupported compact dataset header: {path}")
@@ -264,6 +268,17 @@ class MappedRecords:
                     raise ValueError(
                         f"dataset payload size is not a multiple of {layout.itemsize} bytes: {path}"
                     )
+                if track_contents:
+                    source.seek(0)
+                    digest = hashlib.sha256()
+                    for block in iter(lambda: source.read(1024 * 1024), b""):
+                        digest.update(block)
+                    current = os.fstat(source.fileno())
+                    if (current.st_size, current.st_mtime_ns, current.st_ctime_ns) != (
+                        size, initial.st_mtime_ns, initial.st_ctime_ns
+                    ):
+                        raise ValueError(f"dataset changed while computing its checksum: {path}")
+                    self.digests.append(digest.hexdigest())
                 if count:
                     part = np.memmap(source, dtype=layout, offset=offset, mode="r", shape=(count,))
                     self.parts.append(part)
@@ -381,6 +396,19 @@ def validate_checkpoint_order(state, expected):
         return
     if actual != expected:
         raise ValueError(f"checkpoint data-order mismatch: {actual!r} != {expected!r}")
+
+
+def data_input_contract(train, validation, validation_count):
+    return {
+        "train": train.digests,
+        "validation": validation.digests if validation is not train else None,
+        "validation_count": validation_count,
+    }
+
+
+def validate_checkpoint_inputs(state, expected):
+    if "data_inputs" in state and state["data_inputs"] != expected:
+        raise ValueError("checkpoint training or validation inputs changed")
 
 
 def _temporary_sibling(path):
@@ -629,9 +657,10 @@ def main():
         raise ValueError("--max-train must not be negative")
     torch.manual_seed(args.seed)
 
-    train_data = MappedRecords(args.data)
+    track_contents = args.ckpt is not None
+    train_data = MappedRecords(args.data, track_contents=track_contents)
     if args.val_data:
-        val_data = MappedRecords(args.val_data)
+        val_data = MappedRecords(args.val_data, track_contents=track_contents)
         available_train = len(train_data)
         train_count = min(args.max_train or available_train, available_train)
         train_selection = RecordSelection(available_train, 0, train_count, args.seed)
@@ -652,11 +681,20 @@ def main():
         val_selection = RecordSelection(total_positions, 0, n_val, args.seed)
         train_selection = RecordSelection(total_positions, n_val, train_count, args.seed)
     n_val = val_selection.count
+    input_contract = data_input_contract(train_data, val_data, n_val) if track_contents else None
     print(
         f"{total_positions} positions ({train_count} train, {n_val} held out), "
         f"device {args.device}, mmap input",
         flush=True,
     )
+    order_contract = data_order_contract(args.seed, args.batch, train_count)
+    if args.mirror:
+        order_contract["mirror"] = True
+    resume_state = None
+    if args.ckpt and os.path.exists(args.ckpt):
+        resume_state = torch.load(args.ckpt, map_location="cpu", weights_only=True)
+        validate_checkpoint_order(resume_state, order_contract)
+        validate_checkpoint_inputs(resume_state, input_contract)
 
     dev = torch.device(args.device)
     net = Net(args.fv_scale, args.fact)
@@ -669,9 +707,6 @@ def main():
     opt = torch.optim.Adam(net.parameters(), lr=args.lr)
     steps_per_epoch = max(1, train_count // args.batch)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch, eta_min=args.lr * 0.05)
-    order_contract = data_order_contract(args.seed, args.batch, train_count)
-    if args.mirror:
-        order_contract["mirror"] = True
 
     def batch_tensors(dataset, selection, ranks, mirror_seed=None):
         idx = np.sort(selection.take(ranks))
@@ -700,13 +735,12 @@ def main():
         return total / count
 
     start_epoch, start_step = 1, 0
-    if args.ckpt and os.path.exists(args.ckpt):
-        state = torch.load(args.ckpt, map_location="cpu", weights_only=True)
-        validate_checkpoint_order(state, order_contract)
-        net.load_state_dict(state["model"])
-        opt.load_state_dict(state["opt"])
-        sched.load_state_dict(state["sched"])
-        start_epoch, start_step = state["epoch"], state["step"]
+    if resume_state is not None:
+        net.load_state_dict(resume_state["model"])
+        opt.load_state_dict(resume_state["opt"])
+        sched.load_state_dict(resume_state["sched"])
+        start_epoch, start_step = resume_state["epoch"], resume_state["step"]
+        del resume_state
         print(f"resumed at epoch {start_epoch} step {start_step}", flush=True)
     else:
         print(f"epoch 0 val_loss {evaluate():.6f}", flush=True)
@@ -715,7 +749,7 @@ def main():
         if args.ckpt:
             atomic_torch_save({"model": net.state_dict(), "opt": opt.state_dict(),
                                "sched": sched.state_dict(), "epoch": epoch, "step": step,
-                               "data_order": order_contract},
+                               "data_order": order_contract, "data_inputs": input_contract},
                               args.ckpt)
 
     t0 = time.time()

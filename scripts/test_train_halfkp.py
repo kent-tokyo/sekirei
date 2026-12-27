@@ -4,7 +4,7 @@ import importlib.util
 import io
 import os
 import struct
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import sys
 import tempfile
 import unittest
@@ -152,6 +152,53 @@ class MappedDatasetTest(unittest.TestCase):
             self.assertEqual(len(records), 5)
             self.assertTrue(all(isinstance(part, np.memmap) for part in records.parts))
             self.assertEqual(batch["score"].tolist(), [22, 10, 20, 11])
+
+    def test_checkpoint_resume_checks_shard_bytes_order_and_validation_split(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second, moved, val = [os.path.join(tmp, name) for name in ("first", "second", "moved", "val")]
+            self.write_records(first, [10, 11])
+            self.write_records(second, [20, 21])
+            self.write_records(moved, [10, 11])
+            self.write_records(val, [33, 34])
+
+            def contract(paths, validation_count=2):
+                train = th.MappedRecords(paths, track_contents=True)
+                validation = th.MappedRecords([val], track_contents=True)
+                return th.data_input_contract(train, validation, validation_count)
+
+            current = contract([first, second])
+            saved = {"data_inputs": current}
+            th.validate_checkpoint_inputs(saved, contract([moved, second]))
+            th.validate_checkpoint_inputs({}, current)  # Existing checkpoints remain readable.
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                th.validate_checkpoint_inputs(saved, contract([second, first]))
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                th.validate_checkpoint_inputs(saved, contract([first, second], validation_count=1))
+            self.write_records(val, [33, 35])
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                th.validate_checkpoint_inputs(saved, contract([first, second]))
+
+    def test_trainer_rejects_altered_data_before_allocating_the_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            train, val, checkpoint, out = [os.path.join(tmp, name) for name in ("train", "val", "ckpt", "nn")]
+            self.write_records(train, [10, 11])
+            self.write_records(val, [33, 34])
+            with open(checkpoint, "wb"):
+                pass
+            before = th.data_input_contract(
+                th.MappedRecords([train], track_contents=True),
+                th.MappedRecords([val], track_contents=True),
+                validation_count=2,
+            )
+            self.write_records(train, [10, 12])
+            argv = ["train_halfkp.py", "--data", train, "--val-data", val,
+                    "--ckpt", checkpoint, "--out", out, "--device", "cpu"]
+            with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()), \
+                    patch.object(torch, "load", return_value={"data_inputs": before}), \
+                    patch.object(th, "Net", side_effect=AssertionError("model allocated before input validation")):
+                with self.assertRaisesRegex(ValueError, "inputs changed"):
+                    th.main()
+            self.assertFalse(os.path.exists(out))
 
     def test_rejects_truncated_and_empty_datasets(self):
         with tempfile.TemporaryDirectory() as tmp:
