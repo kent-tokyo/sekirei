@@ -3,31 +3,64 @@
 use super::*;
 
 #[derive(Default)]
-struct IterationTiming {
-    elapsed: std::time::Duration,
-    previous_cost: std::time::Duration,
+pub(super) struct IterationTiming {
+    hard_limit: Duration,
+    elapsed: Duration,
+    previous_cost: Duration,
+    previous_choice: Option<(Move, i32)>,
+    stable_iters: u32,
 }
 
 impl IterationTiming {
-    /// Estimate the next iteration from growth between the last two
-    /// completed iterations. Disregard tiny or shrinking samples, bound the
-    /// estimated growth to 3× and require a 25% miss before giving up.
-    fn next_exceeds_deadline(
-        &mut self,
-        elapsed: std::time::Duration,
-        hard_limit: std::time::Duration,
-    ) -> bool {
+    pub(super) fn for_search(config: &SearchConfig) -> Option<Self> {
+        let hard_limit = config.time_limit?;
+        (p::TM_PREDICT_ITERATION() != 0
+            && config.multi_pv.max(1) == 1
+            && config.node_limit.is_none())
+        .then_some(Self {
+            hard_limit,
+            ..Self::default()
+        })
+    }
+
+    /// Estimate growth from the last two completed iterations. Ignore tiny
+    /// or shrinking samples, cap growth at 3×, and require a 25% miss.
+    fn next_exceeds_deadline(&mut self, elapsed: Duration) -> bool {
         let cost = elapsed.saturating_sub(self.elapsed);
         self.elapsed = elapsed;
         let previous = std::mem::replace(&mut self.previous_cost, cost);
-        if previous.as_millis() < 2 || cost < previous || elapsed < hard_limit / 2 {
+        if previous.as_millis() < 2 || cost < previous || elapsed < self.hard_limit / 2 {
             return false;
         }
         let cost_us = cost.as_micros();
         let estimated_us =
             (cost_us.saturating_mul(cost_us) / previous.as_micros()).min(cost_us * 3);
-        let remaining_us = hard_limit.saturating_sub(elapsed).as_micros();
+        let remaining_us = self.hard_limit.saturating_sub(elapsed).as_micros();
         estimated_us * 4 > remaining_us * 5
+    }
+
+    pub(super) fn should_stop(
+        &mut self,
+        elapsed: Duration,
+        depth: u32,
+        mv: Option<Move>,
+        score: i32,
+        bound: SearchBound,
+    ) -> bool {
+        let predicted_miss = self.next_exceeds_deadline(elapsed);
+        let choice = mv
+            .filter(|_| bound == SearchBound::Exact)
+            .map(|mv| (mv, score));
+        let previous = std::mem::replace(&mut self.previous_choice, choice);
+        if matches!((previous, choice), (Some((old, _)), Some((new, _))) if old == new) {
+            self.stable_iters += 1;
+        } else {
+            self.stable_iters = 0;
+        }
+        predicted_miss
+            && depth >= 6
+            && self.stable_iters >= 2
+            && previous.is_some_and(|(_, old_score)| score >= old_score)
     }
 }
 
@@ -571,16 +604,11 @@ impl Searcher {
         // the previous iteration's score.
         let mut stable_iters = 0u32;
         let mut prev_score: Option<i32> = None;
-        let prediction_limit = if p::TM_PREDICT_ITERATION() != 0
-            && root_move.is_none()
-            && config.multi_pv.max(1) == 1
-            && config.node_limit.is_none()
-        {
-            config.time_limit
+        let mut iteration_timing = if root_move.is_none() {
+            IterationTiming::for_search(&config)
         } else {
             None
         };
-        let mut iteration_timing = IterationTiming::default();
         // Capture the invocation token once. A helper from an earlier `go`
         // retains its old token and therefore cannot publish into this one.
         let root_hint_generation = self
@@ -791,17 +819,10 @@ impl Searcher {
             if stop {
                 break;
             }
-            if let Some(hard_limit) = prediction_limit {
-                let predicted_miss =
-                    iteration_timing.next_exceeds_deadline(state.budget.elapsed(), hard_limit);
-                if predicted_miss
-                    && depth >= 6
-                    && root_bound == SearchBound::Exact
-                    && stable_iters >= 2
-                    && prev_score.is_some_and(|previous| score >= previous)
-                {
-                    break;
-                }
+            if iteration_timing.as_mut().is_some_and(|timing| {
+                timing.should_stop(state.budget.elapsed(), depth, m, score, root_bound)
+            }) {
+                break;
             }
             prev_best = best_move;
             prev_score = Some(score);
@@ -846,25 +867,54 @@ impl Searcher {
 
 #[cfg(test)]
 mod iteration_timing_tests {
-    use super::IterationTiming;
+    use super::{Board, IterationTiming, SearchBound};
+    use crate::sfen::move_from_usi;
     use std::time::Duration;
+
+    fn timing() -> IterationTiming {
+        IterationTiming {
+            hard_limit: Duration::from_millis(200),
+            ..IterationTiming::default()
+        }
+    }
 
     #[test]
     fn prediction_requires_enough_data_and_a_clear_deadline_miss() {
         let ms = Duration::from_millis;
-        let limit = ms(200);
-        let mut timing = IterationTiming::default();
-        assert!(!timing.next_exceeds_deadline(ms(30), limit));
-        assert!(!timing.next_exceeds_deadline(ms(80), limit));
-        assert!(timing.next_exceeds_deadline(ms(145), limit));
+        let mut forecast = timing();
+        assert!(!forecast.next_exceeds_deadline(ms(30)));
+        assert!(!forecast.next_exceeds_deadline(ms(80)));
+        assert!(forecast.next_exceeds_deadline(ms(145)));
 
-        let mut timing = IterationTiming::default();
-        assert!(!timing.next_exceeds_deadline(ms(40), limit));
-        assert!(!timing.next_exceeds_deadline(ms(100), limit));
-        assert!(!timing.next_exceeds_deadline(ms(140), limit));
+        let mut forecast = timing();
+        assert!(!forecast.next_exceeds_deadline(ms(40)));
+        assert!(!forecast.next_exceeds_deadline(ms(100)));
+        assert!(!forecast.next_exceeds_deadline(ms(140)));
 
-        let mut timing = IterationTiming::default();
-        assert!(!timing.next_exceeds_deadline(ms(1), limit));
-        assert!(!timing.next_exceeds_deadline(ms(130), limit));
+        let mut forecast = timing();
+        assert!(!forecast.next_exceeds_deadline(ms(1)));
+        assert!(!forecast.next_exceeds_deadline(ms(130)));
+    }
+
+    #[test]
+    fn prediction_requires_a_repeated_exact_move_without_a_score_drop() {
+        let ms = Duration::from_millis;
+        let board = Board::startpos();
+        let first = Some(move_from_usi("7g7f", &board).unwrap());
+        let other = Some(move_from_usi("2g2f", &board).unwrap());
+        for (middle_bound, last_move, last_score, expected) in [
+            (SearchBound::Exact, first, 10, true),
+            (SearchBound::Upper, first, 10, false),
+            (SearchBound::Exact, other, 10, false),
+            (SearchBound::Exact, first, 9, false),
+        ] {
+            let mut forecast = timing();
+            assert!(!forecast.should_stop(ms(30), 4, first, 10, SearchBound::Exact));
+            assert!(!forecast.should_stop(ms(80), 5, first, 10, middle_bound));
+            assert_eq!(
+                forecast.should_stop(ms(145), 6, last_move, last_score, SearchBound::Exact),
+                expected
+            );
+        }
     }
 }

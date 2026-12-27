@@ -1,6 +1,6 @@
 //! The speculative multi-task searcher.
 
-use super::*;
+use super::{searcher::IterationTiming, *};
 
 /// Search statistics returned by `SpeculativeSearcher`
 pub struct SpecSearchInfo {
@@ -223,6 +223,7 @@ impl SpeculativeSearcher {
         let mut best_pv = Vec::new();
         let mut bestmove_changes = 0u32;
         let use_spec = config.multi_pv == 1;
+        let mut iteration_timing = IterationTiming::for_search(&config);
 
         for depth in 1..=config.max_depth {
             // Speculative search only makes sense for single-PV (predicts opponent's reply to PV[0])
@@ -236,8 +237,9 @@ impl SpeculativeSearcher {
             // MultiPV: run N root searches per depth, excluding previously found moves
             let mut depth_pv: Vec<(Move, i32)> = Vec::new();
             let mut excluded: Vec<Move> = Vec::new();
-            for _ in 0..config.multi_pv {
-                let (m, score, _) = root_search(
+            let mut primary_bound = SearchBound::Unknown;
+            for rank in 0..config.multi_pv {
+                let (m, score, bound) = root_search(
                     &state,
                     board,
                     depth,
@@ -253,6 +255,9 @@ impl SpeculativeSearcher {
                 );
                 if state.budget.should_abort() {
                     break;
+                }
+                if rank == 0 {
+                    primary_bound = bound;
                 }
                 match m {
                     Some(mv) => {
@@ -318,6 +323,11 @@ impl SpeculativeSearcher {
                 depth,
                 best_move == prev_best,
             ) {
+                break;
+            }
+            if iteration_timing.as_mut().is_some_and(|timing| {
+                timing.should_stop(state.budget.elapsed(), depth, m, score, primary_bound)
+            }) {
                 break;
             }
             prev_best = best_move;
