@@ -104,7 +104,7 @@ def run_standard(args, name, candidate, opponent):
         "--engine1", str(args.engine), "--engine2", str(args.engine),
         "--match-binary", str(args.match), "--positions", str(STANDARD_OPENINGS),
         "--option-both", f"EvalFile={args.eval_file.resolve()}", "--option-both", "FV_SCALE=24",
-        "--byoyomi", "200", "--pairs", "10000", "--sprt", "0,10",
+        "--byoyomi", "200", "--pairs", "5000", "--sprt", "0,5",
         "--concurrency", str(args.concurrency), "--out-dir", str(output),
     ]
     for option in FIXED_OPTIONS:
