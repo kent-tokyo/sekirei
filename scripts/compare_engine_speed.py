@@ -56,7 +56,7 @@ class Engine:
             self.send(f"setoption name {option}")
         # Load the network before the first usinewgame, as a GUI does.
         self.send("isready")
-        self.read_until("readyok")
+        self.ready_lines = self.read_until("readyok")
         # The first search of a process can differ from later ones; discard it.
         self.search("startpos", 1000)
 
