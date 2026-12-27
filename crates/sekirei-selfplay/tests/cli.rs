@@ -162,6 +162,93 @@ fn diagnostics_keep_rows_and_resume_the_sidecar() {
 }
 
 #[test]
+fn restarts_replay_parent_moves_and_keep_their_identity() {
+    use sekirei_core::sfen::{board_to_sfen, parse_position_cmd_with_history};
+
+    let dir = scratch("restarts");
+    let parent = dir.join("parent.tsv");
+    gensfen(
+        &parent,
+        &[
+            "--games",
+            "4",
+            "--random-plies",
+            "108",
+            "--max-ply",
+            "108",
+            "--hash-mb",
+            "1",
+            "--record-games",
+        ],
+    );
+    let pool = dir.join("parent.tsv.diagnostics.jsonl");
+    let parents: Vec<serde_json::Value> = std::fs::read_to_string(&pool)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let out = dir.join("child.tsv");
+    let options = [
+        "--games",
+        "12",
+        "--depth",
+        "1",
+        "--nodes",
+        "1000",
+        "--seed",
+        "2",
+        "--max-ply",
+        "108",
+        "--hash-mb",
+        "1",
+        "--restart-pool",
+        pool.to_str().unwrap(),
+    ];
+    let (rows, _) = gensfen(&out, &options);
+    let sidecar = dir.join("child.tsv.diagnostics.jsonl");
+    let text = std::fs::read_to_string(&sidecar).unwrap();
+    let mut restarted = 0;
+    for line in text.lines() {
+        let game: serde_json::Value = serde_json::from_str(line).unwrap();
+        let Some(parent_id) = game["parent_source_game_id"].as_str() else {
+            continue;
+        };
+        let parent = parents
+            .iter()
+            .find(|parent| parent["source_game_id"] == parent_id)
+            .unwrap();
+        let ply = game["restart_ply"].as_u64().unwrap() as usize;
+        let parent_moves = parent["moves"].as_array().unwrap();
+        let played = game["moves"].as_array().unwrap();
+        assert!((40..108).contains(&ply));
+        assert_eq!(&parent_moves[..ply], &played[..ply]);
+        let prefix = played[..ply]
+            .iter()
+            .map(|m| m.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let (board, history) =
+            parse_position_cmd_with_history(&format!("startpos moves {prefix}")).unwrap();
+        assert_eq!(history.entries().len(), ply + 1);
+        if let Some(row) = rows.lines().find(|row| {
+            let parts: Vec<_> = row.split('\t').collect();
+            parts[5] == game["source_game_id"].as_str().unwrap()
+                && parts[3].parse::<usize>().unwrap() == ply
+        }) {
+            assert_eq!(board_to_sfen(&board), row.split('\t').next().unwrap());
+        }
+        restarted += 1;
+    }
+    assert!(restarted > 0);
+    let mut resume = options.to_vec();
+    resume.extend(["--threads", "2", "--resume"]);
+    let (resumed, _) = gensfen(&out, &resume);
+    assert_eq!(rows, resumed);
+    assert_eq!(text, std::fs::read_to_string(sidecar).unwrap());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn packs_and_checks_with_a_network() {
     let dir = scratch("pack");
     let weights = dir.join("nn.bin");

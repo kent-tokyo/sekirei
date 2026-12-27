@@ -4,6 +4,8 @@
 New ``gensfen`` output carries a sixth ``source_game_id`` column.  This tool
 keeps a whole game in one arm.  Games sharing an exact SFEN are joined into
 one component as an additional guard against cross-arm position leakage.
+Pass ``--lineage FILE`` for each gensfen sidecar with restarted games so each
+parent and its descendants stay on the same side.
 """
 
 from __future__ import annotations
@@ -115,12 +117,46 @@ def validate_game_results(records: Sequence[Record]) -> dict[str, int]:
     return results
 
 
-def connected_games(records: Sequence[Record]) -> list[set[str]]:
+def load_lineage(paths: Sequence[Path]) -> dict[str, str | None]:
+    parents: dict[str, str | None] = {}
+    for path in paths:
+        with path.open(encoding="utf-8") as source:
+            for lineno, line in enumerate(source, 1):
+                game = json.loads(line)
+                game_id = game["source_game_id"]
+                parent = game.get("parent_source_game_id")
+                if (not isinstance(game_id, str) or not game_id or game_id in parents
+                        or (parent is not None and (not isinstance(parent, str) or not parent))):
+                    raise ValueError(f"{path}:{lineno}: invalid or duplicate game lineage")
+                parents[game_id] = parent
+    for start in parents:
+        seen = set()
+        game = start
+        while game is not None:
+            if game in seen:
+                raise ValueError(f"cyclic game lineage for {start}")
+            seen.add(game)
+            game = parents.get(game)
+    return parents
+
+
+def position_key(sfen: str) -> str:
+    return " ".join(sfen.split()[:3])
+
+
+def connected_games(
+    records: Sequence[Record], lineage: dict[str, str | None] | None = None
+) -> list[set[str]]:
     game_ids = {record.game_id for record in records}
-    groups = UnionFind(game_ids)
+    parents = lineage or {}
+    ancestors = {parent for parent in parents.values() if parent is not None}
+    groups = UnionFind(game_ids | set(parents) | ancestors)
+    for game, parent in parents.items():
+        if parent is not None:
+            groups.union(game, parent)
     sfen_owner: dict[str, str] = {}
     for record in records:
-        owner = sfen_owner.setdefault(record.sfen, record.game_id)
+        owner = sfen_owner.setdefault(position_key(record.sfen), record.game_id)
         groups.union(owner, record.game_id)
     components: dict[str, set[str]] = {}
     for game_id in game_ids:
@@ -213,19 +249,21 @@ def split_files(
     validation_ratio: float,
     seed: int,
     max_positions_per_game: int,
+    lineage_paths: Sequence[Path] = (),
 ) -> dict[str, object]:
     outputs = {train_out.resolve(), validation_out.resolve(), manifest_out.resolve()}
-    if len(outputs) != 3 or any(path.resolve() in outputs for path in inputs):
+    if len(outputs) != 3 or any(path.resolve() in outputs for path in (*inputs, *lineage_paths)):
         raise ValueError("inputs and outputs must all be distinct")
     records, input_manifest = load_records(inputs)
     game_results = validate_game_results(records)
-    components = connected_games(records)
+    lineage = load_lineage(lineage_paths)
+    components = connected_games(records, lineage)
     validation_games = choose_validation_games(records, components, validation_ratio, seed)
     train_games = set(game_results) - validation_games
     train_records = select_records(records, train_games, max_positions_per_game)
     validation_records = select_records(records, validation_games, max_positions_per_game)
-    overlap = {record.sfen for record in train_records} & {
-        record.sfen for record in validation_records
+    overlap = {position_key(record.sfen) for record in train_records} & {
+        position_key(record.sfen) for record in validation_records
     }
     if overlap:
         raise AssertionError("connected-component split left cross-arm SFEN overlap")
@@ -238,6 +276,10 @@ def split_files(
         "contract": {
             "unit": "source_game_id",
             "shared_sfen_games_are_joined": True,
+            "ignore_sfen_move_number": True,
+            "lineage_sidecars": [
+                {"path": str(path), "sha256": sha256(path)} for path in lineage_paths
+            ],
             "seed": seed,
             "requested_validation_ratio": validation_ratio,
             "max_positions_per_game": max_positions_per_game or None,
@@ -279,6 +321,7 @@ def split_files(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="+", type=Path)
+    parser.add_argument("--lineage", action="append", type=Path, default=[])
     parser.add_argument("--train-out", required=True, type=Path)
     parser.add_argument("--validation-out", required=True, type=Path)
     parser.add_argument("--manifest", required=True, type=Path)
@@ -302,6 +345,7 @@ def main() -> int:
             args.validation_ratio,
             args.seed,
             args.max_positions_per_game,
+            args.lineage,
         )
     except (OSError, ValueError, json.JSONDecodeError) as error:
         parser.error(str(error))

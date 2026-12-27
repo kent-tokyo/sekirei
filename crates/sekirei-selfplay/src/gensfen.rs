@@ -4,6 +4,7 @@
 //! gensfen --out FILE --games N [--depth D] [--nodes N] [--random-plies R]
 //!         [--seed S] [--eval PATH] [--fv-scale F] [--max-ply P] [--hash-mb M]
 //!         [--stop-file PATH] [--threads T] [--diagnostics-every PLY] [--resume]
+//!         [--record-games] [--restart-pool FILE]
 //! ```
 //!
 //! Each game starts from the initial position, plays `--random-plies` uniformly
@@ -41,12 +42,20 @@
 //! with its termination reason and samples. Each sample includes the static
 //! score, a separate bounded quiescence score, and completed search iterations.
 //! Use the same diagnostic interval when resuming.
+//!
+//! `--record-games` also writes complete move histories to the sidecar. Pass a
+//! sidecar with recorded moves to `--restart-pool` to start 30% of games in the
+//! middle (plies 40–99) and 20% from ply 100 onward. The other games use the
+//! usual opening. A restarted game also records its parent's game ID.
 use sekirei_core::board::Board;
 use sekirei_core::movegen::{generate_legal_moves, is_in_check};
 use sekirei_core::search::{RECURSIVE_SEARCH_STACK_BYTES, SearchConfig, SearchIteration, Searcher};
 use sekirei_core::sfen::{PositionHistory, RepetitionOutcome, board_to_sfen, move_to_usi};
 use sekirei_core::tt::Tt;
 use serde::Serialize;
+
+mod restarts;
+use restarts::{Restart, RestartPool};
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -99,6 +108,8 @@ struct Args {
     threads: usize,
     resume: bool,
     diagnostics_every: Option<u32>,
+    record_games: bool,
+    restart_pool: Option<String>,
 }
 
 fn parse_args(argv: &[String]) -> Args {
@@ -117,11 +128,18 @@ fn parse_args(argv: &[String]) -> Args {
         threads: 1,
         resume: false,
         diagnostics_every: None,
+        record_games: false,
+        restart_pool: None,
     };
     let mut i = 0;
     while i < argv.len() {
         if argv[i] == "--resume" {
             a.resume = true;
+            i += 1;
+            continue;
+        }
+        if argv[i] == "--record-games" {
+            a.record_games = true;
             i += 1;
             continue;
         }
@@ -143,6 +161,7 @@ fn parse_args(argv: &[String]) -> Args {
                 assert!(period > 0, "--diagnostics-every must be positive");
                 a.diagnostics_every = Some(period);
             }
+            "--restart-pool" => a.restart_pool = Some(v),
             "--threads" => a.threads = v.parse().expect("--threads"),
             other => panic!("unknown argument {other}"),
         }
@@ -150,6 +169,7 @@ fn parse_args(argv: &[String]) -> Args {
     }
     assert!(!a.out.is_empty(), "--out is required");
     assert!(a.threads > 0, "--threads must be at least 1");
+    a.record_games |= a.restart_pool.is_some();
     a
 }
 
@@ -208,6 +228,12 @@ struct GameDiagnostic {
     result_black: i32,
     end: EndReason,
     positions: Vec<PositionDiagnostic>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    moves: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_source_game_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restart_ply: Option<u32>,
 }
 
 /// Plays a game and reports its Black-relative result and termination reason.
@@ -216,9 +242,18 @@ fn play_game(
     rng: &mut Rng,
     lines: &mut Vec<Line>,
     samples: &mut Vec<PositionDiagnostic>,
+    restart: Option<Restart<'_>>,
+    moves: &mut Vec<String>,
 ) -> (i32, EndReason) {
-    let mut board = Board::startpos();
-    let mut history = PositionHistory::initial(board.hash());
+    let (mut board, mut history, mut ply) = if let Some(start) = restart {
+        let (board, history) = start.replay();
+        moves.extend_from_slice(start.prefix());
+        (board, history, start.ply as u32)
+    } else {
+        let board = Board::startpos();
+        let history = PositionHistory::initial(board.hash());
+        (board, history, 0)
+    };
     let searcher = Searcher::new(Tt::new(args.hash_mb));
     let diagnostic_searcher = args.diagnostics_every.map(|_| Searcher::new(Tt::new(1)));
     let config = SearchConfig {
@@ -228,7 +263,6 @@ fn play_game(
         soft_limit: None,
         multi_pv: 1,
     };
-    let mut ply = 0u32;
     loop {
         let stm = board.side_to_move;
         let black = stm == sekirei_core::color::Color::Black;
@@ -293,8 +327,15 @@ fn play_game(
             if retained {
                 lines.push((board_to_sfen(&board), score, black, ply, move_to_usi(best)));
             }
-            best
+            if let Some(start) = restart.filter(|start| start.ply == ply as usize) {
+                start.branch_move(&mut board, &history, config, best, rng)
+            } else {
+                best
+            }
         };
+        if args.record_games {
+            moves.push(move_to_usi(m));
+        }
         let mover = stm;
         board.do_move(m);
         let gave_check = is_in_check(&board, board.side_to_move);
@@ -317,7 +358,7 @@ fn play_game(
 
 /// The options that decide what the games look like, as noted beside the
 /// output.
-fn game_options(args: &Args) -> String {
+fn game_options(args: &Args, pool: Option<&RestartPool>) -> String {
     let mut options = format!(
         "depth={} nodes={:?} random_plies={} seed={} eval={:?} fv_scale={} max_ply={} hash_mb={}\n",
         args.depth,
@@ -331,6 +372,12 @@ fn game_options(args: &Args) -> String {
     );
     if let Some(period) = args.diagnostics_every {
         options.push_str(&format!("diagnostics_every={period}\n"));
+    }
+    if args.record_games {
+        options.push_str("record_games=true\n");
+    }
+    if let Some(pool) = pool {
+        options.push_str(&format!("restart_pool_sha256={}\n", pool.sha256));
     }
     options
 }
@@ -369,12 +416,15 @@ fn resume_point(path: &str, seed: u64) -> std::io::Result<(u64, u64)> {
 }
 
 /// Opens the output, returning the first game to play.
-fn open_output(args: &Args) -> (std::fs::File, Option<std::fs::File>, u64) {
+fn open_output(
+    args: &Args,
+    pool: Option<&RestartPool>,
+) -> (std::fs::File, Option<std::fs::File>, u64) {
     let note = format!("{}.args", args.out);
     let size = std::fs::metadata(&args.out).map_or(0, |m| m.len());
     let mut resume = None;
     assert!(
-        args.resume || args.diagnostics_every.is_none() || size == 0,
+        args.resume || !write_sidecar(args) || size == 0,
         "use a new training file for diagnostic generation or pass --resume"
     );
     if args.resume && size > 0 {
@@ -382,12 +432,12 @@ fn open_output(args: &Args) -> (std::fs::File, Option<std::fs::File>, u64) {
             .unwrap_or_else(|error| panic!("cannot resume without {note}: {error}"));
         assert_eq!(
             noted,
-            game_options(args),
+            game_options(args, pool),
             "cannot resume: the options differ from {note}"
         );
         resume = Some(resume_point(&args.out, args.seed).expect("resume"));
     } else if size == 0 {
-        std::fs::write(&note, game_options(args)).expect("options note");
+        std::fs::write(&note, game_options(args, pool)).expect("options note");
     } else {
         // Appending another run: the note would no longer describe the file.
         let _ = std::fs::remove_file(&note);
@@ -405,10 +455,16 @@ fn open_output(args: &Args) -> (std::fs::File, Option<std::fs::File>, u64) {
     (out, diagnostics, first)
 }
 
+fn write_sidecar(args: &Args) -> bool {
+    args.record_games || args.diagnostics_every.is_some()
+}
+
 /// Keep the sidecar aligned with the training file's resume prefix. Each
 /// diagnostic is written before its corresponding training rows.
 fn open_diagnostics(args: &Args, first: u64) -> Option<std::fs::File> {
-    args.diagnostics_every?;
+    if !write_sidecar(args) {
+        return None;
+    }
     let path = format!("{}.diagnostics.jsonl", args.out);
     let mut file = std::fs::OpenOptions::new()
         .read(true)
@@ -450,7 +506,11 @@ pub fn run(argv: &[String]) {
     } else {
         eprintln!("eval material");
     }
-    let (mut out, mut diagnostics, first) = open_output(&args);
+    let pool = args.restart_pool.as_ref().map(|path| {
+        RestartPool::read(path, args.max_ply, args.random_plies, args.seed)
+            .unwrap_or_else(|err| panic!("restart pool {path}: {err}"))
+    });
+    let (mut out, mut diagnostics, first) = open_output(&args, pool.as_ref());
     if first > 0 {
         eprintln!("resuming at game {first}");
     }
@@ -463,7 +523,7 @@ pub fn run(argv: &[String]) {
         let (send, receive) = mpsc::sync_channel(args.threads);
         for _ in 0..args.threads {
             let send = send.clone();
-            let (args, next) = (&args, &next);
+            let (args, next, pool) = (&args, &next, pool.as_ref());
             // Every game taken is finished, so the games written are a prefix.
             let worker = move || {
                 while !args
@@ -477,13 +537,21 @@ pub fn run(argv: &[String]) {
                     }
                     let mut lines = Vec::new();
                     let mut samples = Vec::new();
+                    let mut moves = Vec::new();
+                    let mut restart_rng = Rng::for_game(args.seed ^ 0xAF9C_99B7_186D_54D4, game);
+                    let restart = pool.and_then(|pool| pool.choose(&mut restart_rng));
                     let (result, reason) = play_game(
                         args,
                         &mut Rng::for_game(args.seed, game),
                         &mut lines,
                         &mut samples,
+                        restart,
+                        &mut moves,
                     );
-                    if send.send((game, result, reason, lines, samples)).is_err() {
+                    if send
+                        .send((game, result, reason, lines, samples, restart, moves))
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -495,9 +563,11 @@ pub fn run(argv: &[String]) {
         }
         drop(send);
         let mut waiting = BTreeMap::new();
-        for (game, result, reason, lines, samples) in receive {
-            waiting.insert(game, (result, reason, lines, samples));
-            while let Some((black_result, reason, lines, samples)) = waiting.remove(&done) {
+        for (game, result, reason, lines, samples, restart, moves) in receive {
+            waiting.insert(game, (result, reason, lines, samples, restart, moves));
+            while let Some((black_result, reason, lines, samples, restart, moves)) =
+                waiting.remove(&done)
+            {
                 let game_id = source_game_id(args.seed, done);
                 if let Some(out) = &mut diagnostics {
                     let diagnostic = GameDiagnostic {
@@ -505,6 +575,9 @@ pub fn run(argv: &[String]) {
                         result_black: black_result,
                         end: reason,
                         positions: samples,
+                        moves: args.record_games.then_some(moves),
+                        parent_source_game_id: restart.map(|s| s.parent_id().to_owned()),
+                        restart_ply: restart.map(|s| s.ply as u32),
                     };
                     let mut json = serde_json::to_vec(&diagnostic).expect("serialize diagnostics");
                     json.push(b'\n');

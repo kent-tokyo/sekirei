@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import json
 import sys
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from split_gensfen_by_game import load_records, split_files
+from split_gensfen_by_game import load_lineage, load_records, split_files
 
 
 def row(sfen_board: str, side: str, result: int, ply: int, game_id: str) -> str:
@@ -95,6 +96,39 @@ class SplitGensfenByGameTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.assertEqual(len(train.splitlines()) + len(validation.splitlines()), 3)
         self.assertEqual(report["source"]["positions"], 3)
+
+    def test_lineage_and_shared_positions_cross_move_numbers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "games.tsv"
+            repeated = "9/9/9/9/9/9/9/9/1K7"
+            source.write_text(
+                row(repeated, "b", 1, 40, "parent")
+                + row(repeated, "b", 0, 44, "same_position").replace(" - 1\t", " - 45\t")
+                + row("9/9/9/9/9/9/9/9/2K6", "w", 0, 50, "child")
+                + row("9/9/9/9/9/9/9/9/3K5", "b", 0, 50, "grandchild")
+                + row("9/9/9/9/9/9/9/9/4K4", "b", 0, 50, "other"),
+                encoding="utf-8",
+            )
+            lineage = root / "lineage.jsonl"
+            lineage.write_text("".join(json.dumps({
+                "source_game_id": game, "parent_source_game_id": parent,
+            }) + "\n" for game, parent in (("child", "parent"), ("grandchild", "child"))))
+            train, val = root / "train.tsv", root / "val.tsv"
+            report = split_files(
+                [source], train, val, root / "manifest.json", 0.5, 42, 0, [lineage],
+            )
+            self.assertEqual(report["source"]["components"], 2)
+            partition = {
+                line.split("\t")[5]: file.name
+                for file in (train, val) for line in file.read_text().splitlines()
+            }
+            self.assertEqual(len({partition[g] for g in ("parent", "child", "grandchild",
+                                                          "same_position")}), 1)
+            self.assertNotEqual(partition["parent"], partition["other"])
+            lineage.write_text('{"source_game_id":"p","parent_source_game_id":"p"}\n')
+            with self.assertRaisesRegex(ValueError, "cyclic"):
+                load_lineage([lineage])
 
     def test_legacy_rows_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
