@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -225,6 +226,26 @@ class SplitGensfenByGameTest(unittest.TestCase):
                 "rows": 3, "unique_positions": 2, "unique_positions_per_cpu_second": 0.5,
             })
             self.assertEqual(set(root.iterdir()), {sidecar, training})
+
+    @unittest.skipUnless(find_spec("numpy"), "packed position counting requires NumPy")
+    def test_packed_position_index_matches_other_modes_and_rejects_wrong_size(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, second = root / "first.tsv", root / "second.tsv"
+            board = "9/9/9/9/9/9/9/9/K8"
+            original = row(board, "b", 0, 8, "a")
+            first.write_text(original)
+            second.write_text(original.replace(" b - 1\t", " b - 101\t") + row(board, "w", 0, 8, "b"))
+            sources = [first, second]
+            expected = {"rows": 3, "unique_positions": 2, "unique_positions_per_cpu_second": 0.5}
+            self.assertEqual(summarize_rows(sources, 4.0, training_row_count=3), expected)
+            self.assertEqual(summarize_rows(sources, 4.0, spill_dir=root), expected)
+            self.assertEqual(summarize_rows([], 4.0, training_row_count=0)["unique_positions"], 0)
+            with self.assertRaisesRegex(ValueError, "more than 2"):
+                summarize_rows(sources, 4.0, training_row_count=2)
+            with self.assertRaisesRegex(ValueError, "expected 4 training rows, got 3"):
+                summarize_rows(sources, 4.0, training_row_count=4)
+            self.assertEqual(set(root.iterdir()), {first, second})
 
 
 if __name__ == "__main__":

@@ -155,7 +155,11 @@ training rows per CPU second. Include the cost of generating the restart
 pool and rechecking candidates when calculating CPU seconds for a restart
 arm. For large training inputs, pass `--spill-dir /path/to/scratch` to keep
 the position index on disk. It uses the same 128-bit position digests as the
-game splitter. Compare weights trained using equal
+game splitter. When running on a disk with little free space, pass the total
+number of input rows as `--training-row-count N` instead. This uses NumPy to
+sort the same digests in 16 bytes of RAM per row plus a bounded comparison
+buffer. It checks the supplied row count and requires no scratch database.
+Compare weights trained using equal
 generation CPU budgets and the same training recipe before adopting the
 schedule.
 
