@@ -182,14 +182,21 @@ class MappedDatasetTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             legacy = os.path.join(tmp, "legacy.bin")
             compact = os.path.join(tmp, "compact.bin")
+            bitpacked = os.path.join(tmp, "bitpacked.bin")
             first.tofile(legacy)
             with open(compact, "wb") as stream:
                 stream.write(th.COMPACT_MAGIC)
                 for record in first:
                     stream.write(record.tobytes()[:82])
-            records = th.MappedRecords([legacy, compact])
+            with open(bitpacked, "wb") as stream:
+                stream.write(th.BITPACKED_MAGIC)
+                for record in first:
+                    packed = sum(int(piece) << (slot * 11) for slot, piece in enumerate(record["fus"]))
+                    stream.write(record.tobytes()[:6] + packed.to_bytes(53, "little"))
+            records = th.MappedRecords([legacy, compact, bitpacked])
             self.assertEqual(os.path.getsize(compact), 8 + 2 * 82)
-            self.assertEqual(records.take([[3, 0], [2, 1]]).tobytes(), first[[1, 0, 0, 1]].tobytes())
+            self.assertEqual(os.path.getsize(bitpacked), 8 + 2 * 59)
+            self.assertEqual(records.take([[5, 0, 3], [2, 1, 4]]).tobytes(), first[[1, 0, 1, 0, 1, 0]].tobytes())
 
     def test_rejects_truncated_compact_and_invalid_piece(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -205,6 +212,14 @@ class MappedDatasetTest(unittest.TestCase):
                 stream.write(th.COMPACT_MAGIC)
                 records.tofile(stream)
             with self.assertRaisesRegex(ValueError, "unused piece feature"):
+                th.MappedRecords([compact]).take([0])
+            with open(compact, "wb") as stream:
+                stream.write(th.BITPACKED_MAGIC + b"\x00")
+            with self.assertRaisesRegex(ValueError, "multiple of 59"):
+                th.MappedRecords([compact])
+            with open(compact, "wb") as stream:
+                stream.write(th.BITPACKED_MAGIC + bytes(58) + b"\x04")
+            with self.assertRaisesRegex(ValueError, "padding bits"):
                 th.MappedRecords([compact]).take([0])
 
     def test_affine_permutation_is_deterministic_and_bijective(self):

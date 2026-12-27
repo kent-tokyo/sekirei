@@ -4,6 +4,7 @@
 //! ```text
 //! halfkp_pack pack  OUT.bin IN.txt...     # training records (one input may be - for stdin)
 //! halfkp_pack pack-compact OUT.bin IN.txt...   # same records in less space
+//! halfkp_pack pack-bitpacked OUT.bin IN.txt... # same records in 59 bytes each
 //! halfkp_pack check NN.bin FV_SCALE IN.txt [N]   # sfen \t engine eval (first N lines)
 //! ```
 //!
@@ -27,6 +28,8 @@
 //! The compact file starts with `SKHKP82\x01` and omits the last 76 bytes
 //! from each record. The opponent's piece features are recoverable by
 //! rotating the board and exchanging friendly and enemy pieces.
+//! `SKHKP59\x01` uses the same six-byte prefix and stores the 38 remaining
+//! features as consecutive 11-bit values, least significant bits first.
 use sekirei_core::board::Board;
 use sekirei_core::color::Color;
 use sekirei_core::halfkp::{PIECE_FEATURES, board_feature, hand_feature};
@@ -36,6 +39,10 @@ use std::io::{BufRead, BufWriter, Write};
 
 const SLOTS: usize = 38;
 const COMPACT_MAGIC: &[u8] = b"SKHKP82\x01";
+const BITPACKED_MAGIC: &[u8] = b"SKHKP59\x01";
+const FEATURE_BITS: usize = 11;
+const PACKED_PIECE_BYTES: usize = (SLOTS * FEATURE_BITS).div_ceil(8);
+const _: () = assert!(PIECE_FEATURES < 1 << FEATURE_BITS);
 const HAND_KINDS: [PieceKind; 7] = [
     PieceKind::Fu,
     PieceKind::Kyou,
@@ -84,29 +91,87 @@ fn features(board: &Board, perspective: Color) -> (u8, [u16; SLOTS]) {
     (king_index, out)
 }
 
-/// Runs the `pack`, `pack-compact` or `check` command in `args`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecordFormat {
+    Legacy,
+    Compact,
+    BitPacked,
+}
+
+fn bitpack_features(features: &[u16; SLOTS]) -> [u8; PACKED_PIECE_BYTES] {
+    let mut packed = [0; PACKED_PIECE_BYTES];
+    let mut buffer = 0u32;
+    let mut remaining_bits = 0;
+    let mut written = 0;
+    for &feature in features {
+        debug_assert!(usize::from(feature) < 1 << FEATURE_BITS);
+        buffer |= u32::from(feature) << remaining_bits;
+        remaining_bits += FEATURE_BITS;
+        while remaining_bits >= 8 {
+            packed[written] = buffer as u8;
+            written += 1;
+            buffer >>= 8;
+            remaining_bits -= 8;
+        }
+    }
+    if remaining_bits != 0 {
+        packed[written] = buffer as u8;
+    }
+    packed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FEATURE_BITS, SLOTS, bitpack_features};
+
+    #[test]
+    fn packs_every_slot_across_byte_boundaries() {
+        let features: [u16; SLOTS] =
+            std::array::from_fn(|slot| ((slot * 373 + 1548) % 1549) as u16);
+        let packed = bitpack_features(&features);
+        assert_eq!(packed.len(), 53);
+        for (slot, expected) in features.into_iter().enumerate() {
+            let mut actual = 0;
+            for bit in 0..FEATURE_BITS {
+                let position = slot * FEATURE_BITS + bit;
+                let stored = (packed[position / 8] >> (position % 8)) & 1;
+                actual |= u16::from(stored) << bit;
+            }
+            assert_eq!(actual, expected);
+        }
+        assert_eq!(packed[52] & 0xfc, 0);
+    }
+}
+
+/// Runs the `pack`, `pack-compact`, `pack-bitpacked` or `check` command in `args`.
 ///
 /// # Panics
 ///
 /// Panics on a bad command or when a file cannot be read or written.
 pub fn run(args: &[String]) {
     match args.first().map(String::as_str) {
-        Some("pack") => pack(&args[1], &args[2..], false),
-        Some("pack-compact") => pack(&args[1], &args[2..], true),
+        Some("pack") => pack(&args[1], &args[2..], RecordFormat::Legacy),
+        Some("pack-compact") => pack(&args[1], &args[2..], RecordFormat::Compact),
+        Some("pack-bitpacked") => pack(&args[1], &args[2..], RecordFormat::BitPacked),
         Some("check") => check(&args[1], args[2].parse().unwrap(), &args[3], args.get(4)),
-        _ => panic!("usage: halfkp_pack {{pack|pack-compact}} OUT IN... | check NN FV IN [N]"),
+        _ => panic!(
+            "usage: halfkp_pack {{pack|pack-compact|pack-bitpacked}} OUT IN... | check NN FV IN [N]"
+        ),
     }
 }
 
-fn pack(out: &str, inputs: &[String], compact: bool) {
+fn pack(out: &str, inputs: &[String], format: RecordFormat) {
     assert!(
         inputs.iter().filter(|path| path.as_str() == "-").count() <= 1,
         "stdin may only be included once"
     );
     let mut w = BufWriter::new(std::fs::File::create(out).expect("output"));
-    if compact {
-        w.write_all(COMPACT_MAGIC).expect("write compact header");
-    }
+    let header = match format {
+        RecordFormat::Legacy => &[][..],
+        RecordFormat::Compact => COMPACT_MAGIC,
+        RecordFormat::BitPacked => BITPACKED_MAGIC,
+    };
+    w.write_all(header).expect("write header");
     let mut records = 0u64;
     let mut skipped = 0u64;
     let stdin = std::io::stdin();
@@ -147,10 +212,14 @@ fn pack(out: &str, inputs: &[String], compact: bool) {
             rec.extend_from_slice(&(score.clamp(-32_000, 32_000) as i16).to_le_bytes());
             rec.push(k_us);
             rec.push(k_them);
-            for f in f_us {
-                rec.extend_from_slice(&f.to_le_bytes());
+            if format == RecordFormat::BitPacked {
+                rec.extend_from_slice(&bitpack_features(&f_us));
+            } else {
+                for f in f_us {
+                    rec.extend_from_slice(&f.to_le_bytes());
+                }
             }
-            if !compact {
+            if format == RecordFormat::Legacy {
                 for f in f_them {
                     rec.extend_from_slice(&f.to_le_bytes());
                 }
