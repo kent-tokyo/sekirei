@@ -1,0 +1,150 @@
+name: Denryu 7 rehearsal
+
+on:
+  workflow_dispatch:
+    inputs:
+      client_ref:
+        description: Git ref of the CSA client to rehearse
+        type: string
+        required: true
+        default: 4f39d0c49d054e583d2ae21167fc62f95327f126
+  pull_request:
+    paths:
+      - .github/workflows/denryu7-rehearsal.yml
+
+permissions:
+  contents: read
+
+jobs:
+  match:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUSTFLAGS: ""
+      WEIGHTS_SHA256: 634bdf527e7306045c8278df1d5311777561dfb09c1ebe6829ff3f4d883cc469
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # This revision waits for the referee when Max_Moves is reached.
+          ref: ${{ inputs.client_ref || '4f39d0c49d054e583d2ae21167fc62f95327f126' }}
+          path: candidate
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Prepare the CSA client and referee
+        run: |
+          python3 -m venv "$RUNNER_TEMP/csa-venv"
+          "$RUNNER_TEMP/csa-venv/bin/pip" install cshogi==1.3.3
+          echo "$RUNNER_TEMP/csa-venv/bin" >> "$GITHUB_PATH"
+          (
+            cd candidate
+            GIT_COMMIT="$(git rev-parse HEAD)" cargo build --release --locked -p sekirei-csa
+          )
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/r6.bin.xz" \
+            https://github.com/kent-tokyo/sekirei/releases/download/v0.5.0/sekirei-halfkp-r6-v0.5.0.bin.xz
+          xz --decompress "$RUNNER_TEMP/r6.bin.xz"
+          echo "$WEIGHTS_SHA256  $RUNNER_TEMP/r6.bin" | sha256sum --check
+
+      - name: Play and verify one full-clock game
+        timeout-minutes: 45
+        env:
+          CSA_PASSWORD: local
+        run: |
+          out="$RUNNER_TEMP/denryu7"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/referee-commit.txt"
+          git -C candidate rev-parse HEAD > "$out/client-commit.txt"
+          export SEKIREI_CSA="$PWD/candidate/target/release/sekirei-csa"
+          sha256sum "$SEKIREI_CSA" "$RUNNER_TEMP/r6.bin" > "$out/sha256.txt"
+          uname -sm > "$out/runner.txt"
+
+          cleanup() {
+            local pid
+            for pid in $(jobs -pr); do
+              kill "$pid" 2>/dev/null || true
+            done
+          }
+          trap cleanup EXIT
+          port=4081
+          python scripts/local_csa_server.py --port "$port" --games 1 --denryu7 \
+            --output "$out/referee" > "$out/referee.log" 2>&1 &
+          referee=$!
+          for _ in {1..100}; do
+            if grep -Fxq "[server] listening on $port" "$out/referee.log"; then
+              break
+            fi
+            kill -0 "$referee"
+            sleep 0.1
+          done
+          grep -Fx "[server] listening on $port" "$out/referee.log"
+
+          clients=()
+          for user in sekirei-black sekirei-white; do
+            scripts/run_tournament_client.sh "$out/$user" \
+              --server 127.0.0.1 --port "$port" --user "$user" \
+              --weights "$RUNNER_TEMP/r6.bin" --threads 1 --hash 64 --max-games 1 \
+              --status-file "$out/$user-status.json" > "$out/$user-console.log" 2>&1 &
+            clients+=("$!")
+          done
+          wait "$referee"
+          for client in "${clients[@]}"; do
+            for _ in {1..150}; do
+              if ! kill -0 "$client" 2>/dev/null; then
+                break
+              fi
+              sleep 0.1
+            done
+            if kill -0 "$client" 2>/dev/null; then
+              echo "Client $client did not exit after the referee ended the game" >&2
+              exit 1
+            fi
+            wait "$client"
+          done
+
+          python - "$out" <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          import sys
+
+          out = Path(sys.argv[1])
+          referee = out / "referee"
+          summary = json.loads((referee / "summary.json").read_text())
+          assert summary["preset"] == "denryu7", summary
+          assert (summary["black_total"], summary["white_total"]) == (180, 600), summary
+          assert (summary["increment"], summary["max_moves"]) == (2, 512), summary
+          assert summary["cshogi_version"] == "1.3.3", summary
+          assert summary["failures"] == 0, summary
+          game, = summary["games"]
+          assert game["plies"] > 0, game
+          assert not game["protocol_violations"], game
+          assert game["reason"] in {
+              "#RESIGN", "#JISHOGI", "#SENNICHITE", "#OUTE_SENNICHITE", "#MAX_MOVES",
+          }, game
+          move_pattern = re.compile(r"^([+-]\d{4}[A-Z]{2})(?:,|\n)T(\d+)$", re.MULTILINE)
+          referee_moves = move_pattern.findall((referee / f'{game["game_id"]}.csa').read_text())
+          assert len(referee_moves) == game["plies"], game
+          for name in ("sekirei-black", "sekirei-white"):
+              client = out / name
+              status = json.loads((out / f"{name}-status.json").read_text())
+              assert status["completed_attempts"] == 1, status
+              assert status["terminal_stop_reason"] == "max_games_reached", status
+              manifest_path, = client.glob("run-manifest-*.json")
+              manifest = json.loads(manifest_path.read_text())
+              assert manifest["evaluation"] == "nnue" and manifest["weights"]["active"], manifest
+              assert (manifest["threads"], manifest["hash_mb"], manifest["fv_scale"]) == (1, 64, 24)
+              record, = (client / "records").glob("game_*.csa")
+              assert move_pattern.findall(record.read_text()) == referee_moves, name
+          print(json.dumps(game, ensure_ascii=False))
+          PY
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: denryu7-rehearsal
+          path: ${{ runner.temp }}/denryu7/
+          retention-days: 30

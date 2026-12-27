@@ -335,6 +335,7 @@ def main() -> int:
 
     args.output.mkdir(parents=True, exist_ok=False)
     server = socket.create_server(("127.0.0.1", args.port))
+    print(f"[server] listening on {server.getsockname()[1]}", flush=True)
     try:
         from importlib.metadata import version
 
