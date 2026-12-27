@@ -26,7 +26,7 @@ cloud: nn_g10_base (init nn_gen9.pt) -> nn_g11 -> nn_g12e1 -> nn_g14 -> nn_pool
 Mac (2026-11-28..): r6 self-play, 60.4M positions -> candidate A (256x2) = nn_r7 (published v0.5.6), candidate B (512x2, rejected)
 Mac (2026-12-08..12-11): r7 self-play, 60.3M positions -> candidate C (256x2, lost before a verdict)
 cloud (2026-12-25): the r6 self-play data again, half of each batch mirrored -> candidate F (256x2) = nn_r8 (published v0.5.8)
-cloud (2026-12-24..27): r7 self-play again, 60.8M positions -> not trained yet
+cloud (2026-12-24..27): r7 self-play again, 60.8M positions -> candidate G (256x2), beat nn_r8 (not published)
 ```
 
 ## Sources
@@ -114,7 +114,7 @@ output was checked against the engine's `halfkp_pack` on 20,000 mirrored
 positions. Apart from it, the recipe and seed match the `--lam 1.0` control
 under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
 
-## Self-play data with r7 as teacher, second attempt (not trained yet)
+## Self-play data with r7 as teacher, second attempt (candidate G)
 
 | Item | Value |
 |---|---|
@@ -125,6 +125,17 @@ under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
 | Total | 60,801,473 positions. Game outcomes differ between the two builds because the search changed; teacher, depth and node limit are the same |
 | Interruptions | Runs were stopped by a 2-hour limit and environment restarts, and continued with `gensfen --resume`, which writes the same output |
 | Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directories `selfplay-r7-d8-202612/` and `selfplay-r7-d8-202612-b/` (commit `09ab4777`), all 128 `.zst` hashes verified by cloning it again on 2026-12-27. SHA-256 of the two `sha256sums.txt` files: `859ffe4ba2776ea2a8b4e55de7fc979f797263bbff2525065349c13dc2bb7fde`, `93c663a491ebe22b733e33b8878a8becdff94ae01b5fd129f9b67eadc80c30c9`. Not yet copied to the SSD |
+
+### Candidate G (not published)
+
+| Item | Value |
+|---|---|
+| Data | The 60,801,473 positions above, split by game (`split_gensfen_by_game.py --validation-ratio 0.02 --seed 1`): 59,585,331 train, 1,216,142 validation |
+| Training | `scripts/train_halfkp.py` at `e04e1da`, `--epochs 4 --lr 5e-4 --scale 400 --fact --mirror --lam 1.0 --seed 1 --threads 4`, random initialisation, PyTorch on a 4-vCPU cloud container, 2026-12-27 (6,724 s) |
+| Validation loss | 0.038802, 0.007351, 0.006884, 0.006718, 0.006676 (epochs 0..4 as logged) |
+| Weight | `candG.bin`, SHA-256 `ce48381b0c09b8cc22ac0099c6882a71a337c1b6e4c81be37a0cdd7e1f39f83f` |
+| Verdict | Standard SPRT vs `nn_r8` (same `e04e1da` binary, `FV_SCALE=24`, byoyomi 200 ms): H1 accepted, LLR +2.95, 487 pairs, +47.4±22.0 Elo, 0 errors |
+| Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directory `candG-20261227/` (weight, checkpoint in parts, logs, match records; commit `be4d2ed1`). Weight and checkpoint hashes verified by cloning it again. Not yet copied to the SSD |
 
 ## Known gaps
 
