@@ -76,10 +76,14 @@ pub(crate) fn on_search_stack(test: impl FnOnce() + Send + 'static) {
 mod aspiration;
 mod child_search;
 mod eval_samples;
+#[cfg(feature = "tune")]
+mod probcut_study;
 pub use eval_samples::{
     MAX_QUIESCENCE_EVAL_SAMPLES, MAX_ROOT_CHILD_EVAL_SAMPLES, QuiescenceEvalSample,
     RootChildEvalSample,
 };
+#[cfg(feature = "tune")]
+pub use probcut_study::{ProbCutOutcome, ProbCutSample};
 mod helper_retirement;
 mod heuristics;
 mod late_move;

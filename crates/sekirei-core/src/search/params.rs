@@ -673,6 +673,9 @@ search_params! {
     /// No effect: the experiment it switched was removed. Kept so existing
     /// tuning files and public paths still resolve.
     V2_PC_SEE_BOUND = 0, 0, 1;
+    /// Enable both SEARCH_V2 ProbCut paths. Tune builds can disable them for
+    /// reference searches used to calibrate the capture ProbCut margin.
+    V2_PROBCUT = 1, 0, 1;
     /// SEARCH_V2 ProbCut margin over beta.
     V2_PC_MARGIN = 161, 50, 500;
     /// SEARCH_V2 ProbCut margin reduction at improving nodes.

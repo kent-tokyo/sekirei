@@ -39,6 +39,27 @@ bash scripts/check_rust_coverage.sh
 CIでは`sekirei-core`の公開APIをv0.3.73と比較します。
 WASM固有の検証は[WASM README](../crates/sekirei-wasm/README.md)を参照してください。
 
+## ProbCutのマージンを調べる
+
+```bash
+cargo run --release --locked -p sekirei-core --features tune --example probcut_study -- \
+  "$R6" docs/experiments/probcut_see_bound_v0.4.4/own-speed32.sfen 32 12 16 > /tmp/probcut.tsv
+python3 scripts/analyze_probcut_study.py /tmp/probcut.tsv
+```
+
+入力は公開済みのr6と、SFENまたはUSIの局面リストです。局面ごとに深さ別の枠を用意し、
+通常探索で捕獲ProbCutが検討した手を抽出します。各手はProbCutを無効にした別々の探索で
+浅い深さ（元の深さ−3）と元の深さまで読み直します。βカットを起こした手が深い探索で
+βに届かなければ、全候補手を対象にした深い探索で局面のカット可否を確認します。
+読み直しがノード上限に達した場合は未確認として集計します。
+
+集計は浅い値から深い値を引いた誤差の分位点を出します。深さ・improvingに加えて、
+80手目以降かどうかと両者の持ち駒に飛車または角があるかどうかで分類します。
+各入力局面を一つずつ学習から外し、固定マージンと分位点による候補を比較します。
+この比較は読み直した浅い値に基づく推定です。実戦のSEEと静止探索を含む成績は
+採否を判断する[標準SPRT](strength_testing.md)で確認します。
+[r6で採取した48局面の結果](experiments/probcut_r6_calibration.md)を参照できます。
+
 ## 対局用の高速ビルド
 
 対局・大会用の実行ファイルは、PGO（実行記録を使った最適化）とFat LTOで作れます。

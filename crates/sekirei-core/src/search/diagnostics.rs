@@ -109,6 +109,8 @@ pub struct SearchDiagnostics {
     pub(super) tt_reuse: Option<TtReuseObserver>,
     pub(super) qsearch_samples: Option<eval_samples::Samples>,
     pub(super) root_child_eval_samples: Option<eval_samples::RootChildSamples>,
+    #[cfg(feature = "tune")]
+    pub(super) probcut_samples: Option<probcut_study::ProbCutSampler>,
 }
 
 pub(super) const WORK_SAMPLE_LOG2: u32 = 8;
@@ -679,6 +681,8 @@ impl SearchDiagnostics {
             tt_reuse: None,
             qsearch_samples: None,
             root_child_eval_samples: None,
+            #[cfg(feature = "tune")]
+            probcut_samples: None,
         }
     }
 
