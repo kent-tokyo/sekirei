@@ -121,3 +121,16 @@ fn evaluator_suspension_keeps_its_path() {
     use sekirei_core::nnue::{LoadedEvaluatorSuspension, suspend_loaded_evaluator};
     let _: fn() -> LoadedEvaluatorSuspension = suspend_loaded_evaluator;
 }
+
+#[test]
+fn tt_write_snapshot_remains_constructible_by_downstream_users() {
+    let snapshot = sekirei_core::tt::TtWriteSnapshot {
+        attempted: 10,
+        committed: 7,
+        same_hash: 5,
+        equal_depth_overwrites: 2,
+        shallower_rejections: 1,
+        collision_overwrites: 1,
+    };
+    assert_eq!(snapshot.attempted, 10);
+}

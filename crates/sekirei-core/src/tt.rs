@@ -194,13 +194,15 @@ pub struct TtWriteSnapshot {
     pub equal_depth_overwrites: u64,
     /// Number of exact-key writes rejected for being shallower.
     pub shallower_rejections: u64,
-    /// Exact PV entries retained over compatible one-sided bounds.
-    pub weaker_bound_rejections: u64,
     /// Number of writes that replaced a different hash in the same slot.
     pub collision_overwrites: u64,
 }
 
 impl TtWriteStats {
+    pub(crate) fn weaker_bound_rejections(&self) -> u64 {
+        self.weaker_bound_rejections.load(Ordering::Relaxed)
+    }
+
     /// Capture one relaxed, internally consistent-enough diagnostic snapshot.
     pub fn snapshot(&self) -> TtWriteSnapshot {
         TtWriteSnapshot {
@@ -209,7 +211,6 @@ impl TtWriteStats {
             same_hash: self.same_hash.load(Ordering::Relaxed),
             equal_depth_overwrites: self.equal_depth_overwrites.load(Ordering::Relaxed),
             shallower_rejections: self.shallower_rejections.load(Ordering::Relaxed),
-            weaker_bound_rejections: self.weaker_bound_rejections.load(Ordering::Relaxed),
             collision_overwrites: self.collision_overwrites.load(Ordering::Relaxed),
         }
     }

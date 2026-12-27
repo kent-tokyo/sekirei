@@ -364,7 +364,7 @@ pub(crate) fn emit_lazy_smp_tt_diagnostics(info: &SearchResult) {
         writes.equal_depth_overwrites,
         writes.shallower_rejections,
         writes.collision_overwrites,
-        writes.weaker_bound_rejections,
+        info.lazy_weaker_bound_rejections.unwrap_or_default(),
     );
 }
 

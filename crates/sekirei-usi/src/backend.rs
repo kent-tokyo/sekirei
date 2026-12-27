@@ -25,6 +25,7 @@ pub(crate) struct SearchResult {
     pub(crate) worker_stats: Vec<LazySmpWorkerInfo>,
     pub(crate) lazy_worker_tt_reuse: Vec<LazySmpWorkerTtReuse>,
     pub(crate) lazy_tt_writes: Option<TtWriteSnapshot>,
+    pub(crate) lazy_weaker_bound_rejections: Option<u64>,
     pub(crate) lazy_work_overlap: Option<LazySmpWorkOverlap>,
     pub(crate) lazy_root_hints: Option<LazySmpRootHintEffectiveness>,
     pub(crate) lazy_retirement: Option<Vec<(u64, bool, u64)>>,
@@ -64,6 +65,7 @@ impl SearchResult {
             worker_stats: Vec::new(),
             lazy_worker_tt_reuse: Vec::new(),
             lazy_tt_writes: None,
+            lazy_weaker_bound_rejections: None,
             lazy_work_overlap: None,
             lazy_root_hints: None,
             lazy_retirement: None,
@@ -290,6 +292,7 @@ impl SearchBackend {
                 position_history,
             )),
             Self::LazySmp(s) => {
+                let weaker_before = s.weaker_bound_rejections();
                 let nmp_before = s.nmp_stats();
                 let aspiration_before = (ASPIRATION_DIAGNOSTICS.load(Ordering::Relaxed)
                     || LAZY_DIAGNOSTICS.load(Ordering::Relaxed))
@@ -318,6 +321,10 @@ impl SearchBackend {
                     worker_stats: info.worker_results,
                     lazy_worker_tt_reuse,
                     lazy_tt_writes: info.tt_writes,
+                    lazy_weaker_bound_rejections: s
+                        .weaker_bound_rejections()
+                        .zip(weaker_before)
+                        .map(|(after, before)| after.saturating_sub(before)),
                     lazy_work_overlap: info.work_overlap,
                     lazy_root_hints,
                     lazy_retirement: s.retirement_stats(),

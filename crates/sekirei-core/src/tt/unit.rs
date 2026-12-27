@@ -431,7 +431,7 @@ fn exact_pv_retains_its_bound_and_move_for_compatible_equal_depth_cutoffs() {
             assert_eq!(tt.probe(hash).unwrap().bound, cutoff.bound);
         }
         assert_eq!(
-            stats.snapshot().weaker_bound_rejections,
+            stats.weaker_bound_rejections(),
             if layout & 2 != 0 { 2 } else { 0 }
         );
 

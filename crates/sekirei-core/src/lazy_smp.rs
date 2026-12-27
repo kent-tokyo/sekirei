@@ -639,6 +639,14 @@ impl LazySmpSearcher {
         self.tt.probe(hash).and_then(|entry| entry.mv)
     }
 
+    /// Number of compatible weaker bounds rejected by the shared TT since creation.
+    /// Returns `None` when shared-TT diagnostics are disabled.
+    pub fn weaker_bound_rejections(&self) -> Option<u64> {
+        self.tt_write_stats
+            .as_ref()
+            .map(|stats| stats.weaker_bound_rejections())
+    }
+
     /// Search independent copies of `board` concurrently.
     ///
     /// Uses the current Rayon pool. Configure its worker stack with
@@ -940,9 +948,6 @@ fn tt_write_delta(after: TtWriteSnapshot, before: TtWriteSnapshot) -> TtWriteSna
         shallower_rejections: after
             .shallower_rejections
             .saturating_sub(before.shallower_rejections),
-        weaker_bound_rejections: after
-            .weaker_bound_rejections
-            .saturating_sub(before.weaker_bound_rejections),
         collision_overwrites: after
             .collision_overwrites
             .saturating_sub(before.collision_overwrites),
