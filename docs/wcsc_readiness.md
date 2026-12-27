@@ -137,6 +137,11 @@ SHA-256 `7fec7bc9…`、`--hash 256`）:
 
 ### 詰み探索とcshogiの比較
 
+2026-12-27に、r6を読み込んだv0.5.8と当時のmainで、実戦の詰み見逃しを再確認しました。
+[#280](https://github.com/kent-tokyo/sekirei/issues/280)の2023年局面では両版とも
+通常探索が100万ノードで詰み初手を選ばず、`go mate`は両版で詰みを返しました。
+[探索の基準計測](experiments/search_baseline_v0.5.8.md)に条件と2017年局面の結果を記録しています。
+
 [`scripts/compare_cshogi_mate.py`](../scripts/compare_cshogi_mate.py)は、cshogi 1.3.3の
 DfPn（MATE / NO_MATE / UNKNOWN）とSekireiの判定を局面ごとに比べます。cshogiは王手だけを
 読む詰将棋、Sekireiの`SearchMode Dfpn`は攻め方の全手を読む有限深さ探索なので、矛盾として
