@@ -1873,3 +1873,97 @@ fn bookfile_path_with_spaces_is_loaded_after_setoption() {
     let _ = child.wait();
     let _ = std::fs::remove_file(book_path);
 }
+
+#[cfg(feature = "opening-book")]
+#[test]
+fn book_respects_perpetual_check_losses_and_completed_repetition() {
+    use sekirei_core::sfen::{board_to_sfen, parse_position_cmd};
+
+    let directory = tempfile::tempdir().unwrap();
+    let book_file = directory.path().join("book.jsonl");
+    let log_file = directory.path().join("book-log.jsonl");
+    let initial = "4k4/4R4/9/9/9/9/9/9/K8 w - 1";
+    let prefix = "5a4a 5b4b 4a5a 4b5b 5a4a 5b4b 4a5a 4b5b 5a4a 5b4b 4a5a";
+    let before = format!("sfen {initial} moves {prefix}");
+    let terminal = format!("{before} 4b5b");
+    let row = |position: &str, actions: &[(&str, f64)]| {
+        let board = parse_position_cmd(position).unwrap();
+        serde_json::json!({
+            "state": board_to_sfen(&board),
+            "actions": actions.iter().map(|(action, prior)| serde_json::json!({
+                "action": action,
+                "count": 40,
+                "weighted_count": 40.0,
+                "success_rate": 0.5,
+                "mean_score": 0.5,
+                "prior": prior,
+                "confidence": 0.8
+            })).collect::<Vec<_>>()
+        })
+    };
+    let contents = format!(
+        "{}\n{}\n",
+        row(&before, &[("4b5b", 0.8), ("4b4c", 0.2)]),
+        row(&terminal, &[("5a4a", 1.0)])
+    );
+    std::fs::write(&book_file, contents).unwrap();
+
+    let (mut child, rx, mut stdin) = spawn_engine();
+    for command in [
+        format!("setoption name BookFile value {}", book_file.display()),
+        "setoption name UseBook value true".into(),
+        "isready".into(),
+    ] {
+        send(&mut stdin, &command);
+    }
+    recv_until(&rx, |line| line == "readyok", Duration::from_secs(10));
+
+    for record in [false, true] {
+        if record {
+            send(
+                &mut stdin,
+                &format!(
+                    "setoption name BookDecisionLog value {}",
+                    log_file.display()
+                ),
+            );
+        }
+        send(&mut stdin, &format!("position {before}"));
+        send(&mut stdin, "go depth 1");
+        let result = recv_until(
+            &rx,
+            |line| line.starts_with("bestmove "),
+            Duration::from_secs(10),
+        );
+        assert!(result.iter().any(|line| line == "info string book move"));
+        assert_eq!(result.last().map(String::as_str), Some("bestmove 4b4c"));
+    }
+
+    send(&mut stdin, &format!("position {terminal}"));
+    send(&mut stdin, "go depth 1");
+    let result = recv_until(
+        &rx,
+        |line| line.starts_with("bestmove "),
+        Duration::from_secs(10),
+    );
+    assert!(result.iter().all(|line| line != "info string book move"));
+    assert!(
+        result
+            .iter()
+            .any(|line| line.starts_with("info depth 0 score mate 1 ")),
+        "{result:?}"
+    );
+    send(&mut stdin, "quit");
+    assert!(child.wait().unwrap().success());
+
+    let records: Vec<serde_json::Value> = std::fs::read_to_string(log_file)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["selected_action"], "4b4c");
+    assert_eq!(records[0]["candidates"][0]["perpetual_check_loss"], true);
+    assert_eq!(records[1]["action_source"], "search");
+    assert_eq!(records[1]["fallback_reason"], "terminal_repetition");
+}

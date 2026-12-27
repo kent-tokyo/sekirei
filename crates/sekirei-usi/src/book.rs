@@ -6,8 +6,9 @@ use std::io::Cursor;
 
 use sekirei_book::Header;
 use sekirei_core::board::Board;
+use sekirei_core::movegen::is_in_check;
 use sekirei_core::mv::Move;
-use sekirei_core::sfen::move_from_usi;
+use sekirei_core::sfen::{PositionHistory, RepetitionOutcome, move_from_usi};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -89,19 +90,25 @@ impl Book {
         }
     }
 
-    /// Walks `sfen`'s candidates in ranked (descending prior)
-    /// order, returning the first whose confidence clears
-    /// `min_confidence` *and* whose USI string still parses to a legal
-    /// move against `board`. Skipping past a low-confidence or now-illegal
-    /// entry instead of stopping at the first one is what keeps a stale or
-    /// noisy book from ever forcing a bad move -- worst case this returns
-    /// `None` and the caller falls back to a normal search, exactly the
-    /// designed behavior for an unseen state.
-    pub fn lookup(&self, sfen: &str, board: &Board, min_confidence: f64) -> Option<Move> {
-        self.decision(sfen, board, min_confidence).selected
+    /// Return the first legal, sufficiently supported book move whose
+    /// continuation does not lose by perpetual check in the supplied history.
+    pub fn lookup(
+        &self,
+        sfen: &str,
+        board: &mut Board,
+        history: &PositionHistory,
+        min_confidence: f64,
+    ) -> Option<Move> {
+        self.decision(sfen, board, history, min_confidence).selected
     }
 
-    pub fn decision(&self, sfen: &str, board: &Board, min_confidence: f64) -> BookDecision {
+    pub fn decision(
+        &self,
+        sfen: &str,
+        board: &mut Board,
+        history: &PositionHistory,
+        min_confidence: f64,
+    ) -> BookDecision {
         let mut selected = None;
         let candidates = self
             .inner
@@ -112,7 +119,10 @@ impl Book {
                 let confidence_pass = action.confidence >= min_confidence;
                 let parsed = move_from_usi(&action.action, board).ok();
                 let legal = parsed.is_some();
-                if selected.is_none() && confidence_pass && legal {
+                let perpetual_check_loss = parsed
+                    .filter(|_| selected.is_none() && confidence_pass)
+                    .map(|mv| loses_by_perpetual_check(board, history, mv));
+                if perpetual_check_loss == Some(false) {
                     selected = parsed;
                 }
                 BookCandidate {
@@ -122,6 +132,7 @@ impl Book {
                     confidence: action.confidence,
                     confidence_pass,
                     legal,
+                    perpetual_check_loss,
                 }
             })
             .collect::<Vec<_>>();
@@ -134,6 +145,11 @@ impl Book {
             .all(|candidate| !candidate.confidence_pass)
         {
             Some("low_confidence")
+        } else if candidates
+            .iter()
+            .any(|candidate| candidate.perpetual_check_loss == Some(true))
+        {
+            Some("perpetual_check_loss")
         } else {
             Some("no_legal_candidate")
         };
@@ -143,6 +159,28 @@ impl Book {
             fallback_reason,
         }
     }
+}
+
+fn loses_by_perpetual_check(board: &mut Board, history: &PositionHistory, mv: Move) -> bool {
+    if history.entries().len() < 3 {
+        return false;
+    }
+    let mover = board.side_to_move;
+    let token = board.do_move(mv);
+    let hash = board.hash();
+    let loses = history
+        .entries()
+        .iter()
+        .filter(|entry| entry.hash == hash)
+        .take(3)
+        .count()
+        == 3
+        && history
+            .after_move(hash, mover, is_in_check(board, board.side_to_move))
+            .outcome_at_current_position()
+            == Some(RepetitionOutcome::PerpetualCheck(mover));
+    board.undo_move(token);
+    loses
 }
 
 #[derive(Debug)]
@@ -160,6 +198,8 @@ pub struct BookCandidate {
     pub confidence: f64,
     pub confidence_pass: bool,
     pub legal: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub perpetual_check_loss: Option<bool>,
 }
 
 #[cfg(test)]
@@ -189,9 +229,10 @@ mod tests {
             r#"{{"state":{STARTPOS_SFEN:?},"actions":[{{"action":"7g7f","count":120,"weighted_count":120.0,"success_rate":0.55,"mean_score":0.55,"prior":0.6,"confidence":0.9}},{{"action":"2g2f","count":90,"weighted_count":90.0,"success_rate":0.48,"mean_score":0.48,"prior":0.4,"confidence":0.85}}]}}"#
         ));
         assert_eq!(book.len(), 1);
-        let board = Board::startpos();
+        let mut board = Board::startpos();
+        let history = PositionHistory::initial(board.hash());
         let mv = book
-            .lookup(STARTPOS_SFEN, &board, 0.2)
+            .lookup(STARTPOS_SFEN, &mut board, &history, 0.2)
             .expect("should find a book move");
         assert_eq!(sekirei_core::sfen::move_to_usi(mv), "7g7f");
     }
@@ -201,11 +242,12 @@ mod tests {
         let book = load_from(&format!(
             r#"{{"state":{STARTPOS_SFEN:?},"actions":[{{"action":"7g7f","count":1,"weighted_count":1.0,"success_rate":1.0,"mean_score":1.0,"prior":0.9,"confidence":0.05}},{{"action":"2g2f","count":90,"weighted_count":90.0,"success_rate":0.48,"mean_score":0.48,"prior":0.4,"confidence":0.85}}]}}"#
         ));
-        let board = Board::startpos();
+        let mut board = Board::startpos();
+        let history = PositionHistory::initial(board.hash());
         // Top-ranked entry (7g7f) has a high prior from one lucky sample but
         // low confidence -- must be skipped in favor of the well-supported one.
         let mv = book
-            .lookup(STARTPOS_SFEN, &board, 0.2)
+            .lookup(STARTPOS_SFEN, &mut board, &history, 0.2)
             .expect("should fall through to 2g2f");
         assert_eq!(sekirei_core::sfen::move_to_usi(mv), "2g2f");
     }
@@ -215,13 +257,57 @@ mod tests {
         let book = load_from(&format!(
             r#"{{"state":{STARTPOS_SFEN:?},"actions":[{{"action":"not-a-move","count":10,"weighted_count":10.0,"success_rate":0.5,"mean_score":0.5,"prior":0.7,"confidence":0.9}},{{"action":"7g7f","count":1,"weighted_count":1.0,"success_rate":1.0,"mean_score":1.0,"prior":0.3,"confidence":0.05}}]}}"#
         ));
-        let decision = book.decision(STARTPOS_SFEN, &Board::startpos(), 0.2);
+        let mut board = Board::startpos();
+        let history = PositionHistory::initial(board.hash());
+        let decision = book.decision(STARTPOS_SFEN, &mut board, &history, 0.2);
         assert!(decision.selected.is_none());
         assert_eq!(decision.fallback_reason, Some("no_legal_candidate"));
         assert!(!decision.candidates[0].legal);
         assert!(decision.candidates[0].confidence_pass);
         assert!(decision.candidates[1].legal);
         assert!(!decision.candidates[1].confidence_pass);
+    }
+
+    #[test]
+    fn a_book_with_only_a_losing_repetition_falls_back_to_search() {
+        let (mut board, history) = sekirei_core::sfen::parse_position_cmd_with_history(concat!(
+            "sfen 4k4/4R4/9/9/9/9/9/9/K8 w - 1 moves ",
+            "5a4a 5b4b 4a5a 4b5b 5a4a 5b4b 4a5a 4b5b 5a4a 5b4b 4a5a"
+        ))
+        .unwrap();
+        let sfen = sekirei_core::sfen::board_to_sfen(&board);
+        let before = board.hash();
+        let book = load_from(&format!(
+            r#"{{"state":{sfen:?},"actions":[{{"action":"4b5b","count":40,"weighted_count":40.0,"success_rate":0.5,"mean_score":0.5,"prior":1.0,"confidence":0.8}}]}}"#
+        ));
+        let decision = book.decision(&sfen, &mut board, &history, 0.2);
+        assert!(decision.selected.is_none());
+        assert_eq!(decision.fallback_reason, Some("perpetual_check_loss"));
+        assert_eq!(decision.candidates[0].perpetual_check_loss, Some(true));
+        assert_eq!(board.hash(), before);
+        assert_eq!(sekirei_core::sfen::board_to_sfen(&board), sfen);
+    }
+
+    #[test]
+    fn an_ordinary_fourfold_draw_is_not_a_perpetual_check_loss() {
+        let initial = "4k4/9/9/9/9/9/9/9/K8 b - 1";
+        let path = "9i8i 5a4a 8i9i 4a5a 9i8i 5a4a 8i9i 4a5a 9i8i 5a4a 8i9i";
+        let (mut board, history) = sekirei_core::sfen::parse_position_cmd_with_history(&format!(
+            "sfen {initial} moves {path}"
+        ))
+        .unwrap();
+        let before = board.hash();
+        let mv = move_from_usi("4a5a", &board).unwrap();
+        assert!(!loses_by_perpetual_check(&mut board, &history, mv));
+        assert_eq!(board.hash(), before);
+        let mover = board.side_to_move;
+        board.do_move(mv);
+        assert_eq!(
+            history
+                .after_move(board.hash(), mover, false)
+                .outcome_at_current_position(),
+            Some(RepetitionOutcome::Draw)
+        );
     }
 
     #[test]
@@ -241,9 +327,10 @@ mod tests {
         let book = load_from(&format!(
             r#"{{"state":{STARTPOS_SFEN:?},"actions":[{{"action":"7g7f","count":10,"weighted_count":10.0,"success_rate":0.5,"mean_score":0.5,"prior":0.5,"confidence":0.5}}]}}"#
         ));
-        let board = Board::startpos();
+        let mut board = Board::startpos();
+        let history = PositionHistory::initial(board.hash());
         assert!(
-            book.lookup("some-other-sfen-not-in-book", &board, 0.0)
+            book.lookup("some-other-sfen-not-in-book", &mut board, &history, 0.0)
                 .is_none()
         );
     }
@@ -251,7 +338,9 @@ mod tests {
     #[test]
     fn unseen_state_has_an_explicit_fallback_reason() {
         let book = load_from("");
-        let decision = book.decision(STARTPOS_SFEN, &Board::startpos(), 0.2);
+        let mut board = Board::startpos();
+        let history = PositionHistory::initial(board.hash());
+        let decision = book.decision(STARTPOS_SFEN, &mut board, &history, 0.2);
         assert!(decision.selected.is_none());
         assert_eq!(decision.fallback_reason, Some("unseen_state"));
         assert!(decision.candidates.is_empty());
@@ -277,8 +366,10 @@ mod tests {
                 build_config_fingerprint: 0,
             }
         );
+        let mut board = Board::startpos();
+        let history = PositionHistory::initial(board.hash());
         assert!(
-            book.lookup(STARTPOS_SFEN, &Board::startpos(), 0.0)
+            book.lookup(STARTPOS_SFEN, &mut board, &history, 0.0)
                 .is_some()
         );
     }
