@@ -221,6 +221,8 @@ const GEN_MASK: u8 = 0xF;
 const GEN_MASK_U64: u64 = 0xF;
 /// Move bits [22:4] of the data word.
 const MOVE_BITS: u64 = 0x7F_FFF0;
+/// Signed score field [62:32] of the data word.
+const SCORE_BITS: u64 = 0x7FFF_FFFF << 32;
 /// PV flag bit of the data word.
 const PV_BIT: u64 = 1 << 63;
 /// Maximum conservative depth representable by the packed seven-bit field.
@@ -256,9 +258,14 @@ fn pack(entry: &TtEntry) -> u64 {
     score | depth | bound | (to << 16) | (from << 9) | (promote << 8) | (kind << 4)
 }
 
+#[inline]
+fn unpack_score(data: u64) -> i32 {
+    // Shift the PV flag out and sign-extend the stored 31-bit score.
+    (((data >> 32) as u32) << 1) as i32 >> 1
+}
+
 fn unpack(data: u64) -> TtEntry {
-    // 31-bit signed score in [62:32]: shift the PV flag out, sign-extend.
-    let score = (((data >> 32) as u32) << 1) as i32 >> 1;
+    let score = unpack_score(data);
     let depth = ((data >> 25) & 0x7F) as u8;
     let bound = match (data >> 23) & 0x3 {
         0 => Bound::Exact,
@@ -530,7 +537,25 @@ impl Tt {
         if mode & 2 != 0 && entry.mv.is_none() {
             data = (data & !MOVE_BITS) | (existing & MOVE_BITS);
         }
-        Some(data | if mode == 0 { 0 } else { generation })
+        data |= if mode == 0 { 0 } else { generation };
+        // Only compare ordinary one-sided scores when all of their
+        // metadata agrees, including the move after inheritance.
+        if entry.depth > 0 && entry.bound != Bound::Exact && (data ^ existing) & !SCORE_BITS == 0 {
+            let old_score = unpack_score(existing);
+            let new_score = unpack_score(data);
+            let mate_bound = (crate::search::MATE_SCORE - 1000) as u32;
+            if old_score.unsigned_abs() < mate_bound
+                && new_score.unsigned_abs() < mate_bound
+                && match entry.bound {
+                    Bound::Lower => old_score > new_score,
+                    Bound::Upper => old_score < new_score,
+                    Bound::Exact => false,
+                }
+            {
+                return None;
+            }
+        }
+        Some(data)
     }
 
     #[inline]

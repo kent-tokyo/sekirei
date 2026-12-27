@@ -831,3 +831,136 @@ fn packed_words_match_the_lean_model() {
     }
     assert!(checked >= 400);
 }
+
+#[test]
+fn weaker_same_depth_bounds_leave_only_the_original_publication() {
+    for layout in [1, 2, 3] {
+        let stats = Arc::new(TtWriteStats::default());
+        let tt = Tt::new_with_layout(1, Some(stats.clone()), layout);
+        let hash = 42;
+        let mv = Move::drop(Square::from_index(7), PieceKind::Fu);
+        for (bound, strong, weak) in [(Bound::Lower, -20, -35), (Bound::Upper, -35, -20)] {
+            tt.store_pv(
+                hash,
+                TtEntry {
+                    score: strong,
+                    depth: 7,
+                    bound,
+                    mv: Some(mv),
+                },
+                true,
+            );
+            let before = stats.snapshot();
+            tt.store_pv(
+                hash,
+                TtEntry {
+                    score: weak,
+                    depth: 7,
+                    bound,
+                    mv: Some(mv),
+                },
+                true,
+            );
+            assert_eq!(
+                stats.snapshot().committed,
+                before.committed,
+                "layout {layout}"
+            );
+            let (kept, pv) = tt.probe_pv(hash).unwrap();
+            assert_eq!(
+                (kept.score, kept.depth, kept.bound, kept.mv, pv),
+                (strong, 7, bound, Some(mv), true)
+            );
+        }
+    }
+}
+
+#[test]
+fn bounds_publish_when_the_metadata_or_proof_changes() {
+    let mv = Move::drop(Square::from_index(7), PieceKind::Fu);
+    let other_move = Move::drop(Square::from_index(8), PieceKind::Fu);
+    let hash = 42;
+    let base = TtEntry {
+        score: 30,
+        depth: 7,
+        bound: Bound::Lower,
+        mv: Some(mv),
+    };
+    let replacement = |score| TtEntry { score, ..base };
+    for (old, next, pv, new_search) in [
+        (base, replacement(40), false, false),
+        (
+            base,
+            TtEntry {
+                mv: Some(other_move),
+                ..replacement(10)
+            },
+            false,
+            false,
+        ),
+        (base, replacement(10), true, false),
+        (base, replacement(10), false, true),
+        (
+            base,
+            TtEntry {
+                depth: 8,
+                ..replacement(10)
+            },
+            false,
+            false,
+        ),
+        (
+            base,
+            TtEntry {
+                bound: Bound::Exact,
+                ..replacement(10)
+            },
+            false,
+            false,
+        ),
+        (
+            base,
+            TtEntry {
+                bound: Bound::Upper,
+                ..replacement(10)
+            },
+            false,
+            false,
+        ),
+        (
+            TtEntry { depth: 0, ..base },
+            TtEntry {
+                depth: 0,
+                ..replacement(10)
+            },
+            false,
+            false,
+        ),
+        (
+            replacement(crate::search::MATE_SCORE - 1),
+            replacement(10),
+            false,
+            false,
+        ),
+    ] {
+        let stats = Arc::new(TtWriteStats::default());
+        let tt = Tt::new_with_layout(1, Some(stats.clone()), 3);
+        tt.store(hash, old);
+        if new_search {
+            tt.new_search();
+        }
+        tt.store_pv(hash, next, pv);
+        assert_eq!(stats.snapshot().committed, 2, "{old:?} → {next:?}");
+        let (stored, stored_pv) = tt.probe_pv(hash).unwrap();
+        assert_eq!(
+            (
+                stored.score,
+                stored.depth,
+                stored.bound,
+                stored.mv,
+                stored_pv
+            ),
+            (next.score, next.depth, next.bound, next.mv, pv)
+        );
+    }
+}
