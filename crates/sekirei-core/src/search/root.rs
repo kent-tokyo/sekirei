@@ -64,6 +64,9 @@ pub(super) fn root_search_with_window(
             SearchBound::Exact,
         );
     }
+    if state.budget.poll_deadline() {
+        return (None, 0, SearchBound::Unknown);
+    }
     let mut move_buffer = {
         let _timer = state.timer(|d| &d.movegen_order_ns);
         let mut move_buffer = {
@@ -113,7 +116,12 @@ pub(super) fn root_search_with_window(
             &child_history,
         );
         board.undo_move(tok);
-        return (Some(only_move), score, SearchBound::Exact);
+        let bound = if state.budget.poll_deadline() {
+            SearchBound::Unknown
+        } else {
+            SearchBound::Exact
+        };
+        return (Some(only_move), score, bound);
     }
 
     let tt_mv = probe_tt_for_search(state, board.hash()).and_then(|e| e.mv);
@@ -260,7 +268,7 @@ pub(super) fn root_search_with_window(
                     .add(hint.generation, nodes);
             }
         }
-        (m, score, state.budget.should_abort())
+        (m, score, state.budget.poll_deadline())
     })
 }
 
@@ -442,7 +450,7 @@ pub(super) fn root_search_inner_tracked(
         };
         board.undo_move(tok);
 
-        if state.budget.should_abort() {
+        if state.budget.poll_deadline() {
             break;
         }
         if v2_root {

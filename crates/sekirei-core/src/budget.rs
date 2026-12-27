@@ -15,6 +15,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use web_time::Instant;
 
+const IMMEDIATE_DEADLINE: Duration = Duration::from_millis(5);
+const SHORT_DEADLINE: Duration = Duration::from_millis(50);
+const SHORT_CLOCK_MASK: u64 = 63;
+const NORMAL_CLOCK_MASK: u64 = 4095;
+
 #[cfg(feature = "tune")]
 const COOPERATIVE_BATCH_NODES: u64 = 512;
 
@@ -33,6 +38,7 @@ pub(crate) struct Budget {
     external_abort: Arc<AtomicBool>,
     start: Instant,
     time_limit: Option<Duration>,
+    clock_mask: u64,
     node_limit: Option<u64>,
     parent: Option<Arc<Budget>>,
     #[cfg(feature = "tune")]
@@ -51,6 +57,11 @@ impl Budget {
             external_abort,
             start: Instant::now(),
             time_limit,
+            clock_mask: match time_limit {
+                Some(limit) if limit <= IMMEDIATE_DEADLINE => 0,
+                Some(limit) if limit <= SHORT_DEADLINE => SHORT_CLOCK_MASK,
+                _ => NORMAL_CLOCK_MASK,
+            },
             node_limit,
             parent: None,
             #[cfg(feature = "tune")]
@@ -78,6 +89,7 @@ impl Budget {
                 external_abort: cancel,
                 start: Instant::now(),
                 time_limit: None,
+                clock_mask: NORMAL_CLOCK_MASK,
                 node_limit: None,
                 parent: Some(parent),
             }
@@ -102,6 +114,7 @@ impl Budget {
             external_abort: cancel,
             start: Instant::now(),
             time_limit: None,
+            clock_mask: NORMAL_CLOCK_MASK,
             node_limit: None,
             parent: Some(parent),
             batch: eligible.then(|| BatchAccounting {
@@ -133,11 +146,8 @@ impl Budget {
     /// not depend on the delayed parent node total or start a fresh deadline.
     #[cfg(feature = "tune")]
     fn poll_parent_deadline(&self) {
-        if let Some(parent) = &self.parent
-            && let Some(limit) = parent.time_limit
-            && parent.start.elapsed() >= limit
-        {
-            parent.abort.store(true, Ordering::Relaxed);
+        if let Some(parent) = &self.parent {
+            parent.latch_deadline();
         }
     }
 
@@ -159,9 +169,10 @@ impl Budget {
     }
 
     /// Call once per search node (top of alpha_beta / quiescence / spec_alpha_beta).
-    /// Increments the node count; every 4096 nodes, latches `abort` if the
-    /// deadline has passed. Timed tune-only cooperative batching polls the
-    /// shared invocation clock every 512 local nodes and at job completion.
+    /// Increments the node count and samples the clock every 4096 nodes,
+    /// every 64 nodes for limits up to 50 ms, and at every node for limits
+    /// up to 5 ms. Timed tune-only cooperative batching also samples at each
+    /// 512-node report and at job completion.
     /// Returns what `should_abort()` would return right after.
     #[inline]
     pub(crate) fn tick(&self) -> bool {
@@ -172,6 +183,10 @@ impl Budget {
                 if nodes & (COOPERATIVE_BATCH_NODES - 1) == 0 {
                     self.report_batch_prefix(nodes);
                     self.poll_parent_deadline();
+                } else if parent.clock_mask < COOPERATIVE_BATCH_NODES - 1
+                    && nodes & parent.clock_mask == 0
+                {
+                    self.poll_parent_deadline();
                 }
                 return self.should_abort();
             }
@@ -180,12 +195,28 @@ impl Budget {
         if self.node_limit.is_some_and(|limit| nodes >= limit) {
             self.abort.store(true, Ordering::Relaxed);
         }
-        if nodes & 0xFFF == 0
-            && let Some(lim) = self.time_limit
-            && self.start.elapsed() >= lim
+        if nodes & self.clock_mask == 0 {
+            self.latch_deadline();
+        }
+        self.should_abort()
+    }
+
+    #[inline]
+    fn latch_deadline(&self) {
+        if self
+            .time_limit
+            .is_some_and(|limit| self.start.elapsed() >= limit)
         {
             self.abort.store(true, Ordering::Relaxed);
         }
+    }
+
+    /// Poll the hard clock at a root boundary without charging a node.
+    pub(crate) fn poll_deadline(&self) -> bool {
+        if let Some(parent) = &self.parent {
+            parent.poll_deadline();
+        }
+        self.latch_deadline();
         self.should_abort()
     }
 
@@ -345,21 +376,51 @@ mod tests {
 
     #[test]
     fn tick_latches_abort_after_deadline_and_stays_latched() {
-        let budget = Budget::new(
-            Some(Duration::from_millis(0)),
-            None,
-            Arc::new(AtomicBool::new(false)),
-        );
-        // Advance past the 4096-node throttle so the deadline check actually runs.
-        for _ in 0..4096 {
-            budget.tick();
-        }
+        let budget = Budget::new(Some(Duration::ZERO), None, Arc::new(AtomicBool::new(false)));
+        assert!(budget.tick());
         assert!(
             budget.should_abort(),
             "zero-duration deadline must have latched abort"
         );
         // Latching is sticky even if somehow re-ticked.
         assert!(budget.tick());
+    }
+
+    #[test]
+    fn short_hard_clock_samples_at_64_nodes() {
+        let mut budget = Budget::new(
+            Some(Duration::from_millis(20)),
+            None,
+            Arc::new(AtomicBool::new(false)),
+        );
+        budget.start = Instant::now() - Duration::from_secs(1);
+        for _ in 0..63 {
+            assert!(!budget.tick());
+        }
+        assert!(budget.tick());
+    }
+
+    #[test]
+    fn long_hard_clock_keeps_its_sampling_stride() {
+        let mut budget = Budget::new(
+            Some(Duration::from_secs(1)),
+            None,
+            Arc::new(AtomicBool::new(false)),
+        );
+        budget.start = Instant::now() - Duration::from_secs(2);
+        for _ in 0..4095 {
+            assert!(!budget.tick());
+        }
+        assert!(budget.tick());
+    }
+
+    #[test]
+    fn root_boundary_checks_hard_clock_without_charging_a_node() {
+        let budget = Budget::new(Some(Duration::ZERO), None, Arc::new(AtomicBool::new(false)));
+        assert!(!budget.should_abort());
+        assert!(budget.poll_deadline());
+        assert_eq!(budget.nodes(), 0);
+        assert_eq!(budget.abort_reason(), "budget");
     }
 
     #[test]
@@ -564,9 +625,34 @@ mod tests {
         }
 
         #[test]
+        fn short_batched_clock_polls_before_the_first_prefix_report() {
+            let mut root = Budget::new(
+                Some(Duration::from_millis(20)),
+                None,
+                Arc::new(AtomicBool::new(false)),
+            );
+            root.start = Instant::now() - Duration::from_secs(1);
+            let root = Arc::new(root);
+            let child = child(root.clone(), true);
+            for _ in 0..63 {
+                assert!(!child.tick());
+            }
+            assert!(child.tick());
+            assert_eq!((root.nodes(), child.nodes()), (0, 64));
+            child.finish_cooperative_job();
+            assert_eq!(root.nodes(), 64);
+        }
+
+        #[test]
         fn job_end_polls_deadline_even_below_batch_size_and_with_zero_nodes() {
             for nodes in [0, 1, 511] {
-                let root = parent(Some(Duration::ZERO), None);
+                let mut root = Budget::new(
+                    Some(Duration::from_secs(1)),
+                    None,
+                    Arc::new(AtomicBool::new(false)),
+                );
+                root.start = Instant::now() - Duration::from_secs(2);
+                let root = Arc::new(root);
                 let child = child(root.clone(), true);
                 for _ in 0..nodes {
                     assert!(!child.tick());
