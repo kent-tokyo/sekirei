@@ -139,6 +139,17 @@ under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
 | Fixed YaneuraOu gauge | v0.5.9 (`748d764`) with r9 scored 86.0% (172 wins, 0 draws, 28 losses) over 100 colour-reversed opening pairs on 2026-12-28 JST. The gain over v0.5.8 + r8 was 3.0 percentage points with a paired 95% interval of −2.25 to +8.25 points. [Benchmark conditions](benchmarks.md#yaneuraouゲージの推移) |
 | Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directory `candG-20261227/` (weight, checkpoint in parts, logs, match records; commit `be4d2ed1`). Weight and checkpoint hashes verified by cloning it again. Not yet copied to the SSD |
 
+## Development smoke runs for r9 data and r6 move ordering (2026-12-27 JST)
+
+| Check | Source and scope |
+|---|---|
+| r9 data pipeline | Generator `c6df923`, seed 29, two games at depth 2 with variable node budgets, eight training rows. Both deeper-search diagnostics ran one matched pair each using `b5998aa` and the `748d764` engine source. |
+| r6 move ordering | `4e9c575`, four training positions and four held-out positions, fitted integer table and USI load/clear check. |
+| SSD archive | `strength-smokes-20261227/` on `ESD-EPA`. All 12 files verified. SHA-256 of `SHA256SUMS` is `7a50fad970c693a5da279e129521e08e9b1a4265030f2ed0180f10e1dac11deb`. Private remote copy pending. |
+
+These runs verify the development workflow. Full-size datasets, NNUE training
+and strength measurements are recorded separately.
+
 ## Known gaps
 
 - The initial parameters of `nn_gen0` are not recorded. The Mac trainer of that

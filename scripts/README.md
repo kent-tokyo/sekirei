@@ -110,6 +110,19 @@ limit. A probe that stops at the limit yields a null score. The summary
 uses exact completed iterations for score and best-move comparisons.
 It counts duplicate positions ignoring the move number in SFEN.
 
+Run the pilot with `--record-games` to replay sampled positions with history.
+Compare the top tenth of the static-to-search or static-to-quiescence gaps
+with a random control matched by phase, check, drop and retention. Each
+report counts only pairs in which both searches complete a deeper iteration.
+
+```sh
+python3 scripts/recheck_gensfen_diagnostics.py /path/to/pilot.tsv.diagnostics.jsonl \
+  --metric search --engine target/release/sekirei --eval-file "$R9" > search-gaps.json
+python3 scripts/recheck_gensfen_diagnostics.py /path/to/pilot.tsv.diagnostics.jsonl \
+  --metric quiescence --engine target/release/sekirei --eval-file "$R9" > quiescence-gaps.json
+```
+
+
 For the restart experiment, add `--record-games` to the pilot. This saves the
 legal move prefix for each sampled position. Supply the resulting sidecar
 through `gensfen --restart-pool` to generate the randomized restart arm.

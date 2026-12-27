@@ -96,13 +96,27 @@ def deep_scores(lines):
     return sorted(exact.items())
 
 
-def recheck(engine, sample):
+def recheck_lines(engine, moves, ply, depth=10, nodes=36_000):
     engine.send("usinewgame")
     engine.send("isready")
     engine.read_until("readyok")
-    engine.send(f"position startpos moves {' '.join(sample.moves[:sample.ply])}")
-    engine.send("go depth 10 nodes 36000")
-    return deep_scores(engine.read_until("bestmove"))
+    engine.send(f"position startpos moves {' '.join(moves[:ply])}")
+    engine.send(f"go depth {depth} nodes {nodes}")
+    return engine.read_until("bestmove")
+
+
+def recheck(engine, sample):
+    return deep_scores(recheck_lines(engine, sample.moves, sample.ply))
+
+
+def verified_engine(binary, eval_file):
+    engine = Engine(binary, eval_file)
+    expected = f"info string NNUE weights loaded from {eval_file.resolve()}"
+    if not any(line.rstrip() == expected for line in engine.ready_lines):
+        engine.send("quit")
+        engine.process.wait(timeout=10)
+        raise RuntimeError(f"engine did not confirm loading {eval_file}")
+    return engine
 
 
 def stable(scores, original_depth, max_swing):
@@ -138,7 +152,7 @@ def main():
         candidates = list(read_candidates(args.sidecars))
         started = process_cpu()
         reviews, priority, control = [], [], []
-        engine = Engine(args.engine, args.eval_file)
+        engine = verified_engine(args.engine, args.eval_file)
         try:
             for a, b in matched_pairs(candidates, args.pairs_per_phase, args.seed):
                 a_scores, b_scores = recheck(engine, a), recheck(engine, b)

@@ -69,6 +69,7 @@ class Engine:
             # Do not let two failed loads produce identical material searches.
             self.send("isready")
             lines = self.read_until("readyok")
+            self.ready_lines = lines
             if f"info string NNUE weights loaded from {evalfile.resolve()}" not in (
                 line.strip() for line in lines
             ):
