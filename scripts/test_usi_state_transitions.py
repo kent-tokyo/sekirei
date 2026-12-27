@@ -9,8 +9,11 @@ root mate-safety diagnostic before exactly one final bestmove.
 
 from __future__ import annotations
 
+import queue
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -20,23 +23,51 @@ ENGINE = ROOT / "target" / "release" / "sekirei"
 
 
 def run_session(events: list[tuple[str, float]]) -> tuple[str, str]:
-    process = subprocess.Popen(
-        [str(ENGINE)],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    assert process.stdin is not None
-    for command, delay in events:
-        process.stdin.write(command + "\n")
-        process.stdin.flush()
-        time.sleep(delay)
-    process.stdin.close()
-    process.stdin = None
-    stdout, stderr = process.communicate(timeout=10)
-    assert process.returncode == 0, stderr
-    return stdout, stderr
+    stdout: list[str] = []
+    replies: queue.Queue[str | None] = queue.Queue()
+    with tempfile.TemporaryFile(mode="w+t") as errors:
+        process = subprocess.Popen(
+            [str(ENGINE)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            text=True,
+        )
+        assert process.stdin is not None and process.stdout is not None
+
+        def read_replies() -> None:
+            for line in process.stdout:
+                stdout.append(line)
+                if line.startswith(("readyok", "bestmove ")):
+                    replies.put(line)
+            replies.put(None)
+
+        reader = threading.Thread(target=read_replies)
+        reader.start()
+        try:
+            for command, delay in events:
+                if command.startswith("wait:"):
+                    prefix = command.removeprefix("wait:")
+                    response = replies.get(timeout=15)
+                    assert response is not None and response.startswith(prefix), stdout
+                else:
+                    process.stdin.write(command + "\n")
+                    process.stdin.flush()
+                    if delay:
+                        time.sleep(delay)
+            process.stdin.close()
+            process.wait(timeout=10)
+        except queue.Empty as error:
+            raise AssertionError("USI response missing:\n" + "".join(stdout)) from error
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            reader.join()
+        errors.seek(0)
+        stderr = errors.read()
+        assert process.returncode == 0, stderr
+        return "".join(stdout), stderr
 
 
 def setup(multipv: int = 1, spec_top_n: int = 0) -> list[tuple[str, float]]:
@@ -47,6 +78,8 @@ def setup(multipv: int = 1, spec_top_n: int = 0) -> list[tuple[str, float]]:
         ("setoption name Threads value 1", 0.0),
         (f"setoption name MultiPV value {multipv}", 0.0),
         ("setoption name UseBook value false", 0.0),
+        ("isready", 0.0),
+        ("wait:readyok", 0.0),
     ]
 
 
@@ -68,9 +101,11 @@ def test_stop_then_next_go() -> None:
         + [
             ("position startpos", 0.0),
             ("go infinite", 0.05),
-            ("stop", 0.05),
+            ("stop", 0.0),
+            ("wait:bestmove ", 0.0),
             ("position startpos moves 7g7f 3c3d", 0.0),
-            ("go depth 2", 0.25),
+            ("go depth 2", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -85,7 +120,8 @@ def test_ponderhit_returns_one_new_bestmove_with_metrics() -> None:
         + [
             ("position startpos", 0.0),
             ("go ponder btime 1000 wtime 1000 byoyomi 20", 0.05),
-            ("ponderhit", 0.30),
+            ("ponderhit", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -99,9 +135,11 @@ def test_ponder_stop_recovers_old_bestmove_before_next_position() -> None:
         + [
             ("position startpos", 0.0),
             ("go ponder btime 1000 wtime 1000 byoyomi 20", 0.05),
-            ("stop", 0.10),
+            ("stop", 0.0),
+            ("wait:bestmove ", 0.0),
             ("position startpos moves 7g7f 3c3d", 0.0),
-            ("go depth 2", 0.25),
+            ("go depth 2", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -115,10 +153,12 @@ def test_double_stop_does_not_create_a_second_reply_for_one_search() -> None:
         + [
             ("position startpos", 0.0),
             ("go infinite", 0.05),
-            ("stop", 0.10),
             ("stop", 0.0),
+            ("stop", 0.0),
+            ("wait:bestmove ", 0.0),
             ("position startpos moves 2g2f 8c8d", 0.0),
-            ("go depth 2", 0.25),
+            ("go depth 2", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -140,9 +180,11 @@ def test_mate_score_is_positive_for_the_current_root_on_both_sides() -> None:
         setup()
         + [
             (f"position sfen {black_to_move}", 0.0),
-            ("go depth 2", 0.20),
+            ("go depth 2", 0.0),
+            ("wait:bestmove ", 0.0),
             (f"position sfen {white_to_move}", 0.0),
-            ("go depth 2", 0.20),
+            ("go depth 2", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -161,10 +203,12 @@ def test_ponderhit_mate_score_is_positive_for_the_current_root_on_both_sides() -
         + [
             (f"position sfen {black_to_move}", 0.0),
             ("go ponder btime 1000 wtime 1000 byoyomi 20", 0.05),
-            ("ponderhit", 0.20),
+            ("ponderhit", 0.0),
+            ("wait:bestmove ", 0.0),
             (f"position sfen {white_to_move}", 0.0),
             ("go ponder btime 1000 wtime 1000 byoyomi 20", 0.05),
-            ("ponderhit", 0.20),
+            ("ponderhit", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -183,7 +227,8 @@ def test_stop_releases_a_completed_ponder_result_exactly_once() -> None:
         + [
             (f"position sfen {mate_in_one}", 0.0),
             ("go ponder btime 1000 wtime 1000 byoyomi 20", 0.15),
-            ("stop", 0.05),
+            ("stop", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -200,7 +245,8 @@ def test_position_discards_an_unreleased_ponder_result() -> None:
             (f"position sfen {mate_in_one}", 0.0),
             ("go ponder depth 1", 0.15),
             ("position startpos", 0.0),
-            ("go depth 2", 0.25),
+            ("go depth 2", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -216,7 +262,8 @@ def test_multipv_keeps_one_bestmove_and_primary_metrics() -> None:
         setup(multipv=2, spec_top_n=3)
         + [
             ("position startpos", 0.0),
-            ("go depth 2", 0.25),
+            ("go depth 2", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -235,7 +282,8 @@ def test_multipv_larger_than_legal_move_count_stays_well_formed() -> None:
         setup(multipv=8, spec_top_n=3)
         + [
             (f"position sfen {mate_in_one}", 0.0),
-            ("go depth 2", 0.20),
+            ("go depth 2", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
@@ -273,9 +321,11 @@ def test_terminal_ponder_reply_cannot_replace_the_next_search_reply() -> None:
         + [
             (f"position sfen {terminal}", 0.0),
             ("go ponder btime 1000 wtime 1000 byoyomi 20", 0.05),
-            ("stop", 0.05),
+            ("stop", 0.0),
+            ("wait:bestmove ", 0.0),
             ("position startpos", 0.0),
-            ("go depth 2", 0.25),
+            ("go depth 2", 0.0),
+            ("wait:bestmove ", 0.0),
             ("quit", 0.0),
         ]
     )
