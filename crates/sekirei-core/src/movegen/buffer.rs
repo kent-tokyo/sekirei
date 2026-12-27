@@ -113,12 +113,17 @@ impl MoveBuffer {
         Self { moves: Some(moves) }
     }
 
-    /// Pseudo-legal moves with drops limited to `drop_mask`, for callers that
-    /// filter a small subset (such as checks) and then confirm each survivor
-    /// with [`is_legal_move`].
-    pub(crate) fn pseudo_with_drop_mask(board: &Board, drop_mask: Bitboard) -> Self {
+    /// Pseudo-legal on-board moves followed by drops that can give check.
+    /// The caller still confirms king safety and pawn-drop mate legality.
+    pub(crate) fn pseudo_check_candidates(board: &Board, checks: &CheckSquares) -> Self {
         let mut moves = take_fixed_move_buffer();
-        generate_moves_with_drop_mask_into_sink(board, drop_mask, &mut moves);
+        generate_pseudo_board_moves_into_sink(board, &mut moves);
+        let color = board.side_to_move;
+        let empty = !board.occ();
+        for kind in board.hand(color).iter() {
+            let checking = checks.0[kind.index()] & empty;
+            moves.push_drop_targets(kind, drop_targets(board, color, kind, checking));
+        }
         Self { moves: Some(moves) }
     }
 

@@ -24,17 +24,16 @@ pub(crate) fn generate_moves_into_fixed(board: &Board, moves: &mut FixedMoveList
 
 #[inline(always)]
 pub(super) fn generate_moves_into_sink(board: &Board, moves: &mut impl MoveSink) {
-    generate_moves_with_drop_mask_into_sink(board, Bitboard::FULL, moves);
+    generate_pseudo_board_moves_into_sink(board, moves);
+    let color = board.side_to_move;
+    if !board.hand(color).is_empty() {
+        gen_drops(board, color, Bitboard::FULL, moves);
+    }
 }
 
-/// Pseudo-legal moves like [`generate_moves_into_sink`], with drops limited
-/// to `drop_mask`. Board moves are not restricted.
+/// Generate pseudo-legal on-board moves in their usual order.
 #[inline(always)]
-pub(super) fn generate_moves_with_drop_mask_into_sink(
-    board: &Board,
-    drop_mask: Bitboard,
-    moves: &mut impl MoveSink,
-) {
+pub(super) fn generate_pseudo_board_moves_into_sink(board: &Board, moves: &mut impl MoveSink) {
     let color = board.side_to_move;
     let own = board.occ_for(color);
     let enemy = board.occ_for(color.flip());
@@ -61,11 +60,6 @@ pub(super) fn generate_moves_with_drop_mask_into_sink(
         MoveRestrictions::PSEUDO,
         moves,
     );
-
-    if board.hand(color).is_empty() || drop_mask.is_empty() {
-        return;
-    }
-    gen_drops(board, color, drop_mask, moves);
 }
 
 /// Check whether the current position is uchifuzume (drop-pawn checkmate).
