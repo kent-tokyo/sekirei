@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -62,6 +62,12 @@ Path(f'{path}.args').write_text('test generation settings\\n')
             resumed = json.loads(subprocess.check_output([*cmd, '--resume'], timeout=10, text=True))
             self.assertEqual(resumed, result)
 
+            rows.parent.rename(output / 'pending-chunk')
+            resumed = json.loads(subprocess.check_output([*cmd, '--resume'], timeout=10, text=True))
+            self.assertEqual(resumed, result)
+            self.assertTrue(rows.is_file())
+            self.assertFalse((output / 'pending-chunk').exists())
+
             receipt_path = rows.with_name('receipt.json')
             old_receipt = json.loads(receipt_path.read_text())
             del old_receipt['positions']
@@ -82,6 +88,68 @@ Path(f'{path}.args').write_text('test generation settings\\n')
             failed = subprocess.run([*cmd, '--resume'], capture_output=True, text=True, timeout=10)
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn('contents changed', failed.stderr)
+
+    def test_measured_failed_chunk_is_preserved_and_charged_on_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            generator, marker = root / 'stub', root / 'fail-once'
+            marker.touch()
+            generator.write_text('''#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+path = Path(args[args.index('--out') + 1])
+seed = int(args[args.index('--seed') + 1])
+marker = Path(__file__).with_name('fail-once')
+if marker.exists():
+    marker.unlink()
+    print('interrupted generation')
+    sys.exit(11)
+with path.open('w') as rows:
+    rows.write('position\\t0\\t0\\t9\\t7g7f\\tgame\\n')
+Path(f'{path}.diagnostics.jsonl').write_text(json.dumps({
+    'source_game_id': f'{seed:016x}-0000000000000000', 'budgets': {'fixed': {'retained': 1}},
+}) + '\\n')
+Path(f'{path}.args').write_text('test generation settings\\n')
+''')
+            generator.chmod(0o755)
+            weights, output = root / 'weights.bin', root / 'data'
+            weights.write_bytes(b'stub')
+            args = [str(Path(budget.__file__)), '--generator', str(generator), '--eval-file', str(weights),
+                    '--output', str(output), '--cpu-seconds', '0.50', '--seed', '123']
+            errors = io.StringIO()
+            with patch.object(sys, 'argv', args), patch.object(tempfile, 'tempdir', directory), \
+                    patch.object(budget, 'process_cpu', side_effect=[0, 0.125]), redirect_stderr(errors):
+                with self.assertRaises(SystemExit) as failed:
+                    budget.main()
+            self.assertEqual(failed.exception.code, 1)
+            self.assertIn('exit status 11', errors.getvalue())
+            pending = output / 'pending-chunk'
+            failure = json.loads((pending / 'failure.json').read_text())
+            self.assertEqual((failure['chunk'], failure['seed'], failure['cpu_seconds']), (0, 123, 0.125))
+            self.assertFalse(list(output.glob('chunk-*')))
+
+            buffer = io.StringIO()
+            with patch.object(sys, 'argv', [*args, '--resume']), redirect_stdout(buffer), \
+                    patch.object(budget, 'process_cpu', side_effect=[1, 1.375]):
+                budget.main()
+            report = json.loads(buffer.getvalue())
+            self.assertEqual((report['games'], report['positions'], report['chunks']), (1, 1, 1))
+            self.assertEqual(report['failed_attempts'], 1)
+            self.assertEqual(report['failed_generation_cpu_seconds'], 0.125)
+            self.assertEqual(report['total_cpu_seconds'], 0.50)
+            self.assertTrue(report['budget_reached'])
+            self.assertIn('interrupted generation', (output / 'failed-000000' / 'generator.log').read_text())
+
+            pending.mkdir()
+            (pending / 'generator.log').write_text('unmeasured process exit')
+            errors = io.StringIO()
+            with patch.object(sys, 'argv', [*args, '--resume']), redirect_stderr(errors):
+                with self.assertRaises(SystemExit) as failed:
+                    budget.main()
+            self.assertEqual(failed.exception.code, 1)
+            self.assertIn('interrupted with no complete CPU measurement', errors.getvalue())
+            self.assertEqual((pending / 'generator.log').read_text(), 'unmeasured process exit')
 
 
 if __name__ == '__main__':

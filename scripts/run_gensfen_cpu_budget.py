@@ -76,22 +76,66 @@ def count_training_rows(path):
         return sum(block.count(b'\n') for block in iter(lambda: source.read(1024 * 1024), b''))
 
 
+def load_chunk(folder):
+    path = folder / 'receipt.json'
+    if not path.is_file():
+        raise ValueError(f'{folder}: incomplete chunk; its output was preserved')
+    receipt = json.loads(path.read_text())
+    for name in ('rows.tsv.zst', 'games.jsonl.zst', 'rows.args'):
+        if file_sha256(folder / name) != receipt['sha256'][name]:
+            raise ValueError(f'{folder / name}: contents changed after generation')
+    if 'positions' not in receipt:
+        games, positions = count_game_records(folder / 'games.jsonl.zst', receipt['seed'])
+        if games != receipt['games']:
+            raise ValueError(f'{folder}: recorded game count does not match its receipt')
+        receipt['positions'] = positions if positions is not None else count_training_rows(folder / 'rows.tsv.zst')
+    return receipt
+
+
 def finished_chunks(output):
     records = []
     for number, folder in enumerate(sorted(output.glob('chunk-*'))):
-        if folder.name != f'chunk-{number:06d}' or not (folder / 'receipt.json').is_file():
-            raise ValueError(f'{folder}: incomplete chunk; its output was preserved')
-        receipt = json.loads((folder / 'receipt.json').read_text())
-        for name in ('rows.tsv.zst', 'games.jsonl.zst', 'rows.args'):
-            if file_sha256(folder / name) != receipt['sha256'][name]:
-                raise ValueError(f'{folder / name}: contents changed after generation')
-        if 'positions' not in receipt:
-            games, positions = count_game_records(folder / 'games.jsonl.zst', receipt['seed'])
-            if games != receipt['games']:
-                raise ValueError(f'{folder}: recorded game count does not match its receipt')
-            receipt['positions'] = positions if positions is not None else count_training_rows(folder / 'rows.tsv.zst')
-        records.append(receipt)
+        if folder.name != f'chunk-{number:06d}':
+            raise ValueError(f'{folder}: unexpected chunk directory; its output was preserved')
+        records.append(load_chunk(folder))
     return records
+
+
+def failed_attempts(output, seed, chunks):
+    cpu = []
+    for attempt, folder in enumerate(sorted(output.glob('failed-*'))):
+        failure = json.loads((folder / 'failure.json').read_text())
+        number, spent = failure['chunk'], failure['cpu_seconds']
+        if (folder.name != f'failed-{attempt:06d}' or not 0 <= number <= chunks
+                or failure['seed'] != seed + number or not math.isfinite(spent) or spent < 0):
+            raise ValueError(f'{folder}: invalid failure receipt')
+        cpu.append(spent)
+    return cpu
+
+
+def recover_pending(output, seed, receipts):
+    pending = output / 'pending-chunk'
+    number = len(receipts)
+    failed_cpu = failed_attempts(output, seed, number)
+    if not pending.exists():
+        return failed_cpu
+    failure_path = pending / 'failure.json'
+    if (pending / 'receipt.json').is_file() and not failure_path.exists():
+        receipt = load_chunk(pending)
+        if receipt['seed'] != seed + number:
+            raise ValueError(f'{pending}: unexpected seed in completed receipt')
+        pending.rename(output / f'chunk-{number:06d}')
+        receipts.append(receipt)
+    elif failure_path.is_file() and not (pending / 'receipt.json').exists():
+        failure = json.loads(failure_path.read_text())
+        spent = failure['cpu_seconds']
+        if failure['chunk'] != number or failure['seed'] != seed + number or not math.isfinite(spent) or spent < 0:
+            raise ValueError(f'{pending}: invalid failure receipt')
+        pending.rename(output / f'failed-{len(failed_cpu):06d}')
+        failed_cpu.append(spent)
+    else:
+        raise ValueError(f'{pending}: interrupted with no complete CPU measurement; output was preserved')
+    return failed_cpu
 
 
 def choose_chunk(remaining, receipts, maximum):
@@ -125,13 +169,10 @@ def storage_pause_for(args, output, games):
     return None
 
 
-def run_chunk(args, output, number, games, original_inputs):
+def run_chunk(args, folder, number, games, original_inputs, started):
     seed = args.seed + number
     if seed >= 2**64:
         raise ValueError('chunk seed exceeds the gensfen seed range')
-    folder = output / f'chunk-{number:06d}'
-    folder.mkdir()
-    started = process_cpu()
     scratch = Path(tempfile.mkdtemp(prefix='gensfen-chunk-'))
     fifo = scratch / 'rows.tsv'
     os.mkfifo(fifo)
@@ -155,8 +196,9 @@ def run_chunk(args, output, number, games, original_inputs):
         try:
             subprocess.run(command, stdout=log, stderr=log, check=True,
                            env=dict(os.environ, RAYON_NUM_THREADS='1'))
-            if encoder.wait(timeout=30) != 0:
-                raise RuntimeError(f'{folder}: training-row compression failed')
+            encoder_status = encoder.wait(timeout=30)
+            if encoder_status != 0:
+                raise subprocess.CalledProcessError(encoder_status, 'training-row zstd')
         finally:
             if encoder.poll() is None:
                 encoder.kill()
@@ -185,6 +227,21 @@ def run_chunk(args, output, number, games, original_inputs):
     return receipt
 
 
+def append_chunk(args, output, number, games, original_inputs):
+    folder = output / 'pending-chunk'
+    folder.mkdir()
+    started = process_cpu()
+    try:
+        receipt = run_chunk(args, folder, number, games, original_inputs, started)
+    except (OSError, subprocess.SubprocessError) as error:
+        if not (folder / 'receipt.json').exists():
+            atomic_write_json(folder / 'failure.json', {'chunk': number, 'seed': args.seed + number,
+                              'cpu_seconds': process_cpu() - started, 'error': str(error)})
+        raise
+    folder.rename(output / f'chunk-{number:06d}')
+    return receipt
+
+
 def run(args):
     output = args.output.resolve()
     original_inputs = input_snapshot(args)
@@ -203,10 +260,13 @@ def run(args):
             if json.loads(recipe.read_text()) != config:
                 raise ValueError('resume settings differ from the original run')
             receipts = finished_chunks(output)
+            failed_cpu = recover_pending(output, args.seed, receipts)
         else:
             atomic_write_json(recipe, config)
             receipts = []
-        generation = sum(item['cpu_seconds'] for item in receipts)
+            failed_cpu = []
+        failed_seconds = sum(failed_cpu)
+        generation = sum(item['cpu_seconds'] for item in receipts) + failed_seconds
         storage_pause = None
         while charged + generation < args.cpu_seconds:
             if args.stop_file is not None and args.stop_file.exists():
@@ -217,7 +277,7 @@ def run(args):
             storage_pause = storage_pause_for(args, output, games)
             if storage_pause is not None:
                 break
-            receipt = run_chunk(args, output, len(receipts), games, original_inputs)
+            receipt = append_chunk(args, output, len(receipts), games, original_inputs)
             receipts.append(receipt)
             generation += receipt['cpu_seconds']
         result = {'games': sum(item['games'] for item in receipts),
@@ -227,6 +287,9 @@ def run(args):
                   'budget_reached': charged + generation >= args.cpu_seconds}
         if storage_pause is not None:
             result['storage_pause'] = storage_pause
+        if failed_cpu:
+            result['failed_attempts'] = len(failed_cpu)
+            result['failed_generation_cpu_seconds'] = failed_seconds
         atomic_write_json(output / 'summary.json', result)
         return result
 

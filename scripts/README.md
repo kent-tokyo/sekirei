@@ -173,7 +173,11 @@ Add `--restart-pool` and `--focus-pool` for restart arms, or
 directory supplies compressed `rows.tsv.zst` and `games.jsonl.zst` files
 for the splitter. With the same settings, `--resume` continues after a
 completed chunk and verifies its saved files. Use `--stop-file` for a
-cooperative stop. A failed, uncommitted chunk is preserved for inspection.
+cooperative stop. If generation stops after a chunk's receipt was written,
+resume verifies and commits that chunk without playing its games again.
+When an observed failure leaves a CPU receipt, resume preserves the attempt
+and charges the spent CPU time before continuing. A pending chunk without
+either receipt requires inspection because its CPU cost is unknown.
 
 
 
