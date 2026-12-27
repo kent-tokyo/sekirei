@@ -295,9 +295,9 @@ fn entering_king_server_result_records_the_declaring_side_for_both_colors() {
                     line.clear();
                     reader.read_line(&mut line).unwrap();
                     assert_eq!(line.trim(), "%KACHI");
-                    server.write_all(b"%KACHI\n#WIN\n").unwrap();
+                    server.write_all(b"%KACHI,T8\n#JISHOGI\n#WIN\n").unwrap();
                 } else {
-                    server.write_all(b"%KACHI\n#LOSE\n").unwrap();
+                    server.write_all(b"%KACHI,T8\n#JISHOGI\n#LOSE\n").unwrap();
                 }
                 server.flush().unwrap();
             });
@@ -335,7 +335,16 @@ fn entering_king_server_result_records_the_declaring_side_for_both_colors() {
                 "white"
             };
             assert!(record.contains(&format!("'sekirei_kachi_turn: {side}")));
-            assert_eq!(record.lines().filter(|line| *line == "%KACHI").count(), 1);
+            assert_eq!(
+                record
+                    .lines()
+                    .filter(|line| line.starts_with("%KACHI"))
+                    .count(),
+                1
+            );
+            assert!(record.lines().any(|line| line == "%KACHI"));
+            let terminal = if own_declaration { "#WIN" } else { "#LOSE" };
+            assert!(record.find("#JISHOGI").unwrap() < record.find(terminal).unwrap());
             assert!(record.contains(&format!("'sekirei_initial_sfen: {initial_sfen}")));
             assert!(record.contains(prior_move));
             fs::remove_dir_all(root).unwrap();
@@ -1406,6 +1415,7 @@ fn accepted_game_waits_for_server_adjudication_markers() {
 
     for (suffix, tail, expected, marker) in [
         ("event", "%CHUDAN\n#DRAW\n", GameResult::Draw, "%CHUDAN"),
+        ("impasse", "#JISHOGI\n#DRAW\n", GameResult::Draw, "#JISHOGI"),
         (
             "illegal",
             "+7775FU\n#ILLEGAL_MOVE\n#WIN\n",

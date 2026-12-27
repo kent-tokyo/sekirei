@@ -30,6 +30,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
+#[cfg(feature = "tune")]
+use super::diagnostics::V2MovePruning;
 use super::heuristics::{CorrKeys, HistoryTable};
 use super::params as p;
 use super::{
@@ -2309,6 +2311,10 @@ fn node(
                 };
                 move_count += n as u32;
                 d.ss[i].move_count = move_count;
+                #[cfg(feature = "tune")]
+                if let Some(c) = state.counters() {
+                    c.record_v2_move_pruning(V2MovePruning::LateMove, n as u64);
+                }
                 idx = quiet_end;
                 continue;
             }
@@ -2374,6 +2380,8 @@ fn node(
                                 skip_quiets = true;
                                 if let Some(c) = state.counters() {
                                     c.move_stages[1].fetch_add(1, Ordering::Relaxed);
+                                    #[cfg(feature = "tune")]
+                                    c.record_v2_move_pruning(V2MovePruning::LateMove, u64::from(n));
                                 }
                             }
                             continue;
@@ -2482,6 +2490,10 @@ fn node(
                 skip_quiets = true;
             }
             if !tactical && skip_quiets {
+                #[cfg(feature = "tune")]
+                if let Some(c) = state.counters() {
+                    c.record_v2_move_pruning(V2MovePruning::LateMove, 1);
+                }
                 continue;
             }
         }
@@ -2556,6 +2568,10 @@ fn node(
                         + victim_value(board, m)
                         + p::V2_CFUT_HIST() * capt_hist / 1024;
                     if fut <= alpha {
+                        #[cfg(feature = "tune")]
+                        if let Some(c) = state.counters() {
+                            c.record_v2_move_pruning(V2MovePruning::TacticalFutility, 1);
+                        }
                         continue;
                     }
                 }
@@ -2564,6 +2580,10 @@ fn node(
                     && (p::V2_SHAPE() & 2 == 0 || alpha >= 0)
                     && see_below(board, -p::V2_SEE_T() * depth - see_hist)
                 {
+                    #[cfg(feature = "tune")]
+                    if let Some(c) = state.counters() {
+                        c.record_v2_move_pruning(V2MovePruning::TacticalSee, 1);
+                    }
                     continue;
                 }
             } else if !(pv && p::V2_PVQ() != 0) {
@@ -2573,6 +2593,10 @@ fn node(
                     + d.cont_at(i, 2, pt)
                     + i32::from(d.pawn[pawn_bucket * PT_NB + pt as usize]);
                 if h < -p::V2_HIST_PRUNE() * depth {
+                    #[cfg(feature = "tune")]
+                    if let Some(c) = state.counters() {
+                        c.record_v2_move_pruning(V2MovePruning::QuietHistory, 1);
+                    }
                     continue;
                 }
                 h += 2 * i32::from(d.main[ft]);
@@ -2589,11 +2613,19 @@ fn node(
                         if best_value <= fut && !is_decisive(best_value) && !is_decisive(fut) {
                             best_value = fut;
                         }
+                        #[cfg(feature = "tune")]
+                        if let Some(c) = state.counters() {
+                            c.record_v2_move_pruning(V2MovePruning::QuietFutility, 1);
+                        }
                         continue;
                     }
                 }
                 let ld = lmr_depth.max(0);
                 if see_below(board, -p::V2_SEE_Q() * ld * ld) {
+                    #[cfg(feature = "tune")]
+                    if let Some(c) = state.counters() {
+                        c.record_v2_move_pruning(V2MovePruning::QuietSee, 1);
+                    }
                     continue;
                 }
             }
