@@ -1180,6 +1180,36 @@ fn see_bound_matches_exact_legal_capture_corpus_and_eliminates_calls() {
     assert!(losing_unknown > 0);
 }
 
+#[test]
+fn unique_evasion_extends_the_main_search_once_per_path() {
+    let run = |sfen, credit_used, expected_replies| {
+        let (state, diagnostics) = diagnostic_state();
+        let mut board = Board::from_sfen(sfen).unwrap();
+        assert!(is_in_check(&board, board.side_to_move));
+        assert_eq!(MoveBuffer::legal(&mut board).len(), expected_replies);
+        let before = board.hash();
+        let game = crate::sfen::PositionHistory::initial(before);
+        let history = SearchHistory::root(&game);
+        with_data(&state, |d| {
+            d.ss[OFF..=OFF + 1].fill(Frame::EMPTY);
+            d.ss[OFF + 1].in_check = true;
+            d.ss[OFF + 1].evasion_extension_used = credit_used;
+            search(
+                d, &state, &mut board, -INF, INF, 1, 1, false, true, &history,
+            );
+        });
+        assert_eq!(board.hash(), before);
+        assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+        diagnostics.snapshot().alpha_beta_calls
+    };
+
+    let sole = "4k4/9/9/9/9/9/r8/9/K1g6 b - 1";
+    let two = "4k4/9/9/9/9/9/r8/9/K8 b - 1";
+    assert!(run(sole, false, 1) > 1);
+    assert_eq!(run(sole, true, 1), 1);
+    assert_eq!(run(two, false, 2), 1);
+}
+
 fn diagnostic_state() -> (Arc<SearchState>, Arc<super::super::SearchDiagnostics>) {
     use super::super::{Budget, CountermoveTable, KillerTable, PruningConfig, SearchDiagnostics};
     use crate::tt::Tt;

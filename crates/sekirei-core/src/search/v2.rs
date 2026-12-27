@@ -750,6 +750,8 @@ struct Frame {
     cutoff_cnt: u32,
     move_count: u32,
     excluded: Option<Move>,
+    /// A unique-evasion extension was already used on this path.
+    evasion_extension_used: bool,
     /// Plies by which the move searched from this ply is being reduced
     /// (V2_HINDSIGHT; 0 outside a reduced search).
     reduction: i32,
@@ -770,6 +772,7 @@ impl Frame {
         cutoff_cnt: 0,
         move_count: 0,
         excluded: None,
+        evasion_extension_used: false,
         reduction: 0,
         prior_nmp_fail_high: 0,
         nmp_hash: None,
@@ -1696,6 +1699,8 @@ fn node(
     }
 
     d.ss[i + 1].excluded = None;
+    let evasion_extension_used = d.ss[i].evasion_extension_used;
+    d.ss[i + 1].evasion_extension_used = evasion_extension_used;
     d.ss[i + 2].cutoff_cnt = 0;
     d.ss[i].move_count = 0;
     let prior = d.ss[i - 1];
@@ -2079,6 +2084,13 @@ fn node(
             -(MATE_SCORE - ply as i32)
         };
     }
+    // Count the full legal list before optional non-promotion filtering.
+    // A singular-search exclusion also cannot make a reply forced.
+    let unique_evasion = p::V2_ONE_EVASION_EXT() != 0
+        && in_check
+        && excluded.is_none()
+        && !evasion_extension_used
+        && buf.len() == 1;
     if p::SKIP_NONPROMO() != 0 {
         buf.as_mut_list()
             .retain(|m| !useless_non_promotion(*m, stm));
@@ -2633,6 +2645,8 @@ fn node(
                 ext = -2;
             }
         }
+        let extend_evasion = unique_evasion && ext == 0;
+        ext += i32::from(extend_evasion);
         new_depth += ext;
 
         // Read the histories before the move is played, after singular search
@@ -2675,6 +2689,7 @@ fn node(
         }
         d.ss[i + 1].in_check = child_check;
         d.ss[i + 1].excluded = None;
+        d.ss[i + 1].evasion_extension_used = evasion_extension_used || extend_evasion;
 
         let mut value;
         if state.pruning.late_move_reduction && depth >= 2 && move_count > 1 {

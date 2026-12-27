@@ -567,6 +567,8 @@ search_params! {
     V2_FUT_PER = 93, 40, 300;
     /// SEARCH_V2 singular margin per 60 depth.
     V2_SE_MARGIN = 51, 10, 200;
+    /// SEARCH_V2: extend the only legal check evasion once per search path.
+    V2_ONE_EVASION_EXT = 1, 0, 1;
     /// SEARCH_V2 reduction relief on PV-like nodes (1/1024 ply).
     V2_TTPV_R = 2884, 0, 5000;
     /// SEARCH_V2 extra reduction at cut nodes (1/1024 ply).
