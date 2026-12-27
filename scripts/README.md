@@ -126,7 +126,8 @@ python3 scripts/recheck_gensfen_diagnostics.py /path/to/pilot.tsv.diagnostics.js
 For the restart experiment, add `--record-games` to the pilot. This saves the
 legal move prefix for each sampled position. Supply the resulting sidecar
 through `gensfen --restart-pool` to generate the randomized restart arm.
-To prepare the regret-ranked and matched random pools, run
+To prepare the regret-ranked and matched random pools, pass plain or
+`.zst` sidecars to the selection script:
 
 ```sh
 python3 scripts/select_gensfen_restarts.py /path/to/pilot.tsv.diagnostics.jsonl \

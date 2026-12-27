@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from compare_engine_speed import Engine
+from split_gensfen_by_game import open_input
 
 
 INFO = re.compile(r"^info depth (\d+)\b.*\bscore (cp|mate) (-?\d+|[+-])(?=\s|$)")
@@ -36,7 +37,7 @@ class Candidate:
 def read_candidates(paths):
     seen = set()
     for path in paths:
-        with path.open(encoding="utf-8") as source:
+        with open_input(path) as source:
             for line in source:
                 game = json.loads(line)
                 game_id = game["source_game_id"]
@@ -138,7 +139,7 @@ def process_cpu():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("sidecars", type=Path, nargs="+")
+    parser.add_argument("sidecars", type=Path, nargs="+", help="Recorded games as plain or .zst JSONL")
     parser.add_argument("--engine", required=True, type=Path)
     parser.add_argument("--eval-file", required=True, type=Path)
     parser.add_argument("--out-dir", required=True, type=Path)
@@ -149,8 +150,8 @@ def main():
     if args.pairs_per_phase < 1 or args.max_score_swing < 0:
         parser.error("expected a positive pair limit and nonnegative score swing")
     try:
-        candidates = list(read_candidates(args.sidecars))
         started = process_cpu()
+        candidates = list(read_candidates(args.sidecars))
         reviews, priority, control = [], [], []
         engine = verified_engine(args.engine, args.eval_file)
         try:
@@ -175,6 +176,11 @@ def main():
             "middle": sum(item["selected_ply"] < 100 for item in priority),
             "late": sum(item["selected_ply"] >= 100 for item in priority),
         }
+        if all(retained.values()):
+            for name, selections in (("priority", priority), ("control", control)):
+                (args.out_dir / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(item) + "\n" for item in selections), encoding="utf-8",
+                )
         report = {
             "candidates": len(candidates), "reviewed_pairs": len(reviews),
             "retained_pairs": retained, "reviews": reviews,
@@ -183,10 +189,6 @@ def main():
         (args.out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         if not all(retained.values()):
             parser.exit(1, "the report has no stable pairs in at least one phase\n")
-        for name, selections in (("priority", priority), ("control", control)):
-            (args.out_dir / f"{name}.jsonl").write_text(
-                "".join(json.dumps(item) + "\n" for item in selections), encoding="utf-8",
-            )
     except (OSError, ValueError, KeyError, RuntimeError) as error:
         parser.exit(1, f"restart selection: {error}\n")
 
