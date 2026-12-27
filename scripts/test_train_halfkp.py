@@ -3,7 +3,9 @@
 import importlib.util
 import io
 import os
+import shutil
 import struct
+import subprocess
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import sys
 import tempfile
@@ -152,6 +154,46 @@ class MappedDatasetTest(unittest.TestCase):
             self.assertEqual(len(records), 5)
             self.assertTrue(all(isinstance(part, np.memmap) for part in records.parts))
             self.assertEqual(batch["score"].tolist(), [22, 10, 20, 11])
+
+    @unittest.skipUnless(shutil.which("zstd"), "requires the zstd executable")
+    def test_compressed_shard_preserves_packed_records_and_checksum(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = os.path.join(tmp, "training.bin")
+            compressed = plain + ".zst"
+            rows = np.zeros(2, dtype=th.REC)
+            rows["score"] = [70, -91]
+            rows["fus"][:] = rows["fthem"][:] = th.PIECE
+            packed = sum(th.PIECE << (slot * 11) for slot in range(th.SLOTS)).to_bytes(53, "little")
+            with open(plain, "wb") as output:
+                output.write(th.BITPACKED_MAGIC + b"".join(row.tobytes()[:6] + packed for row in rows))
+            with open(compressed, "wb") as output:
+                subprocess.run(["zstd", "-q", "-c", plain], check=True, stdout=output)
+            reference = th.MappedRecords([plain], track_contents=True)
+            with patch.object(th, "COMPRESSED_PART_BYTES", 59):
+                loaded = th.MappedRecords([compressed], track_contents=True, compressed_limit=118)
+            self.assertEqual(len(loaded.parts), 2)
+            self.assertEqual(loaded.digests, reference.digests)
+            self.assertEqual(loaded.decoded_bytes, 118)
+            self.assertEqual(loaded.take([1, 0]).tobytes(), reference.take([1, 0]).tobytes())
+            with self.assertRaisesRegex(ValueError, "exceed the memory limit"):
+                th.MappedRecords([compressed], compressed_limit=117)
+            with self.assertRaisesRegex(ValueError, "require --compressed-data-limit-mib"):
+                th.MappedRecords([compressed])
+
+    @unittest.skipUnless(shutil.which("zstd"), "requires the zstd executable")
+    def test_trainer_applies_one_limit_to_train_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shard = os.path.join(tmp, "records.bin.zst")
+            out = os.path.join(tmp, "nn.bin")
+            packed = th.BITPACKED_MAGIC + bytes(9000 * 59)
+            with open(shard, "wb") as output:
+                subprocess.run(["zstd", "-q", "-c"], input=packed, check=True, stdout=output)
+            argv = ["train_halfkp.py", "--data", shard, "--val-data", shard,
+                    "--out", out, "--device", "cpu", "--compressed-data-limit-mib", "1"]
+            with patch.object(sys, "argv", argv), patch.object(th, "Net", side_effect=AssertionError("model allocated")):
+                with self.assertRaisesRegex(ValueError, "exceed the memory limit"):
+                    th.main()
+            self.assertFalse(os.path.exists(out))
 
     def test_checkpoint_resume_checks_shard_bytes_order_and_validation_split(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -7,6 +7,7 @@
 //! halfkp_pack pack-bitpacked OUT.bin IN.txt... # same records in 59 bytes each
 //! halfkp_pack check NN.bin FV_SCALE IN.txt [N]   # sfen \t engine eval (first N lines)
 //! ```
+//! Use `-` for the output to stream binary records to stdout.
 //!
 //! When the input is the six-column output of `gensfen`, split it by
 //! `source_game_id` before packing train and validation files separately.
@@ -142,7 +143,13 @@ fn pack(out: &str, inputs: &[String], format: RecordFormat) {
         inputs.iter().filter(|path| path.as_str() == "-").count() <= 1,
         "stdin may only be included once"
     );
-    let mut w = BufWriter::new(std::fs::File::create(out).expect("output"));
+    let stdout = std::io::stdout();
+    let output: Box<dyn Write> = if out == "-" {
+        Box::new(stdout.lock())
+    } else {
+        Box::new(std::fs::File::create(out).expect("output"))
+    };
+    let mut w = BufWriter::new(output);
     let header = match format {
         RecordFormat::Legacy => &[][..],
         RecordFormat::Compact => COMPACT_MAGIC,
