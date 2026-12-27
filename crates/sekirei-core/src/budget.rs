@@ -165,52 +165,69 @@ impl Budget {
     /// Returns what `should_abort()` would return right after.
     #[inline]
     pub(crate) fn tick(&self) -> bool {
-        let nodes = if let Some(limit) = self.node_limit {
-            // Several searches may tick this budget. Reserve a node and check
-            // the limit in the same atomic operation so a late arrival cannot
-            // count work after the last reservation.
-            let mut count = self.nodes.load(Ordering::Relaxed);
-            while count < limit {
-                let next = count + 1;
-                match self.nodes.compare_exchange_weak(
-                    count,
-                    next,
-                    Ordering::Relaxed,
-                    Ordering::Relaxed,
-                ) {
-                    Ok(_) => {
-                        count = next;
-                        break;
-                    }
-                    Err(actual) => count = actual,
-                }
-            }
-            if count == limit {
-                self.abort.store(true, Ordering::Relaxed);
-                return true;
-            }
-            count
-        } else {
-            self.nodes.fetch_add(1, Ordering::Relaxed) + 1
-        };
+        self.tick_reserved().unwrap_or(true)
+    }
+
+    /// `None` means the shared cap rejected this node, so no descendant
+    /// may count it. A reserved node can still request that search stop.
+    #[inline]
+    fn tick_reserved(&self) -> Option<bool> {
+        if let Some(limit) = self.node_limit {
+            return self.tick_limited(limit);
+        }
         if let Some(parent) = &self.parent {
             #[cfg(feature = "tune")]
             if self.batch.is_some() {
+                let nodes = self.nodes.fetch_add(1, Ordering::Relaxed) + 1;
                 if nodes & (COOPERATIVE_BATCH_NODES - 1) == 0 {
                     self.report_batch_prefix(nodes);
                     self.poll_parent_deadline();
                 }
-                return self.should_abort();
+                return Some(self.should_abort());
             }
-            return parent.tick() || self.should_abort();
+            let stopped = parent.tick_reserved()?;
+            self.nodes.fetch_add(1, Ordering::Relaxed);
+            return Some(stopped || self.should_abort());
         }
+        let nodes = self.nodes.fetch_add(1, Ordering::Relaxed) + 1;
+        self.poll_deadline(nodes);
+        Some(self.should_abort())
+    }
+
+    #[inline]
+    fn tick_limited(&self, limit: u64) -> Option<bool> {
+        let mut count = self.nodes.load(Ordering::Relaxed);
+        while count < limit {
+            let next = count + 1;
+            match self.nodes.compare_exchange_weak(
+                count,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    if next == limit {
+                        self.abort.store(true, Ordering::Relaxed);
+                        return Some(true);
+                    }
+                    self.poll_deadline(next);
+                    return Some(self.should_abort());
+                }
+                Err(actual) => count = actual,
+            }
+        }
+        self.abort.store(true, Ordering::Relaxed);
+        None
+    }
+
+    #[inline]
+    fn poll_deadline(&self, nodes: u64) {
         if nodes & 0xFFF == 0
             && let Some(lim) = self.time_limit
             && self.start.elapsed() >= lim
         {
             self.abort.store(true, Ordering::Relaxed);
         }
-        self.should_abort()
     }
 
     /// Side-effect-free check for loop/re-entry points that must not double-count
@@ -427,6 +444,21 @@ mod tests {
         });
         assert!(budget.should_abort());
         assert_eq!(budget.nodes(), 257);
+    }
+
+    #[test]
+    fn only_reserved_nodes_count_in_nested_workers() {
+        let stop = || Arc::new(AtomicBool::new(false));
+        let root = Arc::new(Budget::new(None, Some(1), stop()));
+        let worker = Arc::new(Budget::cooperative_child(root.clone(), stop()));
+        let helper = Budget::cooperative_child(worker.clone(), stop());
+        let sibling = Budget::cooperative_child(root.clone(), stop());
+
+        assert!(helper.tick());
+        assert!(helper.tick());
+        assert!(sibling.tick());
+        assert_eq!((root.nodes(), worker.nodes(), helper.nodes()), (1, 1, 1));
+        assert_eq!(sibling.nodes(), 0);
     }
 
     #[test]
