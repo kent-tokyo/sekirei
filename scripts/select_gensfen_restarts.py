@@ -136,8 +136,8 @@ def main():
     if args.pairs_per_phase < 1 or args.max_score_swing < 0:
         parser.error("expected a positive pair limit and nonnegative score swing")
     try:
-        candidates = list(read_candidates(args.sidecars))
         started = process_cpu()
+        candidates = list(read_candidates(args.sidecars))
         reviews, priority, control = [], [], []
         engine = Engine(args.engine, args.eval_file)
         try:
@@ -162,6 +162,11 @@ def main():
             "middle": sum(item["selected_ply"] < 100 for item in priority),
             "late": sum(item["selected_ply"] >= 100 for item in priority),
         }
+        if all(retained.values()):
+            for name, selections in (("priority", priority), ("control", control)):
+                (args.out_dir / f"{name}.jsonl").write_text(
+                    "".join(json.dumps(item) + "\n" for item in selections), encoding="utf-8",
+                )
         report = {
             "candidates": len(candidates), "reviewed_pairs": len(reviews),
             "retained_pairs": retained, "reviews": reviews,
@@ -170,10 +175,6 @@ def main():
         (args.out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         if not all(retained.values()):
             parser.exit(1, "the report has no stable pairs in at least one phase\n")
-        for name, selections in (("priority", priority), ("control", control)):
-            (args.out_dir / f"{name}.jsonl").write_text(
-                "".join(json.dumps(item) + "\n" for item in selections), encoding="utf-8",
-            )
     except (OSError, ValueError, KeyError, RuntimeError) as error:
         parser.exit(1, f"restart selection: {error}\n")
 
