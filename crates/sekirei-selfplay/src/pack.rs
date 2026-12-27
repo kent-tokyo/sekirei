@@ -121,29 +121,6 @@ fn bitpack_features(features: &[u16; SLOTS]) -> [u8; PACKED_PIECE_BYTES] {
     packed
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{FEATURE_BITS, SLOTS, bitpack_features};
-
-    #[test]
-    fn packs_every_slot_across_byte_boundaries() {
-        let features: [u16; SLOTS] =
-            std::array::from_fn(|slot| ((slot * 373 + 1548) % 1549) as u16);
-        let packed = bitpack_features(&features);
-        assert_eq!(packed.len(), 53);
-        for (slot, expected) in features.into_iter().enumerate() {
-            let mut actual = 0;
-            for bit in 0..FEATURE_BITS {
-                let position = slot * FEATURE_BITS + bit;
-                let stored = (packed[position / 8] >> (position % 8)) & 1;
-                actual |= u16::from(stored) << bit;
-            }
-            assert_eq!(actual, expected);
-        }
-        assert_eq!(packed[52] & 0xfc, 0);
-    }
-}
-
 /// Runs the `pack`, `pack-compact`, `pack-bitpacked` or `check` command in `args`.
 ///
 /// # Panics
@@ -249,5 +226,28 @@ fn check(nn: &str, fv_scale: i32, input: &str, n: Option<&String>) {
         let sfen = line.split('\t').next().unwrap();
         let board = Board::from_sfen(sfen).expect("sfen");
         println!("{sfen}\t{}", sekirei_core::eval::evaluate(&board));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FEATURE_BITS, SLOTS, bitpack_features};
+
+    #[test]
+    fn packs_every_slot_across_byte_boundaries() {
+        let features: [u16; SLOTS] =
+            std::array::from_fn(|slot| ((slot * 373 + 1548) % 1549) as u16);
+        let packed = bitpack_features(&features);
+        assert_eq!(packed.len(), 53);
+        for (slot, expected) in features.into_iter().enumerate() {
+            let mut actual = 0;
+            for bit in 0..FEATURE_BITS {
+                let position = slot * FEATURE_BITS + bit;
+                let stored = (packed[position / 8] >> (position % 8)) & 1;
+                actual |= u16::from(stored) << bit;
+            }
+            assert_eq!(actual, expected);
+        }
+        assert_eq!(packed[52] & 0xfc, 0);
     }
 }
