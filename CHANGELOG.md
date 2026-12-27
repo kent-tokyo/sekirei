@@ -8,6 +8,11 @@ preserves older per-change notes.
 
 ### Added
 
+- The `sekirei` package is now also an umbrella library. It re-exports the
+  modules of `sekirei-core`, and `sekirei-stats`, `sekirei-data` and
+  `sekirei-book` as `sekirei::stats`, `sekirei::data` and `sekirei::book`
+  behind the features `stats`, `data`, `book` and `full` (all off by default).
+  The USI engine is unchanged.
 - A browser GUI (`gui/`, React and shadcn/ui) to play and analyse with Sekirei
   through `sekirei-wasm`.
 - `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament

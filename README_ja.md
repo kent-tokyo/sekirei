@@ -41,6 +41,7 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 | インターフェース | 用途 |
 |---|---|
 | `sekirei` | USIエンジン。alpha-beta/PVS、静止探索、lock-free TT |
+| `sekirei`ライブラリ | 公開ライブラリをまとめたアンブレラクレート。`sekirei-core`の各モジュールを`sekirei::board`などで直接使え、`sekirei::stats`・`sekirei::data`・`sekirei::book`は同名のfeatureで有効にする（`full`で3つとも有効）。v0.5.8の次のリリースから |
 | `sekirei-csa` | CSA/Floodgateクライアント |
 | `sekirei-match` | USIエンジン同士のローカル対局 |
 | `sekirei-train`パッケージ | NNUE学習。`cargo run --release -p sekirei-train -- --help`で引数を確認 |

@@ -44,6 +44,7 @@ checksums, supported formats, and the scope of its qualification.
 | Interface | Purpose |
 |---|---|
 | `sekirei` | USI engine: alpha-beta/PVS, quiescence search, lock-free TT |
+| `sekirei` library | One crate for the public libraries: `sekirei::board`, `sekirei::search` and the rest of `sekirei-core`, plus `sekirei::stats`, `sekirei::data` and `sekirei::book` behind features of the same names (`full` enables all three); from the release after v0.5.8 |
 | `sekirei-csa` | CSA/Floodgate client |
 | `sekirei-match` | Local matches between USI engines |
 | `sekirei-train` package | NNUE training; run with `cargo run --release -p sekirei-train -- --help` |

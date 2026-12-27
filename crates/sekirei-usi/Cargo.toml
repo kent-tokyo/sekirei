@@ -2,24 +2,38 @@
 name = "sekirei"
 version = "0.5.8"
 edition = "2024"
-description = "USI shogi engine binary (Sekirei)"
+description = "Sekirei shogi engine: USI binary and umbrella library for the Sekirei crates"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
+
+[lib]
+name = "sekirei"
+path = "src/lib.rs"
 
 [[bin]]
 name = "sekirei"
 path = "src/main.rs"
+# The library of the same name has the documentation page.
+doc = false
 
 [dependencies]
 sekirei-core = { path = "../sekirei-core", version = "0.5.8" }
 rayon = "1"
 sekirei-book = { path = "../sekirei-book", version = "0.5.8", optional = true }
+sekirei-data = { path = "../sekirei-data", version = "0.5.8", optional = true }
+sekirei-stats = { path = "../sekirei-stats", version = "0.5.8", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 sha2 = { version = "0.10", optional = true }
 
 [features]
 default = []
+# Library modules: `sekirei::stats`, `sekirei::data`, `sekirei::book`.
+stats = ["dep:sekirei-stats"]
+data = ["dep:sekirei-data"]
+book = ["dep:sekirei-book"]
+full = ["stats", "data", "book"]
+# Opening book support in the USI binary.
 opening-book = ["dep:sekirei-book", "dep:serde", "dep:serde_json", "dep:sha2"]
 tune = ["sekirei-core/tune"]
 nnue_finny_inplace = ["sekirei-core/nnue_finny_inplace"]
@@ -35,6 +49,14 @@ nnue_l1_128 = ["sekirei-core/nnue_l1_128"]
 nnue_l2_64 = ["sekirei-core/nnue_l2_64"]
 nnue_l2_16 = ["sekirei-core/nnue_l2_16"]
 halfkp_l1_512 = ["sekirei-core/halfkp_l1_512"]
+
+[package.metadata.docs.rs]
+features = ["full"]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.rust]
+missing_docs = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
 
 [dev-dependencies]
 tempfile = "3"
