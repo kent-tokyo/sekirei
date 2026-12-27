@@ -43,6 +43,7 @@ probcut_see_bound = []
 repetition_filter2 = []
 correction_key_unroll = []
 pawn_key_reuse = []
+king-zone = []
 king_relative_b_small = ["sekirei-nnue/king_relative_b_small"]
 nnue_l1_384 = ["sekirei-nnue/nnue_l1_384"]
 nnue_l1_128 = ["sekirei-nnue/nnue_l1_128"]
@@ -72,3 +73,7 @@ path = "src/bin/rule_probe.rs"
 
 [lints.rust]
 missing_docs = "warn"
+
+[[example]]
+name = "king_zone_samples"
+required-features = ["king-zone"]

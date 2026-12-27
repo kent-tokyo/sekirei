@@ -111,6 +111,8 @@ pub struct Board {
     // Boxed so that a buffer moves in and out without copying it.
     #[allow(clippy::vec_box)]
     hkp_spare: Vec<Box<HalfKpAcc>>,
+    #[cfg(feature = "king-zone")]
+    king_zone: Option<crate::king_zone::KingZone>,
 }
 
 /// What one search move left behind for the `HalfKP` accumulator.
@@ -154,6 +156,8 @@ impl Board {
             hkp_saved: Vec::new(),
             hkp_stack: Vec::new(),
             hkp_spare: Vec::new(),
+            #[cfg(feature = "king-zone")]
+            king_zone: None,
         }
     }
 
@@ -862,6 +866,30 @@ impl Board {
         b
     }
 
+    #[cfg(feature = "king-zone")]
+    pub(crate) fn evaluate_king_zone(&self, weights: &crate::king_zone::KingZoneWeights) -> i32 {
+        let zone = self
+            .king_zone
+            .filter(|zone| zone.hash == self.hash)
+            .unwrap_or_else(|| crate::king_zone::KingZone::from_board(self));
+        zone.score(self.side_to_move, weights)
+    }
+
+    #[cfg(feature = "king-zone")]
+    fn advance_king_zone(&mut self, parent_hash: u64, from: Option<Square>, to: Square) {
+        if crate::king_zone::active().is_none() {
+            return;
+        }
+        let zone = match self.king_zone.filter(|zone| zone.hash == parent_hash) {
+            Some(mut previous) => {
+                previous.after_move(self, from, to);
+                previous
+            }
+            None => crate::king_zone::KingZone::from_board(self),
+        };
+        self.king_zone = Some(zone);
+    }
+
     // ---- Make / unmake ----
 
     /// Apply `m` and return a token needed to undo it.
@@ -873,6 +901,8 @@ impl Board {
         self.finish_halfkp_update();
         #[cfg(feature = "king_relative_b_small")]
         self.refresh_acc();
+        #[cfg(feature = "king-zone")]
+        self.advance_king_zone(token.prev_hash, token.from, token.to);
         token
     }
 
@@ -891,6 +921,8 @@ impl Board {
         if crate::nnue::weights_active() {
             self.refresh_acc();
         }
+        #[cfg(feature = "king-zone")]
+        self.advance_king_zone(token.prev_hash, token.from, token.to);
         token
     }
 
@@ -1376,16 +1408,22 @@ impl Board {
     /// No accumulator stack needed — the deltas are symmetric.
     #[inline(always)]
     pub fn undo_move(&mut self, token: MoveToken) {
+        #[cfg(feature = "king-zone")]
+        let child_hash = self.hash;
         self.undo_move_impl::<true, true, true>(token);
         self.restore_halfkp_after_king_undo(&token);
         self.finish_halfkp_update();
         #[cfg(feature = "king_relative_b_small")]
         self.refresh_acc();
+        #[cfg(feature = "king-zone")]
+        self.advance_king_zone(child_hash, token.from, token.to);
     }
 
     /// Undo a move made by [`Board::do_move_for_search`].
     #[inline(always)]
     pub fn undo_move_for_search(&mut self, token: MoveToken) {
+        #[cfg(feature = "king-zone")]
+        let child_hash = self.hash;
         if crate::nnue::weights_active() {
             self.undo_move_impl::<true, true, true>(token);
             #[cfg(feature = "king_relative_b_small")]
@@ -1395,8 +1433,10 @@ impl Board {
             self.undo_move_impl::<false, true, true>(token);
             self.restore_halfkp_after_search_undo(parent);
         } else {
-            self.undo_move_impl::<false, true, true>(token)
+            self.undo_move_impl::<false, true, true>(token);
         }
+        #[cfg(feature = "king-zone")]
+        self.advance_king_zone(child_hash, token.from, token.to);
     }
 
     /// Restore the accumulator saved by the matching

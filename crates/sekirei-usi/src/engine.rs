@@ -330,10 +330,42 @@ impl Engine {
         println!("readyok");
         io::stdout().lock().flush().ok();
     }
+    #[cfg(feature = "king-zone")]
+    fn set_king_zone_file(&mut self, rest: &str) {
+        let path = rest
+            .split_once("value ")
+            .map_or("", |(_, value)| value.trim());
+        let loaded = std::fs::read_to_string(path)
+            .map_err(|err| err.to_string())
+            .and_then(|text| {
+                sekirei_core::king_zone::KingZoneWeights::parse(&text).map_err(str::to_owned)
+            });
+        let weights = match loaded {
+            Ok(weights) => weights,
+            Err(err) => {
+                println!("info string king-zone weights load failed: {err}");
+                return;
+            }
+        };
+        abort_and_join_inflight_search(&mut self.search_abort, &mut self.search_handle);
+        match weights.install() {
+            Ok(()) => {
+                self.rebuild_searcher();
+                println!("info string king-zone weights loaded from {path}");
+            }
+            Err(err) => println!("info string king-zone weights load failed: {err}"),
+        }
+    }
+
     fn setoption(&mut self, rest: &str) {
         // "setoption name <Name> value <Value>"
         let parts: Vec<&str> = rest.split_whitespace().collect();
         let option_name = parts.get(1).copied();
+        #[cfg(feature = "king-zone")]
+        if option_name == Some("KingZoneFile") {
+            self.set_king_zone_file(rest);
+            return;
+        }
         // GUIs send the standard `USI_Hash` (the USI protocol's
         // table size option) whether or not the engine lists it.
         if matches!(option_name, Some("Hash" | "USI_Hash"))
@@ -1031,6 +1063,8 @@ fn print_usi_options() {
     println!("option name Ponder type check default false");
     print_spin_option("MultiPV", 1, MULTI_PV_RANGE);
     println!("option name EvalFile type string default ");
+    #[cfg(feature = "king-zone")]
+    println!("option name KingZoneFile type string default ");
     println!(
         "option name NnueOutput type combo default absolute var absolute var residual-material"
     );

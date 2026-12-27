@@ -106,6 +106,30 @@ Ingest errors fail the run; physical-file hashes govern resume, so recompression
 requires a new run. See the retained [ingestion](../docs/experiments/positions_ingestion_v0.4.1/README.md)
 and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) records.
 
+## Experimental HalfKP king-zone residual
+
+The `king-zone` feature adds an optional integer table for geometric attack
+counts around both kings. The table shares the same weights across sides and
+adds a bounded correction to the loaded HalfKP score. Fit the table using
+own-engine exact deeper labels, with separate games for training and validation.
+
+```sh
+cargo build --locked --release -p sekirei-core --features king-zone --example king_zone_samples --example cut_profile
+target/release/examples/king_zone_samples "$R9" train-positions.tsv > train-zone.tsv
+target/release/examples/king_zone_samples "$R9" validation-positions.tsv > validation-zone.tsv
+python3 scripts/train_king_zone.py --train train-zone.tsv \
+  --validation validation-zone.tsv --out king-zone.txt
+cargo build --locked --release -p sekirei --features king-zone
+```
+
+For the Mac profile, run `cut_profile` on the same positions with and without
+`CP_KING_ZONE=/path/to/king-zone.txt`. Compare elapsed time, nodes per second,
+and peak memory (for example using macOS `/usr/bin/time -l`). Both runs use the
+same HalfKP weights. For timed paired testing, supply the table through
+`--option1 KingZoneFile=/path/to/king-zone.txt` and use the same `EvalFile` on
+both arms. The validation error is diagnostic. Apply the standard SPRT before
+adopting the evaluator.
+
 ## Matches and process supervision
 
 | Purpose | Tools |

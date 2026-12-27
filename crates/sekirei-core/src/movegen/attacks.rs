@@ -287,7 +287,7 @@ pub fn is_in_check(board: &Board, color: Color) -> bool {
 /// This is used by the pawn-drop mate probe, where a non-king attacker can
 /// answer the adjacent check by capturing the dropped pawn.
 #[inline]
-pub(super) fn attackers_to_square(
+pub(crate) fn attackers_to_square(
     board: &Board,
     sq: Square,
     by: Color,

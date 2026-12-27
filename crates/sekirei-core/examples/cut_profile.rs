@@ -29,6 +29,14 @@ fn main() {
         args.len() >= 2,
         "usage: cut_profile <nn.bin|none> <positions.txt> [count] [depth] [fv_scale] [NAME=value ...] [--json]"
     );
+    #[cfg(feature = "king-zone")]
+    if let Some(path) = std::env::var_os("CP_KING_ZONE") {
+        let text = std::fs::read_to_string(path).expect("king-zone weight file");
+        sekirei_core::king_zone::KingZoneWeights::parse(&text)
+            .expect("parse king-zone weight file")
+            .install()
+            .expect("load king-zone weight file");
+    }
     let evaluator = if args[0] == "none" {
         "material"
     } else {

@@ -15,6 +15,8 @@ pub mod eval;
 pub mod external_eval;
 pub use sekirei_nnue::halfkp;
 pub mod hand;
+#[cfg(feature = "king-zone")]
+pub mod king_zone;
 pub mod lazy_smp;
 pub mod mate;
 pub mod mcts;

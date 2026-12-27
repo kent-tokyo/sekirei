@@ -180,7 +180,12 @@ const BOARD_KINDS: [PieceKind; 13] = [
 pub fn evaluate(board: &Board) -> i32 {
     if let Some(net) = crate::halfkp::active_network() {
         // External HalfKP networks always produce a complete score.
-        return board.evaluate_halfkp(net, crate::halfkp::fv_scale());
+        let score = board.evaluate_halfkp(net, crate::halfkp::fv_scale());
+        #[cfg(feature = "king-zone")]
+        if let Some(weights) = crate::king_zone::active() {
+            return score + board.evaluate_king_zone(weights);
+        }
+        return score;
     }
     if crate::nnue::weights_active() {
         match nnue_output_mode() {
