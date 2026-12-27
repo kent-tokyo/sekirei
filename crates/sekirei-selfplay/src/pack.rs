@@ -2,7 +2,7 @@
 //! the engine's static evaluation of such positions with a HalfKP file.
 //!
 //! ```text
-//! halfkp_pack pack  OUT.bin IN.txt...     # training records
+//! halfkp_pack pack  OUT.bin IN.txt...     # training records (one input may be - for stdin)
 //! halfkp_pack check NN.bin FV_SCALE IN.txt [N]   # sfen \t engine eval (first N lines)
 //! ```
 //!
@@ -93,12 +93,23 @@ pub fn run(args: &[String]) {
 }
 
 fn pack(out: &str, inputs: &[String]) {
+    assert!(
+        inputs.iter().filter(|path| path.as_str() == "-").count() <= 1,
+        "stdin may only be included once"
+    );
     let mut w = BufWriter::new(std::fs::File::create(out).expect("output"));
     let mut records = 0u64;
     let mut skipped = 0u64;
+    let stdin = std::io::stdin();
     for path in inputs {
-        let file = std::fs::File::open(path).expect("input");
-        for line in std::io::BufReader::new(file).lines() {
+        let reader: Box<dyn BufRead> = if path == "-" {
+            Box::new(stdin.lock())
+        } else {
+            Box::new(std::io::BufReader::new(
+                std::fs::File::open(path).expect("input"),
+            ))
+        };
+        for line in reader.lines() {
             let line = line.expect("read");
             let cols: Vec<&str> = line.split('\t').collect();
             if cols.len() < 3 {

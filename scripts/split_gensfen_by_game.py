@@ -5,7 +5,8 @@ New ``gensfen`` output carries a sixth ``source_game_id`` column.  This tool
 keeps a whole game in one arm.  Games sharing an exact SFEN are joined into
 one component as an additional guard against cross-arm position leakage.
 Pass ``--lineage FILE`` for each gensfen sidecar with restarted games so each
-parent and its descendants stay on the same side.
+parent and its descendants stay on the same side. Plain TSV and .zst inputs
+and outputs can be mixed. Zstandard streams use the zstd executable.
 """
 
 from __future__ import annotations
@@ -16,9 +17,10 @@ import json
 import math
 import os
 import sqlite3
+import subprocess
 import tempfile
 from collections import Counter
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
@@ -89,6 +91,44 @@ def parse_record(raw: str, source: Path, line_number: int) -> Record:
     return Record(raw.rstrip("\n"), sfen, result, ply, game_id, black_result)
 
 
+@contextmanager
+def open_input(path: Path):
+    if path.suffix != ".zst":
+        with path.open("rb") as file:
+            yield file
+        return
+    with subprocess.Popen(
+        ["zstd", "--quiet", "--decompress", "--stdout", "--", str(path)],
+        stdout=subprocess.PIPE,
+    ) as decoder:
+        try:
+            yield decoder.stdout
+        except BaseException:
+            decoder.kill()
+            raise
+        if decoder.wait() != 0:
+            raise OSError(f"zstd could not decode {path}")
+
+
+@contextmanager
+def open_partition(path: Path, temporary):
+    if path.suffix != ".zst":
+        yield temporary
+        return
+    with subprocess.Popen(
+        ["zstd", "--quiet", "--stdout"],
+        stdin=subprocess.PIPE, stdout=temporary,
+    ) as encoder:
+        try:
+            yield encoder.stdin
+            encoder.stdin.close()
+        except BaseException:
+            encoder.kill()
+            raise
+        if encoder.wait() != 0:
+            raise OSError(f"zstd could not encode {path}")
+
+
 def scan_records(
     paths: Sequence[Path], consume: Callable[[Record], None]
 ) -> list[dict[str, object]]:
@@ -96,14 +136,18 @@ def scan_records(
     for path in paths:
         count = 0
         digest = hashlib.sha256()
-        with path.open("rb") as handle:
+        with open_input(path) as handle:
             for line_number, data in enumerate(handle, 1):
                 digest.update(data)
                 if data.strip():
                     raw = data.decode("utf-8").rstrip("\r\n")
                     consume(parse_record(raw, path, line_number))
                     count += 1
-        inputs.append({"path": str(path), "sha256": digest.hexdigest(), "positions": count})
+        entry = {"path": str(path), "sha256": digest.hexdigest(), "positions": count}
+        if path.suffix == ".zst":
+            entry["decoded_sha256"] = digest.hexdigest()
+            entry["sha256"] = sha256(path)
+        inputs.append(entry)
     if not any(item["positions"] for item in inputs):
         raise ValueError("no gensfen records found")
     return inputs
@@ -134,7 +178,7 @@ def validate_game_results(records: Sequence[Record]) -> dict[str, int]:
 def load_lineage(paths: Sequence[Path]) -> dict[str, str | None]:
     parents: dict[str, str | None] = {}
     for path in paths:
-        with path.open(encoding="utf-8") as source:
+        with open_input(path) as source:
             for lineno, line in enumerate(source, 1):
                 game = json.loads(line)
                 game_id = game["source_game_id"]
@@ -261,25 +305,31 @@ def write_partitions(inputs, input_manifest, outputs, validation_games, limited)
         for path in outputs:
             path.parent.mkdir(parents=True, exist_ok=True)
             handle = tempfile.NamedTemporaryFile(
-                mode="w", dir=path.parent, prefix=f".{path.name}.", encoding="utf-8",
-                newline="\n", delete=False,
+                mode="wb", dir=path.parent, prefix=f".{path.name}.", delete=False,
             )
             stack.callback(Path(handle.name).unlink, missing_ok=True)
             temporary.append(stack.enter_context(handle))
 
-        def emit(record):
-            if choices := limited.get(record.game_id):
-                ordinal = ordinals[record.game_id]
-                ordinals[record.game_id] += 1
-                if ordinal not in choices:
-                    return
-            side = int(record.game_id in validation_games)
-            temporary[side].write(record.raw + "\n")
-            kept[side] += 1
-            phases[side][0 if record.ply < 40 else 1 if record.ply < 80 else 2] += 1
+        with ExitStack() as streams:
+            destinations = [
+                streams.enter_context(open_partition(path, file))
+                for path, file in zip(outputs, temporary)
+            ]
 
-        if scan_records(inputs, emit) != input_manifest:
-            raise ValueError("source rows changed during the split")
+            def emit(record):
+                if choices := limited.get(record.game_id):
+                    ordinal = ordinals[record.game_id]
+                    ordinals[record.game_id] += 1
+                    if ordinal not in choices:
+                        return
+                side = int(record.game_id in validation_games)
+                destinations[side].write((record.raw + "\n").encode("utf-8"))
+                kept[side] += 1
+                phases[side][0 if record.ply < 40 else 1 if record.ply < 80 else 2] += 1
+
+            if scan_records(inputs, emit) != input_manifest:
+                raise ValueError("source rows changed during the split")
+
         for handle, out in zip(temporary, outputs):
             handle.close()
             os.replace(handle.name, out)

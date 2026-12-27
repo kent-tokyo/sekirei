@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 
+import hashlib
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -9,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from split_gensfen_by_game import load_lineage, load_records, split_files
+from summarize_gensfen_diagnostics import summarize_rows
 
 
 def row(sfen_board: str, side: str, result: int, ply: int, game_id: str) -> str:
@@ -150,6 +154,40 @@ class SplitGensfenByGameTest(unittest.TestCase):
             self.assertEqual(split_files(*args, spill_dir=root), memory)
             self.assertEqual([path.read_bytes() for path in (*outputs, manifest)], baseline)
             self.assertEqual(set(root.iterdir()), {source, lineage, *outputs, manifest})
+
+    @unittest.skipUnless(shutil.which("zstd"), "requires the zstd executable")
+    def test_compressed_input_output_and_corruption(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.tsv"
+            source.write_text("".join(
+                row(f"9/9/9/9/9/9/9/9/{i}K8", "b", 0, i + 20, f"game-{i}")
+                for i in range(4)
+            ), encoding="utf-8")
+            compressed = root / "source.tsv.zst"
+            with compressed.open("wb") as out:
+                subprocess.run(["zstd", "-q", "-c", str(source)], stdout=out, check=True)
+            manifest = root / "manifest.json"
+            plain = (root / "train.tsv", root / "val.tsv")
+            folded = (root / "train.tsv.zst", root / "val.tsv.zst")
+            split_files([source], *plain, manifest, 0.5, 42, 0)
+            report = split_files([compressed], *folded, manifest, 0.5, 42, 0, spill_dir=root)
+            for expected, actual in zip(plain, folded):
+                decoded = subprocess.check_output(["zstd", "-q", "-d", "-c", str(actual)])
+                self.assertEqual(decoded, expected.read_bytes())
+            self.assertEqual(report["inputs"][0]["sha256"],
+                             hashlib.sha256(compressed.read_bytes()).hexdigest())
+            self.assertEqual(report["inputs"][0]["decoded_sha256"],
+                             hashlib.sha256(source.read_bytes()).hexdigest())
+            self.assertEqual(summarize_rows(folded, 2.0),
+                             {"rows": 4, "unique_positions": 4,
+                              "unique_positions_per_cpu_second": 2.0})
+
+            before = [path.read_bytes() for path in (*folded, manifest)]
+            compressed.write_bytes(compressed.read_bytes()[:-3])
+            with self.assertRaisesRegex(OSError, "could not decode"):
+                split_files([compressed], *folded, manifest, 0.5, 42, 0, spill_dir=root)
+            self.assertEqual(before, [path.read_bytes() for path in (*folded, manifest)])
 
     def test_legacy_rows_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
