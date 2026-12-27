@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 
 use crate::board::Board;
 use crate::search::{
-    AspirationSnapshot, CooperativeRootStats, CooperativeRootWaitStats, HelperRetirement,
-    NmpSnapshot, RootHintChannel, SearchConfig, SearchDiagnostics, SearchDiagnosticsSnapshot,
-    SearchInfo, Searcher, TtReuseSnapshot, TtReuseStats, WorkOverlapSnapshot, WorkOverlapStats,
+    AspirationSnapshot, CooperativeRootStats, CooperativeRootWaitStats, DeferredSoftLimit,
+    HelperRetirement, NmpSnapshot, RootHintChannel, SearchConfig, SearchDiagnostics,
+    SearchDiagnosticsSnapshot, SearchInfo, Searcher, TtReuseSnapshot, TtReuseStats,
+    WorkOverlapSnapshot, WorkOverlapStats,
 };
 use crate::sfen::PositionHistory;
 use crate::tt::{Tt, TtWriteSnapshot, TtWriteStats};
@@ -659,7 +660,8 @@ impl LazySmpSearcher {
         history: &PositionHistory,
     ) -> LazySmpInfo {
         let _invocation = SearchInvocationGuard::acquire_blocking(&self.search_active);
-        self.search_with_history_inner(board, config, history).0
+        self.search_with_history_inner(board, config, history, None)
+            .0
     }
 
     /// Try to search and return invocation-bound opt-in diagnostics.
@@ -704,8 +706,23 @@ impl LazySmpSearcher {
         Option<LazySmpRootHintEffectiveness>,
         Vec<LazySmpWorkerTtReuse>,
     )> {
+        self.try_search_with_history_and_soft_clock(board, config, history, None)
+    }
+
+    /// Run an invocation with root-hint diagnostics and an optional deferred soft clock.
+    pub fn try_search_with_history_and_soft_clock(
+        &self,
+        board: &Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
+    ) -> Option<(
+        LazySmpInfo,
+        Option<LazySmpRootHintEffectiveness>,
+        Vec<LazySmpWorkerTtReuse>,
+    )> {
         let _invocation = SearchInvocationGuard::try_acquire(&self.search_active)?;
-        Some(self.search_with_history_inner(board, config, history))
+        Some(self.search_with_history_inner(board, config, history, deferred_soft_limit))
     }
 
     fn search_with_history_inner(
@@ -713,6 +730,7 @@ impl LazySmpSearcher {
         board: &Board,
         config: SearchConfig,
         history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
     ) -> (
         LazySmpInfo,
         Option<LazySmpRootHintEffectiveness>,
@@ -754,24 +772,23 @@ impl LazySmpSearcher {
                     diagnostics.map(|observer| (observer.snapshot(), observer.tt_reuse_snapshot()));
                 let info = if let Some(searcher) = self.persistent.get(index) {
                     if cooperative {
-                        let (info, stats, wait_stats) = if multi {
-                            searcher.search_cooperative_root_group_with_history_and_wait_stats(
+                        let (info, stats, wait_stats) = searcher
+                            .search_cooperative_root_with_soft_clock(
                                 &mut worker_board,
                                 config,
                                 history,
                                 self.workers,
-                            )
-                        } else {
-                            searcher.search_cooperative_root_with_history_and_wait_stats(
-                                &mut worker_board,
-                                config,
-                                history,
-                            )
-                        };
+                                deferred_soft_limit,
+                            );
                         let _ = split_stats.set((stats, wait_stats));
                         info
                     } else {
-                        searcher.search_with_history(&mut worker_board, config, history)
+                        searcher.search_with_history_and_soft_clock(
+                            &mut worker_board,
+                            config,
+                            history,
+                            deferred_soft_limit,
+                        )
                     }
                 } else {
                     let worker_tt = if self.share_tt {
@@ -791,24 +808,23 @@ impl LazySmpSearcher {
                         searcher.set_retirement(channel.clone(), index);
                     }
                     if cooperative {
-                        let (info, stats, wait_stats) = if multi {
-                            searcher.search_cooperative_root_group_with_history_and_wait_stats(
+                        let (info, stats, wait_stats) = searcher
+                            .search_cooperative_root_with_soft_clock(
                                 &mut worker_board,
                                 config,
                                 history,
                                 self.workers,
-                            )
-                        } else {
-                            searcher.search_cooperative_root_with_history_and_wait_stats(
-                                &mut worker_board,
-                                config,
-                                history,
-                            )
-                        };
+                                deferred_soft_limit,
+                            );
                         let _ = split_stats.set((stats, wait_stats));
                         info
                     } else {
-                        searcher.search_with_history(&mut worker_board, config, history)
+                        searcher.search_with_history_and_soft_clock(
+                            &mut worker_board,
+                            config,
+                            history,
+                            deferred_soft_limit,
+                        )
                     }
                 };
                 if index == 0 && self.workers > 1 && self.flags & LAZY_MAIN_STOPS != 0 {

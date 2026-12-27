@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use sekirei_core::search::DeferredSoftLimit;
+
 use super::backend::SearchResult;
 
 /// A deadline that cannot survive the search it belongs to. Searchers reuse
@@ -16,7 +18,10 @@ pub(crate) struct AbortDeadline {
 
 impl AbortDeadline {
     pub(crate) fn new(abort: &Arc<AtomicBool>, limit: Duration) -> Self {
-        let armed_at = Instant::now();
+        Self::starting_at(abort, limit, Instant::now())
+    }
+
+    fn starting_at(abort: &Arc<AtomicBool>, limit: Duration, armed_at: Instant) -> Self {
         let abort = Arc::clone(abort);
         let (cancel, wait) = mpsc::channel();
         let thread = std::thread::spawn(move || {
@@ -56,6 +61,7 @@ struct PonderState {
 /// and hit are serialized so the response always has exactly one publisher.
 #[derive(Default)]
 pub(crate) struct PonderSession {
+    pub(crate) soft_clock: DeferredSoftLimit,
     state: Mutex<PonderState>,
 }
 
@@ -63,6 +69,8 @@ impl PonderSession {
     pub(crate) fn activate(
         &self,
         deadline: Option<(&Arc<AtomicBool>, Duration)>,
+        soft_limit: Option<Duration>,
+        hit_at: Instant,
     ) -> Option<SearchResult> {
         let mut state = self.state.lock().expect("ponder state lock poisoned");
         debug_assert!(!state.hit);
@@ -70,7 +78,11 @@ impl PonderSession {
         if let Some(result) = state.finished.take() {
             return Some(result);
         }
-        state.deadline = deadline.map(|(abort, limit)| AbortDeadline::new(abort, limit));
+        if let Some(limit) = soft_limit {
+            self.soft_clock.start_at(hit_at, limit);
+        }
+        state.deadline =
+            deadline.map(|(abort, limit)| AbortDeadline::starting_at(abort, limit, hit_at));
         None
     }
 
@@ -147,7 +159,7 @@ mod tests {
         let abort = Arc::new(AtomicBool::new(false));
         assert_eq!(
             ponder
-                .activate(Some((&abort, Duration::ZERO)))
+                .activate(Some((&abort, Duration::ZERO)), None, Instant::now())
                 .unwrap()
                 .depth,
             12
@@ -162,7 +174,11 @@ mod tests {
         let abort = Arc::new(AtomicBool::new(false));
         assert!(
             ponder
-                .activate(Some((&abort, Duration::from_secs(10))))
+                .activate(
+                    Some((&abort, Duration::from_secs(10))),
+                    None,
+                    Instant::now()
+                )
                 .is_none()
         );
         assert_eq!(ponder.complete(result(14)).unwrap().depth, 14);
@@ -174,7 +190,11 @@ mod tests {
     fn timed_ponderhit_acquires_a_deadline_for_the_current_worker() {
         let ponder = PonderSession::default();
         let abort = Arc::new(AtomicBool::new(false));
-        assert!(ponder.activate(Some((&abort, Duration::ZERO))).is_none());
+        assert!(
+            ponder
+                .activate(Some((&abort, Duration::ZERO)), None, Instant::now())
+                .is_none()
+        );
         let wait_until = std::time::Instant::now() + Duration::from_secs(2);
         while !abort.load(Ordering::Relaxed) && std::time::Instant::now() < wait_until {
             std::thread::yield_now();

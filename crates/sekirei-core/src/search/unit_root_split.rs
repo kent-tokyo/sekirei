@@ -2185,6 +2185,7 @@ fn multi_scoped_search_restores_board_replays_pv_and_accounts_every_helper() {
                             priority,
                             false,
                             helpers,
+                            None,
                         );
                     assert_eq!(wait.workers as usize, helpers + 1);
                     assert_eq!(wait.enabled, drain);
@@ -2247,7 +2248,7 @@ fn multi_shallow_scores_match_sequential_full_depth_search() {
                     let (info, _, _) = Searcher::with_pruning(Tt::new(2), pruning)
                         .search_cooperative_root_group_controls(
                             &mut board, config, &history, persistent, false, false, false, false,
-                            helpers,
+                            helpers, None,
                         );
                     assert_eq!(
                         (info.score, info.bound, info.depth),
@@ -2344,6 +2345,7 @@ fn persistent_multi_reuses_only_requested_threads_and_starts_fresh_each_go() {
                         true,
                         false,
                         helpers,
+                        None,
                     );
                 assert_eq!(info.depth, 4);
                 assert!(stats.generations >= 4);
@@ -2395,6 +2397,7 @@ fn persistent_multi_is_lazy_on_stop_and_obeys_shared_node_budget() {
                     false,
                     false,
                     helpers,
+                    None,
                 );
                 assert!(info.aborted);
                 assert_eq!(
@@ -4248,6 +4251,7 @@ fn budget_batch_lifecycle_isolated() {
                             false,
                             false,
                             helpers,
+                            None,
                         );
                     let observation = batch_test_observer::snapshot();
                     assert_eq!(info.depth, 2);

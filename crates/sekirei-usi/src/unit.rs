@@ -108,6 +108,7 @@ fn dfpn_proof_does_not_turn_the_requested_limit_into_a_mate_distance() {
                 ..SearchConfig::default()
             },
             &history,
+            None,
         )
     };
 
@@ -144,6 +145,7 @@ fn dfpn_unknown_and_disproven_are_not_rendered_as_cp_zero() {
                 ..SearchConfig::default()
             },
             &history,
+            None,
         );
         let report = result.dfpn.unwrap();
         assert_eq!(report.outcome, DfpnOutcome::Unknown);
@@ -175,6 +177,7 @@ fn dfpn_unknown_and_disproven_are_not_rendered_as_cp_zero() {
             ..SearchConfig::default()
         },
         &history,
+        None,
     );
     let (status, info) = render_dfpn_info(&result, 1, 1).unwrap();
     assert!(status.contains("outcome disproven"));
@@ -479,15 +482,30 @@ fn backend_adjudicates_draw_and_both_perpetual_check_perspectives() {
     let mut board = Board::startpos();
     let current = board.hash();
 
-    let draw = backend.search(&mut board, config, &repeated_history(current, false, false));
+    let draw = backend.search(
+        &mut board,
+        config,
+        &repeated_history(current, false, false),
+        None,
+    );
     assert_eq!(draw.score, 0);
     assert_eq!(draw.nodes, 0);
     assert!(draw.best_move.is_some());
 
-    let losing = backend.search(&mut board, config, &repeated_history(current, true, false));
+    let losing = backend.search(
+        &mut board,
+        config,
+        &repeated_history(current, true, false),
+        None,
+    );
     assert_eq!(losing.score, -MATE_SCORE + 1);
 
-    let winning = backend.search(&mut board, config, &repeated_history(current, false, true));
+    let winning = backend.search(
+        &mut board,
+        config,
+        &repeated_history(current, false, true),
+        None,
+    );
     assert_eq!(winning.score, MATE_SCORE - 1);
 }
 
@@ -535,6 +553,7 @@ fn spec_top_n_zero_uses_the_root_safety_enabled_usi_backend() {
             multi_pv: 1,
         },
         &history,
+        None,
     );
     let best = result
         .best_move

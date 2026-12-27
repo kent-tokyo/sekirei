@@ -251,7 +251,14 @@ impl Searcher {
     /// Call [`Self::reset_abort_flag`] before reusing a searcher after an abort.
     pub fn search(&self, board: &mut Board, config: SearchConfig) -> SearchInfo {
         let history = PositionHistory::initial(board.hash());
-        self.search_impl(board, config, None, true, &history, SearchTraces::default())
+        self.search_impl(
+            board,
+            config,
+            None,
+            true,
+            &history,
+            SearchOptions::default(),
+        )
     }
 
     /// Search a position together with its already-played game history.
@@ -265,11 +272,32 @@ impl Searcher {
         config: SearchConfig,
         history: &PositionHistory,
     ) -> SearchInfo {
+        self.search_with_history_and_soft_clock(board, config, history, None)
+    }
+
+    /// Search the same position through a future activation of its soft clock.
+    pub fn search_with_history_and_soft_clock(
+        &self,
+        board: &mut Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
+    ) -> SearchInfo {
         debug_assert_eq!(
             history.entries().last().map(|entry| entry.hash),
             Some(board.hash())
         );
-        self.search_impl(board, config, None, true, history, SearchTraces::default())
+        self.search_impl(
+            board,
+            config,
+            None,
+            true,
+            history,
+            SearchOptions {
+                deferred_soft_limit,
+                ..SearchOptions::default()
+            },
+        )
     }
 
     /// Run a normal history-aware search and retain each completed iteration.
@@ -294,7 +322,8 @@ impl Searcher {
             None,
             true,
             history,
-            SearchTraces {
+            SearchOptions {
+                deferred_soft_limit: None,
                 iterations: Some(&mut trace),
                 multi_pv: None,
             },
@@ -321,7 +350,8 @@ impl Searcher {
             None,
             true,
             history,
-            SearchTraces {
+            SearchOptions {
+                deferred_soft_limit: None,
                 iterations: None,
                 multi_pv: Some(&mut trace),
             },
@@ -342,7 +372,14 @@ impl Searcher {
             history.entries().last().map(|entry| entry.hash),
             Some(board.hash())
         );
-        self.search_impl(board, config, None, false, history, SearchTraces::default())
+        self.search_impl(
+            board,
+            config,
+            None,
+            false,
+            history,
+            SearchOptions::default(),
+        )
     }
 
     /// Diagnostic counterpart to [`Self::search_with_history_trace`] with the
@@ -364,7 +401,8 @@ impl Searcher {
             None,
             false,
             history,
-            SearchTraces {
+            SearchOptions {
+                deferred_soft_limit: None,
                 iterations: Some(&mut trace),
                 multi_pv: None,
             },
@@ -387,7 +425,7 @@ impl Searcher {
             None,
             false,
             &history,
-            SearchTraces::default(),
+            SearchOptions::default(),
         )
     }
 
@@ -442,7 +480,7 @@ impl Searcher {
             Some(root_move),
             true,
             history,
-            SearchTraces::default(),
+            SearchOptions::default(),
         )
     }
 
@@ -500,7 +538,7 @@ impl Searcher {
         root_move: Option<Move>,
         root_mate_safety: bool,
         history: &PositionHistory,
-        mut traces: SearchTraces<'_>,
+        mut options: SearchOptions<'_>,
     ) -> SearchInfo {
         // Root ordering belongs to one iterative-deepening invocation. The
         // state is thread-local for a cheap hot path, but Rayon may schedule a
@@ -561,7 +599,7 @@ impl Searcher {
             if depth > config.max_depth {
                 break;
             }
-            let requested_lines = if root_move.is_some() || traces.multi_pv.is_none() {
+            let requested_lines = if root_move.is_some() || options.multi_pv.is_none() {
                 1
             } else {
                 config.multi_pv.max(1)
@@ -649,7 +687,7 @@ impl Searcher {
             let Some((m, score, root_bound)) = primary else {
                 break;
             };
-            if let Some(trace) = traces.multi_pv.as_deref_mut()
+            if let Some(trace) = options.multi_pv.as_deref_mut()
                 && !candidates.is_empty()
             {
                 trace.push(MultiPvIteration {
@@ -698,7 +736,7 @@ impl Searcher {
                 false
             };
 
-            if let Some(trace) = traces.iterations.as_deref_mut() {
+            if let Some(trace) = options.iterations.as_deref_mut() {
                 let diagnostics = state
                     .diagnostics
                     .as_ref()
@@ -733,22 +771,24 @@ impl Searcher {
             } else {
                 stable_iters = 0;
             }
-            let stop = if p::TM_MODE() == 0 {
-                soft_limit_expired(
-                    &state.budget,
-                    config.soft_limit,
-                    depth,
-                    best_move == prev_best,
-                )
-            } else {
-                tm_scaled_soft_expired(
-                    state.budget.elapsed(),
-                    config.soft_limit,
-                    depth,
-                    stable_iters,
-                    prev_score.map_or(0, |ps| ps - score),
-                )
-            };
+            let stop = active_soft_limit(
+                &state.budget,
+                config.soft_limit,
+                options.deferred_soft_limit,
+            )
+            .is_some_and(|(elapsed, limit)| {
+                if p::TM_MODE() == 0 {
+                    soft_limit_expired(elapsed, limit, depth, best_move == prev_best)
+                } else {
+                    tm_scaled_soft_expired(
+                        elapsed,
+                        Some(limit),
+                        depth,
+                        stable_iters,
+                        prev_score.map_or(0, |ps| ps - score),
+                    )
+                }
+            });
             if stop {
                 break;
             }

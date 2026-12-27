@@ -15,9 +15,9 @@ use web_time::Instant;
 
 use super::heuristics::{CountermoveTable, HistoryTable, KillerTable};
 use super::{
-    Board, Bound, Budget, Move, ROOT_ORDER_STATE, SearchConfig, SearchHistory, SearchInfo,
-    SearchState, Searcher, TtEntry, alpha_beta, is_in_check, p, root_lmr_reduction, score_to_tt,
-    set_current_move, set_cut, store_tt_for_search, v2,
+    Board, Bound, Budget, DeferredSoftLimit, Move, ROOT_ORDER_STATE, SearchConfig, SearchHistory,
+    SearchInfo, SearchState, Searcher, TtEntry, alpha_beta, is_in_check, p, root_lmr_reduction,
+    score_to_tt, set_current_move, set_cut, store_tt_for_search, v2,
 };
 use crate::sfen::PositionHistory;
 
@@ -1000,19 +1000,20 @@ impl Searcher {
         helper_lmr: bool,
     ) -> (SearchInfo, CooperativeRootStats, CooperativeRootWaitStats) {
         self.search_cooperative_root_group_controls(
-            board, config, history, persistent, drain, latency, priority, helper_lmr, 1,
+            board, config, history, persistent, drain, latency, priority, helper_lmr, 1, None,
         )
     }
 
     /// Group entry used only after the Lazy SMP opt-in eligibility check.
-    pub(crate) fn search_cooperative_root_group_with_history_and_wait_stats(
+    pub(crate) fn search_cooperative_root_with_soft_clock(
         &self,
         board: &mut Board,
         config: SearchConfig,
         history: &PositionHistory,
         workers: usize,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
     ) -> (SearchInfo, CooperativeRootStats, CooperativeRootWaitStats) {
-        assert!(matches!(workers, 4 | 8));
+        assert!(matches!(workers, 2 | 4 | 8));
         self.search_cooperative_root_group_controls(
             board,
             config,
@@ -1023,6 +1024,7 @@ impl Searcher {
             p::COOP_PRIORITY() != 0,
             p::COOP_HELPER_LMR() != 0,
             workers - 1,
+            deferred_soft_limit,
         )
     }
 
@@ -1038,6 +1040,7 @@ impl Searcher {
         priority: bool,
         helper_lmr: bool,
         helpers: usize,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
     ) -> (SearchInfo, CooperativeRootStats, CooperativeRootWaitStats) {
         assert!(matches!(helpers, 1 | 3 | 7));
         let counters = Arc::new(Counters::default());
@@ -1085,7 +1088,7 @@ impl Searcher {
         });
         let info = {
             let _activation = Activation::with_invocation(invocation.clone());
-            self.search_with_history(board, config, history)
+            self.search_with_history_and_soft_clock(board, config, history, deferred_soft_limit)
         };
         // The TLS context releases its ownership before shutdown. Closing the
         // last sender wakes the idle worker; Drop joins it before this snapshot.
