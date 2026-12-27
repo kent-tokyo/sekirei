@@ -33,6 +33,7 @@ fn applied_hint_records_first_move_cut_and_saturating_retry_nodes() {
         pruning: PruningConfig::default(),
         retirement: None,
     });
+    let mut effort = RootEffort::default();
     let (_, score) = root_search_inner_tracked(
         &state,
         &mut board,
@@ -43,9 +44,14 @@ fn applied_hint_records_first_move_cut_and_saturating_retry_nodes() {
         &history,
         false,
         Some(&hint),
-        None,
+        Some(&mut effort),
     );
     assert!(score >= -200_000);
+    let first_nodes = state.budget.nodes();
+    assert!(first_nodes > 0);
+    assert_eq!(effort.share_permille(mv), Some(1000));
+    let other = promoted[1];
+    assert_eq!(effort.share_permille(other), None);
     let stats = channel.snapshot(generation);
     assert_eq!(stats.applied, 1);
     assert_eq!(stats.first_move_beta_cuts, 1);
@@ -59,6 +65,34 @@ fn applied_hint_records_first_move_cut_and_saturating_retry_nodes() {
     let next = channel.begin_go();
     channel.research_nodes.add(generation, 17);
     assert_eq!(channel.snapshot(next), RootHintSnapshot::default());
+
+    // An aspiration retry can put a different move first. Keep the first
+    // pass's work attributed to its original cutoff move.
+    let mut retry = promoted;
+    retry.swap(0, 1);
+    let (_, score) = root_search_inner_tracked(
+        &state,
+        &mut board,
+        2,
+        &retry,
+        -200_001,
+        -200_000,
+        &history,
+        false,
+        None,
+        Some(&mut effort),
+    );
+    assert!(score >= -200_000);
+    let total = state.budget.nodes();
+    assert!(total > first_nodes);
+    assert_eq!(
+        effort.share_permille(mv),
+        Some((first_nodes * 1000 / total) as u32)
+    );
+    assert_eq!(
+        effort.share_permille(other),
+        Some(((total - first_nodes) * 1000 / total) as u32)
+    );
 }
 
 #[test]
