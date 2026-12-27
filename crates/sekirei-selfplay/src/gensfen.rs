@@ -3,7 +3,7 @@
 //! ```text
 //! gensfen --out FILE --games N [--depth D] [--nodes N] [--random-plies R]
 //!         [--seed S] [--eval PATH] [--fv-scale F] [--max-ply P] [--hash-mb M]
-//!         [--stop-file PATH] [--threads T] [--resume]
+//!         [--stop-file PATH] [--threads T] [--diagnostics-every PLY] [--resume]
 //! ```
 //!
 //! Each game starts from the initial position, plays `--random-plies` uniformly
@@ -35,11 +35,18 @@
 //! dropped and played again, so that a partly written game cannot remain.
 //! A new file gets a `FILE.args` note of the options that shape the games, and
 //! resuming with different ones is refused.
+//!
+//! `--diagnostics-every N` samples every Nth searched ply, including positions
+//! omitted from training. `FILE.diagnostics.jsonl` contains one record per game
+//! with its termination reason and samples. Each sample includes the static
+//! score, a separate bounded quiescence score, and completed search iterations.
+//! Use the same diagnostic interval when resuming.
 use sekirei_core::board::Board;
 use sekirei_core::movegen::{generate_legal_moves, is_in_check};
-use sekirei_core::search::{RECURSIVE_SEARCH_STACK_BYTES, SearchConfig, Searcher};
+use sekirei_core::search::{RECURSIVE_SEARCH_STACK_BYTES, SearchConfig, SearchIteration, Searcher};
 use sekirei_core::sfen::{PositionHistory, RepetitionOutcome, board_to_sfen, move_to_usi};
 use sekirei_core::tt::Tt;
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -91,6 +98,7 @@ struct Args {
     stop_file: Option<String>,
     threads: usize,
     resume: bool,
+    diagnostics_every: Option<u32>,
 }
 
 fn parse_args(argv: &[String]) -> Args {
@@ -108,6 +116,7 @@ fn parse_args(argv: &[String]) -> Args {
         stop_file: None,
         threads: 1,
         resume: false,
+        diagnostics_every: None,
     };
     let mut i = 0;
     while i < argv.len() {
@@ -129,6 +138,11 @@ fn parse_args(argv: &[String]) -> Args {
             "--max-ply" => a.max_ply = v.parse().expect("--max-ply"),
             "--hash-mb" => a.hash_mb = v.parse().expect("--hash-mb"),
             "--stop-file" => a.stop_file = Some(v),
+            "--diagnostics-every" => {
+                let period = v.parse::<u32>().expect("--diagnostics-every");
+                assert!(period > 0, "--diagnostics-every must be positive");
+                a.diagnostics_every = Some(period);
+            }
             "--threads" => a.threads = v.parse().expect("--threads"),
             other => panic!("unknown argument {other}"),
         }
@@ -142,11 +156,71 @@ fn parse_args(argv: &[String]) -> Args {
 /// One searched position of a finished game.
 type Line = (String, i32, bool, u32, String);
 
-/// Result of a finished game from Black's point of view (1, 0, -1).
-fn play_game(args: &Args, rng: &mut Rng, lines: &mut Vec<Line>) -> i32 {
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EndReason {
+    Mate,
+    PlyLimit,
+    Repetition,
+    PerpetualCheck,
+    DecisiveScore,
+    SearchNoMove,
+}
+
+#[derive(Serialize)]
+struct Iteration {
+    depth: u32,
+    score: i32,
+    bound: &'static str,
+    bestmove: Option<String>,
+    nodes: u64,
+}
+
+impl From<SearchIteration> for Iteration {
+    fn from(iteration: SearchIteration) -> Self {
+        Self {
+            depth: iteration.depth,
+            score: iteration.score,
+            bound: iteration.bound.as_str(),
+            bestmove: iteration.best_move.map(move_to_usi),
+            nodes: iteration.nodes,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct PositionDiagnostic {
+    sfen: String,
+    ply: u32,
+    in_check: bool,
+    bestmove: Option<String>,
+    capture: bool,
+    retained: bool,
+    static_score: i32,
+    quiescence_score: Option<i32>,
+    quiescence_nodes: u64,
+    iterations: Vec<Iteration>,
+}
+
+#[derive(Serialize)]
+struct GameDiagnostic {
+    source_game_id: String,
+    result_black: i32,
+    end: EndReason,
+    positions: Vec<PositionDiagnostic>,
+}
+
+/// Plays a game and reports its Black-relative result and termination reason.
+fn play_game(
+    args: &Args,
+    rng: &mut Rng,
+    lines: &mut Vec<Line>,
+    samples: &mut Vec<PositionDiagnostic>,
+) -> (i32, EndReason) {
     let mut board = Board::startpos();
     let mut history = PositionHistory::initial(board.hash());
     let searcher = Searcher::new(Tt::new(args.hash_mb));
+    let diagnostic_searcher = args.diagnostics_every.map(|_| Searcher::new(Tt::new(1)));
     let config = SearchConfig {
         max_depth: args.depth,
         time_limit: None,
@@ -161,27 +235,62 @@ fn play_game(args: &Args, rng: &mut Rng, lines: &mut Vec<Line>) -> i32 {
         let sign = if black { 1 } else { -1 };
         let legal = generate_legal_moves(&mut board);
         if legal.is_empty() {
-            return -sign; // side to move is mated
+            return (-sign, EndReason::Mate);
         }
         if ply >= args.max_ply {
-            return 0;
+            return (0, EndReason::PlyLimit);
         }
         let m = if ply < args.random_plies {
             legal[rng.below(legal.len())]
         } else {
-            let info = searcher.search_with_history(&mut board, config, &history);
-            let Some(best) = info.best_move else {
-                return -sign;
+            let sample = args
+                .diagnostics_every
+                .is_some_and(|period| ply.is_multiple_of(period));
+            let (info, trace) = if sample {
+                searcher.search_with_history_trace(&mut board, config, &history)
+            } else {
+                (
+                    searcher.search_with_history(&mut board, config, &history),
+                    Vec::new(),
+                )
             };
             let score = info.score;
+            let capture = info
+                .best_move
+                .is_some_and(|best| best.from.is_some() && board.piece_at(best.to).is_some());
+            let in_check = is_in_check(&board, stm);
+            let retained = info.best_move.is_some()
+                && !capture
+                && !in_check
+                && (-DECISIVE + 1..DECISIVE).contains(&score);
+            if sample {
+                let (static_score, quiescence_score, quiescence_nodes) = diagnostic_searcher
+                    .as_ref()
+                    .expect("diagnostic searcher")
+                    .probe_quiescence_with_history(&mut board.clone(), &history, 12_000);
+                samples.push(PositionDiagnostic {
+                    sfen: board_to_sfen(&board),
+                    ply,
+                    in_check,
+                    bestmove: info.best_move.map(move_to_usi),
+                    capture,
+                    retained,
+                    static_score,
+                    quiescence_score,
+                    quiescence_nodes,
+                    iterations: trace.into_iter().map(Iteration::from).collect(),
+                });
+            }
+            let Some(best) = info.best_move else {
+                return (-sign, EndReason::SearchNoMove);
+            };
             if score >= DECISIVE {
-                return sign;
+                return (sign, EndReason::DecisiveScore);
             }
             if score <= -DECISIVE {
-                return -sign;
+                return (-sign, EndReason::DecisiveScore);
             }
-            let capture = best.from.is_some() && board.piece_at(best.to).is_some();
-            if !capture && !is_in_check(&board, stm) {
+            if retained {
                 lines.push((board_to_sfen(&board), score, black, ply, move_to_usi(best)));
             }
             best
@@ -192,13 +301,14 @@ fn play_game(args: &Args, rng: &mut Rng, lines: &mut Vec<Line>) -> i32 {
         history.push_after_move(board.hash(), mover, gave_check);
         ply += 1;
         match history.outcome_at_current_position() {
-            Some(RepetitionOutcome::Draw) => return 0,
+            Some(RepetitionOutcome::Draw) => return (0, EndReason::Repetition),
             Some(RepetitionOutcome::PerpetualCheck(loser)) => {
-                return if loser == sekirei_core::color::Color::Black {
+                let result = if loser == sekirei_core::color::Color::Black {
                     -1
                 } else {
                     1
                 };
+                return (result, EndReason::PerpetualCheck);
             }
             None => {}
         }
@@ -208,7 +318,7 @@ fn play_game(args: &Args, rng: &mut Rng, lines: &mut Vec<Line>) -> i32 {
 /// The options that decide what the games look like, as noted beside the
 /// output.
 fn game_options(args: &Args) -> String {
-    format!(
+    let mut options = format!(
         "depth={} nodes={:?} random_plies={} seed={} eval={:?} fv_scale={} max_ply={} hash_mb={}\n",
         args.depth,
         args.nodes,
@@ -218,12 +328,16 @@ fn game_options(args: &Args) -> String {
         args.fv_scale,
         args.max_ply,
         args.hash_mb
-    )
+    );
+    if let Some(period) = args.diagnostics_every {
+        options.push_str(&format!("diagnostics_every={period}\n"));
+    }
+    options
 }
 
 /// Cuts the last game (and any partial line) off the output of an earlier run
 /// and returns that game's number, the first one still to play.
-fn resume_point(path: &str, seed: u64) -> std::io::Result<u64> {
+fn resume_point(path: &str, seed: u64) -> std::io::Result<(u64, u64)> {
     let mut reader = std::io::BufReader::new(std::fs::File::open(path)?);
     let prefix = source_game_id(seed, 0);
     let prefix = &prefix[..17];
@@ -251,18 +365,18 @@ fn resume_point(path: &str, seed: u64) -> std::io::Result<u64> {
         }
         offset += read;
     }
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(path)?
-        .set_len(keep)?;
-    Ok(game)
+    Ok((game, keep))
 }
 
 /// Opens the output, returning the first game to play.
-fn open_output(args: &Args) -> (std::fs::File, u64) {
+fn open_output(args: &Args) -> (std::fs::File, Option<std::fs::File>, u64) {
     let note = format!("{}.args", args.out);
     let size = std::fs::metadata(&args.out).map_or(0, |m| m.len());
-    let mut first = 0;
+    let mut resume = None;
+    assert!(
+        args.resume || args.diagnostics_every.is_none() || size == 0,
+        "use a new training file for diagnostic generation or pass --resume"
+    );
     if args.resume && size > 0 {
         let noted = std::fs::read_to_string(&note)
             .unwrap_or_else(|error| panic!("cannot resume without {note}: {error}"));
@@ -271,19 +385,54 @@ fn open_output(args: &Args) -> (std::fs::File, u64) {
             game_options(args),
             "cannot resume: the options differ from {note}"
         );
-        first = resume_point(&args.out, args.seed).expect("resume");
+        resume = Some(resume_point(&args.out, args.seed).expect("resume"));
     } else if size == 0 {
         std::fs::write(&note, game_options(args)).expect("options note");
     } else {
         // Appending another run: the note would no longer describe the file.
         let _ = std::fs::remove_file(&note);
     }
+    let first = resume.map_or(0, |(game, _)| game);
+    let diagnostics = open_diagnostics(args, first);
     let out = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&args.out)
         .expect("output file");
-    (out, first)
+    if let Some((_, offset)) = resume {
+        out.set_len(offset).expect("truncate training output");
+    }
+    (out, diagnostics, first)
+}
+
+/// Keep the sidecar aligned with the training file's resume prefix. Each
+/// diagnostic is written before its corresponding training rows.
+fn open_diagnostics(args: &Args, first: u64) -> Option<std::fs::File> {
+    args.diagnostics_every?;
+    let path = format!("{}.diagnostics.jsonl", args.out);
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create_new(!args.resume)
+        .create(args.resume && first == 0)
+        .open(&path)
+        .expect("open diagnostics");
+    if args.resume {
+        let mut reader = std::io::BufReader::new(&mut file);
+        let mut bytes = 0;
+        let mut line = String::new();
+        for game in 0..first {
+            line.clear();
+            let len = reader.read_line(&mut line).expect("read diagnostic prefix");
+            let record: serde_json::Value =
+                serde_json::from_str(&line).expect("invalid diagnostic prefix");
+            assert_eq!(record["source_game_id"], source_game_id(args.seed, game));
+            assert!(line.ends_with('\n'), "unterminated diagnostic record");
+            bytes += len as u64;
+        }
+        file.set_len(bytes).expect("truncate diagnostics");
+    }
+    Some(file)
 }
 
 /// Plays the games described by `argv` (the options above).
@@ -301,7 +450,7 @@ pub fn run(argv: &[String]) {
     } else {
         eprintln!("eval material");
     }
-    let (mut out, first) = open_output(&args);
+    let (mut out, mut diagnostics, first) = open_output(&args);
     if first > 0 {
         eprintln!("resuming at game {first}");
     }
@@ -327,8 +476,14 @@ pub fn run(argv: &[String]) {
                         break;
                     }
                     let mut lines = Vec::new();
-                    let result = play_game(args, &mut Rng::for_game(args.seed, game), &mut lines);
-                    if send.send((game, result, lines)).is_err() {
+                    let mut samples = Vec::new();
+                    let (result, reason) = play_game(
+                        args,
+                        &mut Rng::for_game(args.seed, game),
+                        &mut lines,
+                        &mut samples,
+                    );
+                    if send.send((game, result, reason, lines, samples)).is_err() {
                         break;
                     }
                 }
@@ -340,10 +495,21 @@ pub fn run(argv: &[String]) {
         }
         drop(send);
         let mut waiting = BTreeMap::new();
-        for (game, result, lines) in receive {
-            waiting.insert(game, (result, lines));
-            while let Some((black_result, lines)) = waiting.remove(&done) {
+        for (game, result, reason, lines, samples) in receive {
+            waiting.insert(game, (result, reason, lines, samples));
+            while let Some((black_result, reason, lines, samples)) = waiting.remove(&done) {
                 let game_id = source_game_id(args.seed, done);
+                if let Some(out) = &mut diagnostics {
+                    let diagnostic = GameDiagnostic {
+                        source_game_id: game_id.clone(),
+                        result_black: black_result,
+                        end: reason,
+                        positions: samples,
+                    };
+                    let mut json = serde_json::to_vec(&diagnostic).expect("serialize diagnostics");
+                    json.push(b'\n');
+                    out.write_all(&json).expect("write diagnostics");
+                }
                 done += 1;
                 results[(black_result + 1) as usize] += 1;
                 let mut text = String::new();

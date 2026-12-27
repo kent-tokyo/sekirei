@@ -1229,6 +1229,18 @@ fn qs_with_pending(
     )
 }
 
+pub(super) fn probe_root_quiescence(
+    state: &Arc<SearchState>,
+    board: &mut Board,
+    history: &SearchHistory<'_>,
+) -> i32 {
+    with_data(state, |data| {
+        data.ss[OFF] = Frame::EMPTY;
+        data.ss[OFF].in_check = is_in_check(board, board.side_to_move);
+        qs2(data, state, board, -INF, INF, 0, 0, history)
+    })
+}
+
 /// SEARCH_V2's own quiescence (`V2_QS`). Every ply probes and stores the
 /// TT (no quiet checks are generated, so all quiescence plies answer the
 /// same question and share depth-0 entries; deeper entries cut too). The

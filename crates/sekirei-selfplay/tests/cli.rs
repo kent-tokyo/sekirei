@@ -120,6 +120,48 @@ fn threads_and_resume_give_the_same_file() {
 }
 
 #[test]
+fn diagnostics_keep_rows_and_resume_the_sidecar() {
+    let dir = scratch("diagnostics");
+    let options = [
+        "--games",
+        "3",
+        "--depth",
+        "3",
+        "--nodes",
+        "3000",
+        "--max-ply",
+        "50",
+        "--hash-mb",
+        "1",
+    ];
+    let (plain, _) = gensfen(&dir.join("plain.tsv"), &options);
+    let mut diagnostic_options = options.to_vec();
+    diagnostic_options.extend(["--diagnostics-every", "2", "--threads", "2"]);
+    let full = dir.join("full.tsv");
+    let (rows, _) = gensfen(&full, &diagnostic_options);
+    assert!(!plain.is_empty());
+    assert_eq!(plain, rows);
+    let sidecar = dir.join("full.tsv.diagnostics.jsonl");
+    let expected = std::fs::read_to_string(&sidecar).unwrap();
+    assert_eq!(expected.lines().count(), 3);
+    assert!(expected.lines().any(|line| {
+        let game: serde_json::Value = serde_json::from_str(line).unwrap();
+        game["positions"].as_array().unwrap().iter().any(|sample| {
+            sample["quiescence_score"].is_i64()
+                && sample["iterations"].as_array().unwrap().len() >= 2
+        })
+    }));
+
+    // The sidecar is written first and may extend beyond the training rows.
+    std::fs::write(&full, &rows[..rows.len() / 2]).unwrap();
+    diagnostic_options.push("--resume");
+    let (resumed, _) = gensfen(&full, &diagnostic_options);
+    assert_eq!(resumed, rows);
+    assert_eq!(std::fs::read_to_string(sidecar).unwrap(), expected);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn packs_and_checks_with_a_network() {
     let dir = scratch("pack");
     let weights = dir.join("nn.bin");

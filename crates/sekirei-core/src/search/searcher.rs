@@ -493,6 +493,54 @@ impl Searcher {
             .collect()
     }
 
+    fn search_state(&self, config: SearchConfig) -> Arc<SearchState> {
+        Arc::new(SearchState {
+            tt: self.tt.clone(),
+            budget: Arc::new(Budget::new(
+                config.time_limit,
+                config.node_limit,
+                self.external_abort.clone(),
+            )),
+            killers: KillerTable::new(),
+            history: self.history.clone(),
+            countermoves: self.countermoves.clone(),
+            diagnostics: self.diagnostics.clone(),
+            eval_cache: self.eval_cache.clone(),
+            pruning: self.pruning,
+            retirement: self.retirement.clone(),
+        })
+    }
+
+    /// Measure static evaluation and full-window quiescence from the same
+    /// side to move. Use a dedicated searcher because this clears its tables.
+    /// The return values are static score, completed quiescence score (absent
+    /// on abort), and the nodes spent in quiescence.
+    pub fn probe_quiescence_with_history(
+        &self,
+        board: &mut Board,
+        history: &PositionHistory,
+        nodes: u64,
+    ) -> (i32, Option<i32>, u64) {
+        debug_assert_eq!(
+            history.entries().last().map(|entry| entry.hash),
+            Some(board.hash())
+        );
+        self.clear_tt();
+        let state = self.search_state(SearchConfig {
+            node_limit: Some(nodes),
+            ..SearchConfig::default()
+        });
+        let static_score = evaluate_for_search(&state, board);
+        let history = SearchHistory::root(history);
+        let score = if p::SEARCH_V2() != 0 && p::V2_QS() != 0 {
+            v2::probe_root_quiescence(&state, board, &history)
+        } else {
+            quiescence(&state, board, NEG_INF, POS_INF, 0, 0, None, &history)
+        };
+        let completed = (!state.budget.should_abort()).then_some(score);
+        (static_score, completed, state.budget.nodes())
+    }
+
     pub(super) fn search_impl(
         &self,
         board: &mut Board,
