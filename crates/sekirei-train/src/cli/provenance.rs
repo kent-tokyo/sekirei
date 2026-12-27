@@ -90,6 +90,8 @@ pub(crate) struct OpeningBookCorpus<'a> {
     pub(crate) sha256: &'a str,
     pub(crate) source_file_count: usize,
     pub(crate) parsed_game_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) eligible_game_count: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -101,6 +103,8 @@ pub(crate) struct OpeningBookAdapter {
 #[derive(Serialize)]
 pub(crate) struct OpeningBookParameters<'a> {
     pub(crate) min_rate: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) max_rating_gap: Option<f32>,
     pub(crate) max_ply: usize,
     pub(crate) min_count: u64,
     pub(crate) output_format: &'a str,

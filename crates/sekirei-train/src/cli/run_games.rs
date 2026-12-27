@@ -18,7 +18,7 @@ pub(crate) fn run_csa_games(
 
     // Parse games once and cache (avoids re-parsing every epoch)
     eprint!("Parsing games... ");
-    let games: Vec<_> = files
+    let mut games: Vec<_> = files
         .iter()
         .filter_map(|p| fs::read_to_string(p).ok())
         .filter_map(|text| parse_csa(&text))
@@ -40,7 +40,19 @@ pub(crate) fn run_csa_games(
     // Book mode: build a statistical opening book from these (already
     // min-rate-filtered) games, then exit.
     if let Some(book_path) = &args.build_book {
-        build_opening_book(args, book_path, &files, &games);
+        let parsed_game_count = games.len();
+        if let Some(max_gap) = args.book_max_rating_gap {
+            games.retain(|game| book::within_rating_gap(game, max_gap));
+            eprintln!(
+                "{} of {parsed_game_count} games have known ratings within {max_gap} points",
+                games.len()
+            );
+            if games.is_empty() {
+                eprintln!("No eligible games for the opening book");
+                std::process::exit(1);
+            }
+        }
+        build_opening_book(args, book_path, &files, &games, parsed_game_count);
         return;
     }
 
@@ -477,7 +489,13 @@ pub(crate) fn run_csa_games(
 
 /// Builds a statistical opening book from the (already min-rate-filtered) games,
 /// with a manifest of its inputs.
-fn build_opening_book(args: &Args, book_path: &Path, files: &[PathBuf], games: &[CsaGame]) {
+fn build_opening_book(
+    args: &Args,
+    book_path: &Path,
+    files: &[PathBuf],
+    games: &[CsaGame],
+    parsed_game_count: usize,
+) {
     eprintln!(
         "Book mode → {:?}  max_ply={} min_count={}",
         book_path, args.book_max_ply, args.book_min_count
@@ -515,7 +533,8 @@ fn build_opening_book(args: &Args, book_path: &Path, files: &[PathBuf], games: &
             identifier: &corpus_sha256,
             sha256: &corpus_sha256,
             source_file_count: files.len(),
-            parsed_game_count: games.len(),
+            parsed_game_count,
+            eligible_game_count: args.book_max_rating_gap.map(|_| games.len()),
         },
         adapter: OpeningBookAdapter {
             id: "sekirei-csa-to-book",
@@ -523,6 +542,7 @@ fn build_opening_book(args: &Args, book_path: &Path, files: &[PathBuf], games: &
         },
         effective_parameters: OpeningBookParameters {
             min_rate: args.min_rate,
+            max_rating_gap: args.book_max_rating_gap,
             max_ply: args.book_max_ply,
             min_count: args.book_min_count,
             output_format: "sekirei-book-jsonl-v2",
