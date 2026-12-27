@@ -91,6 +91,7 @@ class GameState:
     remaining: dict[int, int] = field(default_factory=dict)  # seconds by colour
     result: str | None = None
     reason: str | None = None
+    terminal_action: tuple[str, int] | None = None
     # Lines outside the CSA protocol. The WCSC forfeits a program that sends one.
     violations: list[str] = field(default_factory=list)
     position_plies: dict[str, list[int]] = field(init=False)
@@ -239,22 +240,25 @@ def play(clients: dict[str, Client], state: GameState, args, stop_after_ply: int
         client = clients[name]
         started = time.monotonic()
         budget = state.remaining[mover] + args.increment
-        deadline = started + budget + 1.0
+        deadline = started + budget
         while True:
             line = client.readline(deadline)
-            if line is None:
+            received_at = time.monotonic()
+            if line is None or received_at >= deadline:
+                state.remaining[mover] = 0
                 finish(clients, state, mover, "#TIME_UP")
                 return True
-            if line == "":
-                continue  # keep-alive
-            break
-        used = math.floor(time.monotonic() - started)
-        if line == "%TORYO":
-            broadcast(clients, f"%TORYO,T{used}\n")
-            finish(clients, state, mover, "#RESIGN")
-            return True
-        if line == "%KACHI":
-            if board.is_nyugyoku():
+            if line:
+                break
+        used = math.floor(received_at - started)
+
+        if line in ("%TORYO", "%KACHI"):
+            state.remaining[mover] = budget - used
+            state.terminal_action = (line, used)
+            broadcast(clients, f"{line},T{used}\n")
+            if line == "%TORYO":
+                finish(clients, state, mover, "#RESIGN")
+            elif board.is_nyugyoku(cshogi.LAW_27):
                 finish(clients, state, mover ^ 1, "#JISHOGI")
             else:
                 finish(clients, state, mover, "#ILLEGAL_MOVE")
@@ -270,12 +274,9 @@ def play(clients: dict[str, Client], state: GameState, args, stop_after_ply: int
         if not move or not board.is_legal(move):
             finish(clients, state, mover, "#ILLEGAL_MOVE")
             return True
-        # The clock runs out when the consumed time reaches the budget.
-        if used >= budget:
-            finish(clients, state, mover, "#TIME_UP")
-            return True
         repetition = state.push_move(move, token, used, args.increment)
-        broadcast(clients, state.moves[-1] + "\n")
+        broadcast(clients, state.moves[-1] + "
+")
         # A mated side is expected to resign, as on the CSA reference server.
         if repetition is not None:
             loser, reason = repetition
@@ -305,6 +306,9 @@ def write_record(path: Path, state: GameState, args) -> None:
     for record in state.moves:
         token, used = record.split(",")
         lines.extend([token, used])
+    if state.terminal_action is not None:
+        action, used = state.terminal_action
+        lines.extend([action, f"T{used}"])
     lines.append(f"'{state.reason} {state.result}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
