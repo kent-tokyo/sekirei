@@ -29,6 +29,37 @@ pub(super) struct Ponder {
     thread: Option<JoinHandle<()>>,
 }
 
+pub(super) enum PonderedTurn {
+    Hit {
+        search: Ponder,
+        received_at: Instant,
+    },
+    Restart {
+        missed_prediction: bool,
+        received_at: Instant,
+    },
+}
+
+pub(super) fn restart_config(
+    mut config: SearchConfig,
+    spent: Duration,
+    missed: bool,
+) -> SearchConfig {
+    if let Some(hard) = config.time_limit {
+        config.time_limit = Some(hard.saturating_sub(spent));
+        config.soft_limit = config.soft_limit.map(|soft| {
+            let soft = soft.min(hard);
+            let extra = if missed {
+                (hard - soft) / 4
+            } else {
+                Duration::ZERO
+            };
+            (soft + extra).saturating_sub(spent)
+        });
+    }
+    config
+}
+
 impl Ponder {
     /// Search the position after `predicted`, or the current one (opponent to
     /// move) when there is no legal prediction.
@@ -87,8 +118,21 @@ impl Ponder {
         }
     }
 
-    pub(super) fn matches(&self, observed: Move) -> bool {
-        self.predicted == Some(observed)
+    /// Transfer a matched search. Any other started worker is stopped and
+    /// joined here before the caller starts a search at the actual position.
+    pub(super) fn on_reply(self, observed: Move, received_at: Instant) -> Option<PonderedTurn> {
+        self.thread.as_ref()?;
+        if self.predicted == Some(observed) {
+            Some(PonderedTurn::Hit {
+                search: self,
+                received_at,
+            })
+        } else {
+            Some(PonderedTurn::Restart {
+                missed_prediction: self.predicted.is_some(),
+                received_at,
+            })
+        }
     }
 
     /// The caller already matched the legal reply. Both limits begin when that
@@ -139,6 +183,54 @@ mod tests {
     use sekirei_core::{lazy_smp::LAZY_DEFAULT_FLAGS, sfen::move_from_usi, tt::Tt};
 
     #[test]
+    fn missed_reply_reserves_some_soft_time_and_charges_the_join() {
+        let config = SearchConfig {
+            time_limit: Some(Duration::from_millis(1_350)),
+            soft_limit: Some(Duration::from_millis(720)),
+            ..SearchConfig::default()
+        };
+        let spent = Duration::from_millis(60);
+        let missed = restart_config(config, spent, true);
+        let unknown = restart_config(config, spent, false);
+        assert_eq!(missed.time_limit, Some(Duration::from_millis(1_290)));
+        assert_eq!(unknown.time_limit, missed.time_limit);
+        assert_eq!(missed.soft_limit, Some(Duration::from_micros(817_500)));
+        assert_eq!(unknown.soft_limit, Some(Duration::from_millis(660)));
+
+        let hard_only = SearchConfig {
+            soft_limit: None,
+            ..config
+        };
+        assert!(restart_config(hard_only, spent, true).soft_limit.is_none());
+        let expired = restart_config(config, Duration::from_secs(2), true);
+        assert_eq!(expired.time_limit, Some(Duration::ZERO));
+        assert_eq!(expired.soft_limit, Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn only_a_different_legal_prediction_counts_as_a_miss() {
+        let searcher = Arc::new(LazySmpSearcher::new(Tt::new(1), 1));
+        let board = Board::startpos();
+        let history = PositionHistory::initial(board.hash());
+        let predicted = move_from_usi("7g7f", &board).unwrap();
+        let actual = move_from_usi("2g2f", &board).unwrap();
+        // The protocol validates the received move before calling on_reply.
+        for (prediction, expected_miss) in [(None, false), (Some(predicted), true)] {
+            let ponder = Ponder::start(&searcher, &board, &history, prediction, 2);
+            let received_at = Instant::now();
+            let Some(PonderedTurn::Restart {
+                missed_prediction,
+                received_at: recorded,
+            }) = ponder.on_reply(actual, received_at)
+            else {
+                panic!("a different position requires a fresh search");
+            };
+            assert_eq!(missed_prediction, expected_miss);
+            assert_eq!(recorded, received_at);
+        }
+    }
+
+    #[test]
     fn matched_ponder_finishes_the_same_generation_when_the_turn_clock_expires() {
         let tt = Tt::new(1);
         let searcher = Arc::new(LazySmpSearcher::with_flags_and_hash_mb(
@@ -150,11 +242,8 @@ mod tests {
         let mut board = Board::startpos();
         let mut history = PositionHistory::initial(board.hash());
         let predicted = move_from_usi("7g7f", &board).unwrap();
-        let other = move_from_usi("2g2f", &board).unwrap();
         let before = tt.search_count();
         let ponder = Ponder::start(&searcher, &board, &history, Some(predicted), 50);
-        assert!(ponder.matches(predicted));
-        assert!(!ponder.matches(other));
         do_move_with_history(&mut board, &mut history, predicted);
 
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -165,8 +254,15 @@ mod tests {
         assert!(!ponder.thread.as_ref().unwrap().is_finished());
 
         let hit_at = Instant::now() - Duration::from_millis(20);
-        let info = ponder
-            .finish_for_turn(hit_at, Duration::from_millis(10), None)
+        let Some(PonderedTurn::Hit {
+            search,
+            received_at,
+        }) = ponder.on_reply(predicted, hit_at)
+        else {
+            panic!("the legal prediction must match");
+        };
+        let info = search
+            .finish_for_turn(received_at, Duration::from_millis(10), None)
             .expect("clock expiration returns the same worker's result");
         let best = info.best_move.expect("the child position has legal moves");
         assert!(generate_legal_moves(&mut board).contains(&best));

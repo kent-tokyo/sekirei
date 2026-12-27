@@ -1006,7 +1006,7 @@ impl CsaClient {
             resigned: false,
             declared: false,
             pending_kachi_event: false,
-            ponder_hit: None,
+            pondered_turn: None,
             probe_answered: false,
         };
         loop {
@@ -1091,6 +1091,23 @@ impl CsaClient {
         info
     }
 
+    fn search_after_ponder(
+        &self,
+        board: &mut Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        received_at: Instant,
+        missed: bool,
+    ) -> SearchInfo {
+        if missed {
+            sekirei_core::elog!("[csa] ponder prediction missed");
+        }
+        let config = ponder::restart_config(config, received_at.elapsed(), missed);
+        let mut info = self.search_move(board, config, history);
+        info.elapsed = received_at.elapsed();
+        info
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn think_and_send(
         &mut self,
@@ -1101,7 +1118,7 @@ impl CsaClient {
         byoyomi_ms: u64,
         is_fischer: bool,
         moves_to_go: Option<u64>,
-        ponder_hit: Option<(Instant, ponder::Ponder)>,
+        pondered_turn: Option<ponder::PonderedTurn>,
     ) -> io::Result<ThinkResult> {
         let search_side = board.side_to_move;
         if should_declare(
@@ -1144,25 +1161,37 @@ impl CsaClient {
             moves_to_go,
         );
         let budget_ms = time_limit.as_millis();
-        let mut config = SearchConfig {
+        let config = SearchConfig {
             max_depth: self.config.max_depth,
             time_limit: Some(time_limit),
             node_limit: None,
             soft_limit,
             multi_pv: 1,
         };
-        let continued = ponder_hit.and_then(|(received_at, search)| {
-            let info = search.finish_for_turn(received_at, time_limit, soft_limit);
-            if info.is_some() {
-                sekirei_core::elog!("[csa] used the ponder search for the matched reply");
-            } else {
-                let spent = received_at.elapsed();
-                config.time_limit = Some(time_limit.saturating_sub(spent));
-                config.soft_limit = soft_limit.map(|limit| limit.saturating_sub(spent));
+        let info = match pondered_turn {
+            Some(ponder::PonderedTurn::Hit {
+                search,
+                received_at,
+            }) => {
+                if let Some(info) = search.finish_for_turn(received_at, time_limit, soft_limit) {
+                    sekirei_core::elog!("[csa] used the ponder search for the matched reply");
+                    info
+                } else {
+                    self.search_after_ponder(board, config, position_history, received_at, false)
+                }
             }
-            info
-        });
-        let info = continued.unwrap_or_else(|| self.search_move(board, config, position_history));
+            Some(ponder::PonderedTurn::Restart {
+                missed_prediction,
+                received_at,
+            }) => self.search_after_ponder(
+                board,
+                config,
+                position_history,
+                received_at,
+                missed_prediction,
+            ),
+            None => self.search_move(board, config, position_history),
+        };
         if let Some(ponderer) = &mut self.ponderer {
             ponderer.predicted = info.pv.get(1).copied();
         }

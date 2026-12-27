@@ -23,7 +23,7 @@ pub(super) struct Game {
     pub(super) ply_count: usize,
     pub(super) max_moves: Option<usize>,
     pub(super) record: Option<GameRecord>,
-    pub(super) ponder_hit: Option<(Instant, ponder::Ponder)>,
+    pub(super) pondered_turn: Option<ponder::PonderedTurn>,
     pub(super) time_left_ms: u64,
     /// Time we have consumed in this game.
     pub(super) used_ms: u64,
@@ -256,7 +256,7 @@ impl CsaClient {
             increment_or_byoyomi_ms,
             is_fischer,
             our_moves_left(max_moves, game.ply_count),
-            game.ponder_hit.take(),
+            game.pondered_turn.take(),
         )?;
         if let (Some(record), Some(analysis_board)) = (record.as_mut(), analysis_board) {
             record.append_analysis(&analysis_board, our_color, &result);
@@ -598,10 +598,10 @@ impl CsaClient {
                     );
                     self.status_details.last_opponent_move_ms = Some(current_timestamp_ms());
                     self.emit_status(Some("opponent_move"));
-                    if game.ply_count < TOURNAMENT_MAX_PLIES
-                        && ponder.as_ref().is_some_and(|search| search.matches(m))
-                    {
-                        game.ponder_hit = ponder.take().map(|search| (received_at, search));
+                    if game.ply_count < TOURNAMENT_MAX_PLIES {
+                        game.pondered_turn = ponder
+                            .take()
+                            .and_then(|search| search.on_reply(m, received_at));
                     }
                     break;
                 }
