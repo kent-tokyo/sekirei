@@ -523,6 +523,9 @@ search_params! {
     /// after a strong same-side ancestor fail-high. Disabled in check, mate
     /// score ranges, sparse boards and pawn-only material; no default change.
     V2_NMP_PRIOR = 0, 0, 1;
+    /// SEARCH_V2: keep searching when a null probe skips at least eight plies
+    /// into quiescence and returns exactly beta.
+    V2_NMP_Q_TIE = 1, 0, 1;
     /// SEARCH_V2 histories at a new search: forgotten (0), kept (1), or
     /// divided by this value (2..4).
     V2_KEEP = 1, 0, 4;

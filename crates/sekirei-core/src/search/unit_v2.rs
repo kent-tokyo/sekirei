@@ -1405,6 +1405,16 @@ fn v2_lmr_switch_controls_real_search_with_null_move_on_and_off() {
 }
 
 #[test]
+fn borderline_qsearch_null_requires_depth_and_an_exact_beta_tie() {
+    assert!(borderline_qsearch_null(8, 8, -100, -100));
+    assert!(borderline_qsearch_null(10, 11, 100, 100));
+    assert!(!borderline_qsearch_null(7, 10, 100, 100));
+    assert!(!borderline_qsearch_null(8, 7, 100, 100));
+    assert!(!borderline_qsearch_null(8, 8, 101, 100));
+    assert!(!borderline_qsearch_null(8, 8, 99, 100));
+}
+
+#[test]
 fn nmp_null_and_verification_counters_follow_real_search() {
     let nmp = std::thread::Builder::new()
         .stack_size(16 * 1024 * 1024)

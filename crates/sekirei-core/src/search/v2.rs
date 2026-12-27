@@ -699,6 +699,13 @@ impl NmpPvTracker {
     }
 }
 
+/// A quiescence-only null probe at this depth skips too much main search
+/// to accept a score exactly on the cutoff boundary.
+#[inline]
+fn borderline_qsearch_null(depth: i32, reduction: i32, score: i32, beta: i32) -> bool {
+    depth >= 8 && depth <= reduction && score == beta
+}
+
 /// Conservative one-ply correction for the opt-in ancestor NMP experiment.
 /// Sparse boards and pawn-only material avoid the most obvious zugzwang risk;
 /// this guard is not a proof that a position cannot be zugzwang.
@@ -2005,7 +2012,10 @@ fn node(
             if p::V2_NMP_PRIOR() != 0 && !is_decisive(null) && null >= beta + 200 {
                 d.ss[i].prior_nmp_fail_high = d.ss[i].prior_nmp_fail_high.saturating_add(1).min(3);
             }
-            if null >= beta && !is_decisive(null) {
+            if null >= beta
+                && !is_decisive(null)
+                && !(p::V2_NMP_Q_TIE() != 0 && borderline_qsearch_null(depth, r, null, beta))
+            {
                 let verify_from = if p::V2_NMP() == 1 { 6 } else { 16 };
                 if d.nmp_min_ply != 0 || depth < verify_from {
                     if let Some(c) = state.counters() {
