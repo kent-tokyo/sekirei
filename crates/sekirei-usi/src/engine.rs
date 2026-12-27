@@ -937,34 +937,6 @@ impl Engine {
     }
 }
 
-#[cfg(test)]
-mod ponder_tests {
-    use super::*;
-
-    #[test]
-    fn ponderhit_keeps_the_worker_and_generation() {
-        let mut engine = Engine::new(String::new(), None, None);
-        engine.threads = 1;
-        engine.search_mode = SearchMode::Speculative;
-        engine.spec_top_n = 0;
-        engine.rebuild_searcher();
-        engine.go("ponder movetime 50");
-        let worker = engine.search_handle.as_ref().unwrap().thread().id();
-        let generation = engine.search_generation.load(Ordering::Acquire);
-
-        engine.ponderhit();
-        let same_worker = engine
-            .search_handle
-            .as_ref()
-            .map(|worker| worker.thread().id());
-        let same_generation = engine.search_generation.load(Ordering::Acquire);
-        engine.shutdown();
-
-        assert_eq!(same_worker, Some(worker));
-        assert_eq!(same_generation, generation);
-    }
-}
-
 fn print_usi_options() {
     println!("id name {ENGINE_NAME}");
     println!("id author {ENGINE_AUTHOR}");
@@ -1014,4 +986,32 @@ fn print_usi_options() {
     }
     println!("usiok");
     io::stdout().lock().flush().ok();
+}
+
+#[cfg(test)]
+mod ponder_tests {
+    use super::*;
+
+    #[test]
+    fn ponderhit_keeps_the_worker_and_generation() {
+        let mut engine = Engine::new(String::new(), None, None);
+        engine.threads = 1;
+        engine.search_mode = SearchMode::Speculative;
+        engine.spec_top_n = 0;
+        engine.rebuild_searcher();
+        engine.go("ponder movetime 50");
+        let worker = engine.search_handle.as_ref().unwrap().thread().id();
+        let generation = engine.search_generation.load(Ordering::Acquire);
+
+        engine.ponderhit();
+        let same_worker = engine
+            .search_handle
+            .as_ref()
+            .map(|worker| worker.thread().id());
+        let same_generation = engine.search_generation.load(Ordering::Acquire);
+        engine.shutdown();
+
+        assert_eq!(same_worker, Some(worker));
+        assert_eq!(same_generation, generation);
+    }
 }
