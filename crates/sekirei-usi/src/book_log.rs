@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::book::BookCandidate;
 
-pub const POLICY_VERSION: &str = "sekirei-opening-book-policy-v1";
+pub const POLICY_VERSION: &str = "sekirei-opening-book-policy-v2";
 
 #[derive(Debug, Serialize)]
 pub struct DecisionRecord<'a> {
@@ -200,6 +200,7 @@ mod tests {
             confidence: 0.9,
             confidence_pass: true,
             legal: true,
+            perpetual_check_loss: Some(false),
         }];
         logger
             .decision(DecisionContext {
