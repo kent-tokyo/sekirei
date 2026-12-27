@@ -74,6 +74,8 @@ pub struct Searcher {
     /// Lazy SMP can use this to make helpers examine different root moves
     /// before the shared TT has enough information to diversify them.
     pub(super) root_order_offset: usize,
+    /// Nonzero index of a Lazy SMP helper using quiet root diversity.
+    quiet_root_worker: usize,
     /// Use the full root LMR reduction instead of the usual one-ply relief.
     /// Lazy SMP may enable this only for helper workers as an opt-in
     /// experiment; ordinary searches and worker 0 keep the established path.
@@ -161,6 +163,7 @@ impl Searcher {
             countermoves: Arc::new(CountermoveTable::new()),
             depth_skew: 0,
             root_order_offset: 0,
+            quiet_root_worker: 0,
             full_root_lmr: false,
             root_hint: None,
             retirement: None,
@@ -217,6 +220,10 @@ impl Searcher {
     /// feedback replaces this seed after the first completed root search.
     pub fn set_root_order_offset(&mut self, offset: usize) {
         self.root_order_offset = offset;
+    }
+
+    pub(crate) fn set_quiet_root_worker(&mut self, index: usize) {
+        self.quiet_root_worker = index;
     }
 
     /// Remove the usual one-ply root-LMR relief. This crate-private control is
@@ -609,6 +616,11 @@ impl Searcher {
                     root_mate_safety,
                     history,
                     self.root_order_offset,
+                    (self.quiet_root_worker != 0
+                        && depth >= 4
+                        && config.multi_pv.max(1) == 1
+                        && root_move.is_none())
+                    .then(|| self.quiet_root_worker - 1 + iteration as usize),
                     self.full_root_lmr,
                     Some(&mut root_mate_safety_cache),
                     root_hint,

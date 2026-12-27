@@ -323,6 +323,10 @@ pub const LAZY_HELPER_ROOT_LMR: u32 = 4096;
 pub const LAZY_DOMINATED_RETIREMENT: u32 = 8192;
 /// Two-participant root-only cooperative split prototype. Other counts fall back.
 pub const LAZY_ROOT_SPLIT: u32 = 16384;
+/// After the initial passes, let helpers give a different nearby quiet root
+/// alternative the first probe among its peers, keeping the principal move,
+/// the TT move and tactical moves in place.
+pub const LAZY_QUIET_ROOT_DIVERSITY: u32 = 32768;
 /// Default behaviour switches.
 pub const LAZY_DEFAULT_FLAGS: u32 =
     LAZY_PERSISTENT | LAZY_MAIN_STOPS | LAZY_DEPTH_SKEW | LAZY_NO_YBW;
@@ -538,6 +542,9 @@ impl LazySmpSearcher {
         };
         searcher.set_depth_skew(Self::skew(flags, index));
         searcher.set_root_order_offset(Self::root_order_offset(flags, index));
+        if flags & LAZY_QUIET_ROOT_DIVERSITY != 0 {
+            searcher.set_quiet_root_worker(index);
+        }
         searcher.set_full_root_lmr(flags & LAZY_HELPER_ROOT_LMR != 0 && index > 0);
         searcher.set_ybw_split(flags & LAZY_NO_YBW == 0);
         if let Some(root_hint) = root_hint {

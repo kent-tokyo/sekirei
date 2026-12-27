@@ -317,9 +317,17 @@ fn spin_option_parser_enforces_advertised_bounds() {
         ),
         Ok(4111)
     );
+    assert_eq!(
+        parse_spin_option(
+            &["name", "LazyFlags", "value", "32783"],
+            "LazyFlags",
+            LAZY_FLAGS_RANGE,
+        ),
+        Ok(32783)
+    );
     assert!(
         parse_spin_option(
-            &["name", "LazyFlags", "value", "32768"],
+            &["name", "LazyFlags", "value", "65536"],
             "LazyFlags",
             LAZY_FLAGS_RANGE,
         )

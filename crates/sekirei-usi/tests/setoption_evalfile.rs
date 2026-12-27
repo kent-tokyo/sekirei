@@ -211,7 +211,7 @@ fn experimental_search_options_emit_bounded_evidence_and_restore_followup_search
             .iter()
             .any(|line| line == "option name NmpDiagnostics type check default false")
     );
-    assert!(handshake.iter().any(|line| line.contains("option name LazyFlags type spin default 15 min 0 max 32767")));
+    assert!(handshake.iter().any(|line| line.contains("option name LazyFlags type spin default 15 min 0 max 65535")));
     for (threads, flags, expected) in [
         (1, 15, "info string v2_nmp worker 0 "),
         (4, 8207, "info string lazy_smp_retirement worker 0 "),
@@ -853,7 +853,7 @@ fn spin_options_reject_values_outside_the_advertised_ranges() {
         "setoption name Hash value 0",
         "setoption name Threads value 513",
         "setoption name SpecTopN value 513",
-        "setoption name LazyFlags value 32768",
+        "setoption name LazyFlags value 65536",
         "setoption name MoveOverhead value 5001",
         "setoption name IncrementUsePercent value 101",
         "setoption name MultiPV value 257",

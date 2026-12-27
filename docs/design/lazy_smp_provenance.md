@@ -176,6 +176,15 @@ The packed hint carries a 28-bit generation tag. `LazySmpSearcher` serializes
 invocations and joins every helper before beginning the next one, so a tag
 cannot wrap while an older publisher is still live.
 
+**Quiet root diversity (bit 32768).** Once a single-PV helper is reusing an
+earlier root order at depth four or later, it may promote one of the first
+four alternatives behind the principal move. It only reorders the first
+contiguous group of quiet alternatives. The TT move, captures, promotions,
+and potential checks keep their places. The selected alternative depends on
+the helper index and iteration. Worker 0 and the default flags use the
+established order. Evaluate strength using the
+[standard test](../strength_testing.md).
+
 Lifecycle mutations use the same invocation guard. If `reset_abort_flag`,
 `clear_tt`, or `new_search` encounters an active worker group, it first
 requests a cooperative abort and then waits for every worker to join;

@@ -1,6 +1,7 @@
 //! Root-node search.
 
 use super::*;
+use crate::movegen::CheckSquares;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn root_search(
@@ -32,6 +33,7 @@ pub(super) fn root_search(
         root_mate_safety,
         history,
         root_order_offset,
+        None,
         full_root_lmr,
         root_mate_safety_cache,
         root_hint,
@@ -51,6 +53,7 @@ pub(super) fn root_search_with_window(
     root_mate_safety: bool,
     history: &SearchHistory<'_>,
     root_order_offset: usize,
+    quiet_alternative: Option<usize>,
     full_root_lmr: bool,
     root_mate_safety_cache: Option<&mut RootMateSafetyCache>,
     root_hint: Option<RootHintOrder>,
@@ -175,7 +178,11 @@ pub(super) fn root_search_with_window(
     } else {
         ordered
     };
-    let diversified = diversified_root_order(ordered, root_order_offset, reused_iteration_order);
+    let diversified = if reused_iteration_order {
+        quiet_alternative.and_then(|index| promote_quiet_alternative(board, ordered, tt_mv, index))
+    } else {
+        diversified_root_order(ordered, root_order_offset, false)
+    };
     let ordered: &[Move] = diversified.as_deref().unwrap_or(ordered);
     let hinted = apply_root_hint(ordered, root_hint.clone());
     let ordered: &[Move] = hinted.as_deref().unwrap_or(ordered);
@@ -317,6 +324,41 @@ pub(super) fn diversified_root_order(
     let shift = offset % diversified.len();
     diversified.rotate_left(shift);
     Some(diversified)
+}
+
+/// Within the first four alternatives, promote one of the first
+/// contiguous quiet group. Leave the principal move and the TT move in place,
+/// and do not pass a capture, promotion or potential checking move.
+fn promote_quiet_alternative(
+    board: &Board,
+    ordered: &[Move],
+    tt_move: Option<Move>,
+    choice: usize,
+) -> Option<Vec<Move>> {
+    let alternatives = ordered.get(1..ordered.len().min(5))?;
+    let checks = CheckSquares::new(board);
+    let discoverers = crate::movegen::discovered_check_candidates(board);
+    let quiet = |mv: Move| {
+        Some(mv) != tt_move
+            && !mv.promote
+            && board.piece_at(mv.to).is_none()
+            && !checks.gives_direct_check(mv)
+            && !mv.from.is_some_and(|from| discoverers.contains(from))
+    };
+    let first = alternatives.iter().copied().position(quiet)?;
+    let peers = alternatives[first..]
+        .iter()
+        .copied()
+        .take_while(|&mv| quiet(mv))
+        .count();
+    let offset = choice % peers;
+    if offset == 0 {
+        return None;
+    }
+    let mut result = ordered.to_vec();
+    let first = first + 1;
+    result[first..=first + offset].rotate_right(1);
+    Some(result)
 }
 
 #[inline]
@@ -522,5 +564,34 @@ pub(super) fn repetition_score(outcome: RepetitionOutcome, side_to_move: Color, 
             -(MATE_SCORE - ply as i32)
         }
         RepetitionOutcome::PerpetualCheck(_) => MATE_SCORE - ply as i32,
+    }
+}
+
+#[cfg(test)]
+mod quiet_diversity_tests {
+    use super::*;
+    use crate::sfen::move_from_usi;
+
+    #[test]
+    fn keeps_the_pv_tt_move_and_tactics_ahead_of_quiet_alternatives() {
+        let board = Board::from_sfen("4k4/9/9/9/9/6p2/2P3P2/9/4K4 b - 88").unwrap();
+        let moves = ["7g7f", "3g3f", "5i4h", "5i6h", "5i4i", "5i6i"]
+            .map(|usi| move_from_usi(usi, &board).unwrap());
+        assert_eq!(
+            promote_quiet_alternative(&board, &moves, Some(moves[2]), 1).unwrap(),
+            [moves[0], moves[1], moves[2], moves[4], moves[3], moves[5]]
+        );
+        assert!(promote_quiet_alternative(&board, &moves, Some(moves[2]), 0).is_none());
+        assert!(promote_quiet_alternative(&board, &moves[..4], Some(moves[2]), 1).is_none());
+    }
+
+    #[test]
+    fn does_not_pass_a_check_in_the_quiet_group() {
+        let board = Board::from_sfen("4k4/9/9/9/9/9/5R3/9/3K5 b - 88").unwrap();
+        let moves =
+            ["6i6h", "6i7h", "4g5g", "6i7i", "6i5h"].map(|usi| move_from_usi(usi, &board).unwrap());
+        // 4g5g gives a direct rook check, so the group beginning at 6i7h
+        // contains one quiet move and nothing can be promoted across it.
+        assert!(promote_quiet_alternative(&board, &moves, None, 1).is_none());
     }
 }

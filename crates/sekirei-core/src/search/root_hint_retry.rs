@@ -550,6 +550,7 @@ mod tests {
                 false,
                 &history,
                 0,
+                None,
                 false,
                 None,
                 initial_hint,
