@@ -6,13 +6,15 @@ use super::*;
 /// is scaled by the best move's stability (`TM_STAB_MAX` percent after a
 /// change, `TM_STAB_STEP` less per further unchanged iteration, at least
 /// `TM_STAB_MIN`) and raised by a falling score (`drop / TM_DROP_DIV`, at
-/// most half again).
+/// most half again). A narrow gap between exact root leaders may add to
+/// the stability percentage.
 pub(super) fn tm_scaled_soft_expired(
     elapsed: std::time::Duration,
     soft_limit: Option<std::time::Duration>,
     depth: u32,
     stable_iters: u32,
     drop: i32,
+    competition_bonus: i32,
 ) -> bool {
     let Some(soft) = soft_limit else {
         return false;
@@ -23,7 +25,9 @@ pub(super) fn tm_scaled_soft_expired(
     let stab =
         (p::TM_STAB_MAX() - p::TM_STAB_STEP() * stable_iters.min(64) as i32).max(p::TM_STAB_MIN());
     let drop_pct = 100 + (drop.max(0) * 100 / p::TM_DROP_DIV().max(1)).min(50);
-    let limit_ms = soft.as_millis() as u64 * stab.max(1) as u64 / 100 * drop_pct as u64 / 100;
+    let limit_ms = soft.as_millis() as u64 * (stab + competition_bonus).max(1) as u64 / 100
+        * drop_pct as u64
+        / 100;
     elapsed.as_millis() as u64 >= limit_ms
 }
 
@@ -666,6 +670,16 @@ impl Searcher {
         let adaptive_aspiration =
             p::ASP_VOLATILITY() != 0 && config.multi_pv.max(1) == 1 && root_move.is_none();
         let mut score_changes = aspiration::ScoreChanges::default();
+        let gap_limit = if p::TM_MODE() != 0
+            && p::TM_ROOT_GAP_BONUS() != 0
+            && config.soft_limit.is_some()
+            && root_move.is_none()
+            && config.multi_pv.max(1) == 1
+        {
+            p::TM_ROOT_GAP_CP()
+        } else {
+            0
+        };
         let mut retirement_previous = None;
         let mut contribution_previous = [0u64; 2];
         for iteration in 1..=config.max_depth {
@@ -681,6 +695,7 @@ impl Searcher {
             let mut excluded = Vec::new();
             let mut candidates = Vec::new();
             let mut primary = None;
+            let mut leader_gap = None;
             for rank in 1..=requested_lines {
                 let root_hint = self.root_hint.as_ref().and_then(|endpoint| {
                     (endpoint.worker == 0
@@ -726,6 +741,7 @@ impl Searcher {
                     root_hint,
                     adaptive_aspiration.then(|| score_changes.initial_delta(p::ASP_DELTA())),
                     root_hint_context,
+                    (gap_limit > 0 && rank == 1).then_some(&mut leader_gap),
                 );
                 if rank == 1 {
                     primary = Some(candidate);
@@ -860,6 +876,11 @@ impl Searcher {
                         depth,
                         stable_iters,
                         prev_score.map_or(0, |ps| ps - score),
+                        if leader_gap.is_some_and(|gap| gap <= gap_limit) {
+                            p::TM_ROOT_GAP_BONUS()
+                        } else {
+                            0
+                        },
                     )
                 }
             });
