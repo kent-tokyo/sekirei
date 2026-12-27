@@ -165,34 +165,21 @@ impl Budget {
     /// Returns what `should_abort()` would return right after.
     #[inline]
     pub(crate) fn tick(&self) -> bool {
-        let nodes = if let Some(limit) = self.node_limit {
-            // Several searches may tick this budget. Reserve a node and check
-            // the limit in the same atomic operation so a late arrival cannot
-            // count work after the last reservation.
-            let mut count = self.nodes.load(Ordering::Relaxed);
-            while count < limit {
-                let next = count + 1;
-                match self.nodes.compare_exchange_weak(
-                    count,
-                    next,
-                    Ordering::Relaxed,
-                    Ordering::Relaxed,
-                ) {
-                    Ok(_) => {
-                        count = next;
-                        break;
-                    }
-                    Err(actual) => count = actual,
-                }
-            }
-            if count == limit {
-                self.abort.store(true, Ordering::Relaxed);
+        if let Some(parent) = &self.parent
+            && let Some(limit) = parent.node_limit
+        {
+            // Reserve globally before adding to the worker's local count.
+            // This keeps the worker census exact at the shared cutoff.
+            let Some(stopped) = parent.tick_limited(limit) else {
                 return true;
-            }
-            count
-        } else {
-            self.nodes.fetch_add(1, Ordering::Relaxed) + 1
-        };
+            };
+            self.nodes.fetch_add(1, Ordering::Relaxed);
+            return stopped || self.should_abort();
+        }
+        if let Some(limit) = self.node_limit {
+            return self.tick_limited(limit).unwrap_or(true);
+        }
+        let nodes = self.nodes.fetch_add(1, Ordering::Relaxed) + 1;
         if let Some(parent) = &self.parent {
             #[cfg(feature = "tune")]
             if self.batch.is_some() {
@@ -204,13 +191,46 @@ impl Budget {
             }
             return parent.tick() || self.should_abort();
         }
+        self.poll_deadline(nodes);
+        self.should_abort()
+    }
+
+    /// Reserve a node atomically. Once the cap is exhausted, callers
+    /// stop without recording a node against themselves or the parent.
+    #[inline]
+    fn tick_limited(&self, limit: u64) -> Option<bool> {
+        let mut count = self.nodes.load(Ordering::Relaxed);
+        while count < limit {
+            let next = count + 1;
+            match self.nodes.compare_exchange_weak(
+                count,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    if next == limit {
+                        self.abort.store(true, Ordering::Relaxed);
+                        return Some(true);
+                    }
+                    self.poll_deadline(next);
+                    return Some(self.should_abort());
+                }
+                Err(actual) => count = actual,
+            }
+        }
+        self.abort.store(true, Ordering::Relaxed);
+        None
+    }
+
+    #[inline]
+    fn poll_deadline(&self, nodes: u64) {
         if nodes & 0xFFF == 0
             && let Some(lim) = self.time_limit
             && self.start.elapsed() >= lim
         {
             self.abort.store(true, Ordering::Relaxed);
         }
-        self.should_abort()
     }
 
     /// Side-effect-free check for loop/re-entry points that must not double-count
@@ -233,6 +253,8 @@ impl Budget {
             "external_stop"
         } else if self.abort.load(Ordering::Relaxed) {
             "budget"
+        } else if let Some(parent) = &self.parent {
+            parent.abort_reason()
         } else {
             "none"
         }
