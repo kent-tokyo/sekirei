@@ -2,6 +2,30 @@ use super::*;
 use crate::movegen::{generate_legal_captures, generate_legal_moves};
 
 #[test]
+fn tt_move_history_rewards_agreement_and_ages_per_worker() {
+    let mut worker = Data::new();
+    let fresh_worker = Data::new();
+    for _ in 0..3000 {
+        worker.learn_tt_move(true);
+    }
+    assert_eq!(i32::from(worker.tt_move_history), TT_MOVE_HISTORY_LIMIT);
+    assert_eq!(fresh_worker.tt_move_history, 0);
+
+    worker.age_tt_move_history(14);
+    assert_eq!(
+        i32::from(worker.tt_move_history),
+        TT_MOVE_HISTORY_LIMIT * 7 / 8
+    );
+    for _ in 0..3000 {
+        worker.learn_tt_move(false);
+    }
+    assert_eq!(i32::from(worker.tt_move_history), -TT_MOVE_HISTORY_LIMIT);
+
+    worker.clear();
+    assert_eq!(worker.tt_move_history, 0);
+}
+
+#[test]
 fn partial_sort_quiets_orders_the_good_moves_and_keeps_the_rest() {
     let m = generate_legal_moves(&mut Board::startpos())[0];
     let scores = [-9000, 5, -1, 700, -6000, 0, -2999, -3001];

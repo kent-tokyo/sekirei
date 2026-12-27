@@ -689,6 +689,8 @@ search_params! {
     V2_SE_DBL_PV = 250, 0, 800;
     /// SEARCH_V2 double extension margin reduction for a quiet TT move.
     V2_SE_DBL_QUIET = 200, 0, 600;
+    /// SEARCH_V2 maximum double extension margin change from TT move history.
+    V2_SE_DBL_TT_HISTORY = 96, 0, 300;
     /// SEARCH_V2 late-move reduction offset (1/1024 ply), less this per move.
     V2_LMR_MC_BASE = 525, -1000, 2000;
     /// SEARCH_V2 late-move reduction decrease per move number.

@@ -66,6 +66,7 @@ const PT_NB: usize = 2 * PieceKind::COUNT * SQ;
 const FT_NB: usize = 2 * (SQ + 7) * SQ;
 const PAWN_NB: usize = 512;
 const LOW_PLIES: usize = 4;
+const TT_MOVE_HISTORY_LIMIT: i32 = 2048;
 
 /// At the parent move-ordering boundary, correction keys are still valid
 /// after ProbCut has undone its children. In-check nodes have no such keys.
@@ -782,6 +783,8 @@ pub(super) struct Data {
     capt: Vec<i16>,
     pawn: Vec<i16>,
     low: Vec<i16>,
+    // Recent reliability of legal TT moves that were searched by this worker.
+    tt_move_history: i16,
     ss: Vec<Frame>,
     lists: Vec<Vec<Entry>>,
     /// Per ply: quiet moves not yet scored, and losing tactical moves.
@@ -812,6 +815,7 @@ impl Data {
             capt: vec![0; PT_NB * 8],
             pawn: vec![0; PAWN_NB * PT_NB],
             low: vec![0; LOW_PLIES * FT_NB],
+            tt_move_history: 0,
             ss: vec![Frame::EMPTY; MAX_PLY + OFF + 8],
             lists: (0..MAX_PLY + 8).map(|_| Vec::with_capacity(128)).collect(),
             quiet_lists: (0..MAX_PLY + 8).map(|_| Vec::with_capacity(128)).collect(),
@@ -830,6 +834,7 @@ impl Data {
 
     /// Scale every history by `num / 16` (a new search, V2_KEEP 2).
     fn age(&mut self, num: i32) {
+        self.age_tt_move_history(num);
         for t in [
             &mut self.main,
             &mut self.cont,
@@ -844,6 +849,7 @@ impl Data {
     }
 
     fn clear(&mut self) {
+        self.tt_move_history = 0;
         for t in [
             &mut self.main,
             &mut self.cont,
@@ -854,6 +860,26 @@ impl Data {
         ] {
             t.fill(0);
         }
+    }
+
+    fn age_tt_move_history(&mut self, num: i32) {
+        self.tt_move_history = (i32::from(self.tt_move_history) * num / 16) as i16;
+    }
+
+    #[inline]
+    fn learn_tt_move(&mut self, agreed: bool) {
+        // A TT move gets the first search. Start with a 75% agreement prior
+        // so that a few ordinary first-move cutoffs do not imply high trust.
+        gravity(
+            &mut self.tt_move_history,
+            if agreed { 32 } else { -96 },
+            TT_MOVE_HISTORY_LIMIT,
+        );
+    }
+
+    #[inline]
+    fn tt_move_margin_adjustment(&self) -> i32 {
+        i32::from(self.tt_move_history) * p::V2_SE_DBL_TT_HISTORY() / TT_MOVE_HISTORY_LIMIT
     }
 
     /// Index in `corr_cont` of the node at frame `i` (its two previous moves).
@@ -1022,7 +1048,7 @@ fn with_data<R>(state: &SearchState, f: impl FnOnce(&mut Data) -> R) -> R {
             d.nmp_pv.clear();
             match p::V2_KEEP() {
                 0 => d.clear(),
-                1 => {}
+                1 => d.age_tt_move_history(14),
                 k => d.age(16 / k),
             }
             for t in d.low.iter_mut() {
@@ -2614,7 +2640,8 @@ fn node(
             }
             if v < sbeta {
                 let double_margin = p::V2_SE_DBL_PV() * i32::from(pv)
-                    - p::V2_SE_DBL_QUIET() * i32::from(!tt_capture);
+                    - p::V2_SE_DBL_QUIET() * i32::from(!tt_capture)
+                    - d.tt_move_margin_adjustment();
                 let triple_margin = p::V2_SE_TRI_BASE() + p::V2_SE_TRI_PV() * i32::from(pv)
                     - p::V2_SE_TRI_QUIET() * i32::from(!tt_capture)
                     + p::V2_SE_TRI_TTPV() * i32::from(tt_pv);
@@ -2915,6 +2942,13 @@ fn node(
 
     // Learn from the result.
     if let Some(bm) = best_move {
+        // The legal TT candidate was searched first. A fail-low result
+        // leaves best_move empty because the search has only an upper bound.
+        if p::V2_SE_DBL_TT_HISTORY() != 0
+            && let Some(tt) = tt_move
+        {
+            d.learn_tt_move(bm == tt);
+        }
         let bonus = stat_bonus(depth);
         let malus = stat_malus(depth);
         if !is_tactical(board, bm) {
