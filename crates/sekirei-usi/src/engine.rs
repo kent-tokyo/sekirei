@@ -2,6 +2,14 @@
 
 use super::*;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum PonderMiss {
+    #[default]
+    Idle,
+    WaitingForPosition,
+    Confirmed,
+}
+
 pub(crate) struct Engine {
     hash_mb: usize,
     spec_top_n: usize,
@@ -65,6 +73,7 @@ pub(crate) struct Engine {
     ponder_go_args: Option<String>,
     ponder_session: Option<Arc<session::PonderSession>>,
     active_ponder: bool,
+    ponder_miss: PonderMiss,
     // An eligible `go ponder` retains its terminal action until stop/ponderhit.
     pending_declaration: bool,
     declaration_waits_for_stop: bool,
@@ -165,6 +174,7 @@ impl Engine {
             ponder_go_args,
             ponder_session,
             active_ponder,
+            ponder_miss: PonderMiss::Idle,
             pending_declaration,
             declaration_waits_for_stop,
             weight_path,
@@ -578,6 +588,7 @@ impl Engine {
         }
     }
     fn new_game(&mut self) {
+        self.ponder_miss = PonderMiss::Idle;
         invalidate_and_join_inflight_search(
             &self.search_generation,
             &mut self.search_abort,
@@ -599,6 +610,9 @@ impl Engine {
         self.game_counter += 1;
     }
     fn position(&mut self, rest: &str) {
+        let previous_miss = std::mem::take(&mut self.ponder_miss);
+        let predicted_reply = previous_miss == PonderMiss::WaitingForPosition
+            || (self.active_ponder && self.ponder_session.is_some());
         // `position` supersedes the old question at command arrival,
         // not only after the replacement position parses.  Parsing a
         // long move list can take long enough for the old worker to
@@ -616,6 +630,18 @@ impl Engine {
 
         match parse_position_cmd_with_history(rest) {
             Ok((b, history)) => {
+                let same_confirmed_position =
+                    previous_miss == PonderMiss::Confirmed && self.position_history == history;
+                if self.board.ply == b.ply
+                    && (same_confirmed_position
+                        || (predicted_reply
+                            && session::different_reply_to_same_position(
+                                &self.position_history,
+                                &history,
+                            )))
+                {
+                    self.ponder_miss = PonderMiss::Confirmed;
+                }
                 self.board = b;
                 self.position_history = history;
                 // Only gates book lookups (BookMaxPly) -- doesn't need to
@@ -654,6 +680,7 @@ impl Engine {
         }
     }
     fn go(&mut self, rest: &str) {
+        let missed_prediction = std::mem::take(&mut self.ponder_miss) == PonderMiss::Confirmed;
         // Join the previous worker before resetting its reusable abort flag.
         abort_and_join_inflight_search(&mut self.search_abort, &mut self.search_handle);
         self.discard_ponder();
@@ -806,15 +833,42 @@ impl Engine {
             return;
         }
 
-        let config = parse_go(
+        let config = self.turn_search_config(rest, pondering, missed_prediction);
+        self.ponder_session = pondering.then(|| Arc::new(session::PonderSession::default()));
+        self.start_search(config, generation, self.ponder_session.clone());
+    }
+
+    fn turn_search_config(
+        &self,
+        rest: &str,
+        pondering: bool,
+        missed_prediction: bool,
+    ) -> SearchConfig {
+        let mut config = parse_go(
             rest,
             self.board.side_to_move,
             self.move_overhead_ms,
             pondering,
             self.multi_pv,
         );
-        self.ponder_session = pondering.then(|| Arc::new(session::PonderSession::default()));
-        self.start_search(config, generation, self.ponder_session.clone());
+        if missed_prediction
+            && !pondering
+            && self.multi_pv == 1
+            && matches!(
+                self.search_mode,
+                SearchMode::Auto | SearchMode::Speculative | SearchMode::LazySmp
+            )
+            && !rest
+                .split_whitespace()
+                .any(|token| matches!(token, "depth" | "nodes" | "searchmoves"))
+            && let (Some(soft), Some(hard)) = (config.soft_limit, config.time_limit)
+            && soft < hard
+        {
+            // Regain some search time after discarding the predicted branch.
+            // The ordinary hard clock still bounds the turn.
+            config.soft_limit = Some(soft + (hard - soft) / 4);
+        }
+        config
     }
 
     fn start_search(
@@ -872,6 +926,9 @@ impl Engine {
     }
 
     fn stop(&mut self) {
+        if self.active_ponder && self.ponder_session.is_some() {
+            self.ponder_miss = PonderMiss::WaitingForPosition;
+        }
         abort_and_join_inflight_search(&mut self.search_abort, &mut self.search_handle);
         self.active_ponder = false;
         self.ponder_go_args = None;
@@ -924,6 +981,7 @@ impl Engine {
 
     #[cfg_attr(not(feature = "opening-book"), allow(unused_variables))]
     fn gameover(&mut self, rest: &str) {
+        self.ponder_miss = PonderMiss::Idle;
         // The game is over, so no search has an answer left to give. A ponder
         // search has no limits and would otherwise keep running until the next
         // `position` or `usinewgame`.
@@ -1019,5 +1077,66 @@ mod ponder_tests {
 
         assert_eq!(same_worker, Some(worker));
         assert_eq!(same_generation, generation);
+    }
+
+    fn predict_reply(engine: &mut Engine) {
+        engine.position("startpos moves 7g7f 3c3d");
+        engine.ponder_session = Some(Arc::new(session::PonderSession::default()));
+        engine.active_ponder = true;
+    }
+
+    #[test]
+    fn alternate_reply_after_ponder_stop_gets_one_soft_extension() {
+        let mut engine = Engine::new(String::new(), None, None);
+        predict_reply(&mut engine);
+        engine.stop();
+        assert!(engine.ponder_miss == PonderMiss::WaitingForPosition);
+        engine.position("startpos moves 7g7f 8c8d");
+        assert!(engine.ponder_miss == PonderMiss::Confirmed);
+
+        engine.position("startpos moves 7g7f 8c8d");
+        assert!(engine.ponder_miss == PonderMiss::Confirmed);
+
+        let clock = "btime 10000 wtime 10000 binc 600 winc 600 movestogo 20";
+        let ordinary = engine.turn_search_config(clock, false, false);
+        let missed = engine.turn_search_config(clock, false, true);
+        let (soft, hard) = (ordinary.soft_limit.unwrap(), ordinary.time_limit.unwrap());
+        assert_eq!(missed.soft_limit, Some(soft + (hard - soft) / 4));
+        assert_eq!(missed.time_limit, Some(hard));
+
+        for command in ["byoyomi 300", "movetime 300", "infinite"] {
+            let config = engine.turn_search_config(command, false, true);
+            assert!(config.soft_limit.is_none());
+        }
+        let fixed = format!("{clock} depth 5");
+        assert_eq!(
+            engine.turn_search_config(&fixed, false, true).soft_limit,
+            engine.turn_search_config(&fixed, false, false).soft_limit,
+        );
+
+        engine.go("nodes 1");
+        assert!(engine.ponder_miss == PonderMiss::Idle);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn only_an_alternate_reply_to_the_predicted_parent_counts() {
+        let mut engine = Engine::new(String::new(), None, None);
+        for position in [
+            "startpos moves 7g7f 3c3d",
+            "startpos moves 2g2f 8c8d",
+            "startpos moves 7g7f",
+        ] {
+            predict_reply(&mut engine);
+            engine.position(position);
+            assert!(engine.ponder_miss == PonderMiss::Idle);
+        }
+
+        predict_reply(&mut engine);
+        engine.position("startpos moves 7g7f 8c8d");
+        assert!(engine.ponder_miss == PonderMiss::Confirmed);
+        engine.gameover("draw");
+        engine.position("startpos moves 7g7f 8c8d");
+        assert!(engine.ponder_miss == PonderMiss::Idle);
     }
 }
