@@ -548,6 +548,9 @@ fn build_opening_book(
             outcome_grouping: args
                 .book_min_outcomes
                 .map(|_| "csa_black_white_player_labels"),
+            outcome_ranking: args
+                .book_min_outcomes
+                .map(|_| "matched_outcome_difference_v1"),
             max_ply: args.book_max_ply,
             min_count: args.book_min_count,
             output_format: "sekirei-book-jsonl-v2",

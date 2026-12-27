@@ -1310,7 +1310,7 @@ pub(crate) fn print_usage() {
         "  --book-max-rating-gap <points>  Keep only games with two known ratings and at most this gap"
     );
     eprintln!(
-        "  --book-min-outcomes <n>  Filter weaker moves using at least n known outcomes per player pairing"
+        "  --book-min-outcomes <n>  Rank and filter moves using at least n known outcomes per player pairing"
     );
     eprintln!("  --scored <path>     quietset scored JSONL — train only stable samples");
     eprintln!("  --min-stability <f> Minimum stability_score to include (default: 0.85)");

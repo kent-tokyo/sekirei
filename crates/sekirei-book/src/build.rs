@@ -51,7 +51,7 @@ struct Totals {
     trials: f64,
     score_sum: f64,
     scores: f64,
-    by_matchup: HashMap<usize, OutcomeTotals>,
+    by_matchup: BTreeMap<usize, OutcomeTotals>,
 }
 
 #[derive(Default)]
@@ -162,8 +162,9 @@ impl Builder {
     /// known result from an unidentified matchup remains eligible for ranking.
     ///
     /// Uses simultaneous Hoeffding bounds (nominal 95% under independent
-    /// outcomes). Returns the book and the number of actions rejected before
-    /// ordinary ranking and truncation.
+    /// outcomes). Rank the remaining actions by frequency and their
+    /// smoothed score difference against eligible alternatives in the same
+    /// matchup. Returns the book and the number of actions rejected.
     pub fn finish_with_outcome_filter(
         self,
         config: &BuildConfig,
@@ -181,6 +182,7 @@ impl Builder {
         let global_success = ratio(all.successes, all.trials);
         let global_score = ratio(all.score_sum, all.scores);
         let alpha = config.smoothing_alpha;
+        let min_results = min_results.map(|min| min.max(1));
         let shrink = |sum: f64, weight: f64, mean: f64| (sum + alpha * mean) / (weight + alpha);
 
         let mut rejected = 0;
@@ -196,10 +198,14 @@ impl Builder {
                 }
                 // By move, so that the float sums below do not depend on hashing.
                 kept.sort_by(|a, b| a.0.cmp(&b.0));
+                let matched = min_results.map(|min| (min, matchup_totals(&kept, min)));
                 let raw: Vec<f64> = kept
                     .iter()
                     .map(|(_, t)| {
                         let mut score = (1.0 + t.count as f64).ln();
+                        if let Some((min, totals)) = &matched {
+                            return score + 1.0 + matched_score_difference(t, totals, *min, alpha);
+                        }
                         if let Some(mean) = global_success {
                             score += shrink(t.successes, t.trials, mean);
                         }
@@ -231,8 +237,49 @@ impl Builder {
     }
 }
 
+fn matchup_totals(moves: &[(String, Totals)], min_results: u64) -> BTreeMap<usize, OutcomeTotals> {
+    let mut totals = BTreeMap::<usize, OutcomeTotals>::new();
+    for (_, action) in moves {
+        for (&matchup, result) in &action.by_matchup {
+            if result.games >= min_results {
+                let total = totals.entry(matchup).or_default();
+                total.games += result.games;
+                total.credit += result.credit;
+            }
+        }
+    }
+    totals
+}
+
+fn matched_score_difference(
+    action: &Totals,
+    totals: &BTreeMap<usize, OutcomeTotals>,
+    min_results: u64,
+    alpha: f64,
+) -> f64 {
+    let mut difference = 0.0;
+    let mut support = 0.0;
+    for (&matchup, result) in &action.by_matchup {
+        if result.games < min_results {
+            continue;
+        }
+        let total = &totals[&matchup];
+        let other_games = total.games - result.games;
+        if other_games == 0 {
+            continue;
+        }
+        let action_mean = result.credit / result.games as f64;
+        let other_mean = (total.credit - result.credit) / other_games as f64;
+        // The smaller sample limits the support for this comparison,
+        // even if the other move was played very frequently.
+        let weight = result.games.min(other_games) as f64;
+        difference += weight * (action_mean - other_mean);
+        support += weight;
+    }
+    ratio(difference, support + alpha).unwrap_or(0.0)
+}
+
 fn exclude_inferior_actions(moves: &mut Vec<(String, Totals)>, min_results: u64) -> usize {
-    let min_results = min_results.max(1);
     let eligible = moves
         .iter()
         .flat_map(|(_, stats)| stats.by_matchup.values())
@@ -369,6 +416,57 @@ mod tests {
         assert!(actions.contains(&"other_matchup"));
         assert!(!actions.contains(&"weak"));
         assert!((book["s"].iter().map(|action| action.prior).sum::<f64>() - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn matched_ranking_ignores_wins_from_unshared_matchups() {
+        let mut builder = Builder::default();
+        for game in 0..20 {
+            let outcome = |wins| {
+                if game < wins {
+                    Outcome::Success
+                } else {
+                    Outcome::Failure
+                }
+            };
+            builder.add_with_matchup("s", "a", outcome(12), None, 0);
+            builder.add_with_matchup("s", "b", outcome(14), None, 0);
+            builder.add_with_matchup("s", "a", Outcome::Success, None, 1);
+            builder.add_with_matchup("s", "b", Outcome::Failure, None, 2);
+        }
+        let config = BuildConfig {
+            max_actions_per_state: 2,
+            ..CONFIG
+        };
+        let (book, rejected) = builder.finish_with_outcome_filter(&config, 20);
+        let ranked = &book["s"];
+        assert_eq!(rejected, 0);
+        assert_eq!(
+            (ranked[0].action.as_str(), ranked[0].success_rate),
+            ("b", Some(0.35))
+        );
+        assert_eq!(
+            (ranked[1].action.as_str(), ranked[1].success_rate),
+            ("a", Some(0.8))
+        );
+    }
+
+    #[test]
+    fn insufficient_matchup_samples_leave_ranking_to_frequency() {
+        let mut builder = Builder::default();
+        for game in 0..22 {
+            builder.add_with_matchup("s", "common", Outcome::Failure, None, 0);
+            if game < 19 {
+                builder.add_with_matchup("s", "rare", Outcome::Success, None, 0);
+            }
+            if game < 2 {
+                builder.add("s", "rare", Outcome::Success, None);
+            }
+        }
+        let (book, rejected) = builder.finish_with_outcome_filter(&CONFIG, 20);
+        assert_eq!(rejected, 0);
+        assert_eq!(book["s"][0].action, "common");
+        assert_eq!(book["s"][0].count, 22);
     }
 
     #[test]
