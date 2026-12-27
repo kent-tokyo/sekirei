@@ -562,7 +562,21 @@ impl Searcher {
         } else if p::HIST_AGE() < 16 {
             self.history.age(p::HIST_AGE());
         }
-        let state = self.search_state(config);
+        let state = Arc::new(SearchState {
+            tt: self.tt.clone(),
+            budget: Arc::new(Budget::new(
+                config.time_limit,
+                config.node_limit,
+                self.external_abort.clone(),
+            )),
+            killers: KillerTable::new(),
+            history: self.history.clone(),
+            countermoves: self.countermoves.clone(),
+            diagnostics: self.diagnostics.clone(),
+            eval_cache: self.eval_cache.clone(),
+            pruning: self.pruning,
+            retirement: self.retirement.clone(),
+        });
 
         let mut best_move = None;
         let mut best_score = NEG_INF;

@@ -279,7 +279,7 @@ fn play_game(
         } else {
             let sample = args
                 .diagnostics_every
-                .is_some_and(|period| ply % period == 0);
+                .is_some_and(|period| ply.is_multiple_of(period));
             let (info, trace) = if sample {
                 searcher.search_with_history_trace(&mut board, config, &history)
             } else {
