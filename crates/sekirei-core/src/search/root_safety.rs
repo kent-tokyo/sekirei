@@ -288,6 +288,31 @@ mod proof_probe_tests {
     use crate::sfen::move_from_usi;
 
     #[test]
+    fn selective_probe_proves_the_2023_real_game_mate_within_its_budget() {
+        // The 2023 real-game position reported in issue #280.
+        let sfen = "l5snk/5BgLp/p2pp1gpP/2p2p1nN/4P1S2/2sB1Pl2/P2P2RP1/3S5/L+rG2K3 b G2Pn3p 97";
+        let board = Board::from_sfen(sfen).unwrap();
+        let history = PositionHistory::initial(board.hash());
+        let stop = Arc::new(AtomicBool::new(false));
+        let budget = Budget::new(None, Some(1_024), stop.clone());
+
+        let line = selective_mate_probe(&budget, &board, &history, None, stop)
+            .expect("bounded proof should recover the reported mate");
+        assert_eq!(line.first(), Some(&move_from_usi("2b2a+", &board).unwrap()));
+        assert_eq!(line.len(), 13);
+        assert!((1..=512).contains(&budget.nodes()));
+
+        let mut replay = board.clone();
+        for mv in line {
+            assert!(MoveBuffer::legal(&mut replay).as_slice().contains(&mv));
+            replay.do_move(mv);
+        }
+        assert!(is_in_check(&replay, replay.side_to_move));
+        assert!(MoveBuffer::legal(&mut replay).is_empty());
+        assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+    }
+
+    #[test]
     fn selective_probe_respects_budget_and_returns_a_replayed_mate() {
         let board = Board::from_sfen("3pkp3/9/4P4/9/9/9/9/9/4K4 b G 97").unwrap();
         let before = board.hash();
