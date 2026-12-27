@@ -984,13 +984,17 @@ fn select_worker_index(results: &[SearchInfo], flags: u32) -> usize {
             }
         })
     } else {
+        // If nobody produced a move, preserve the depth/score ordering used
+        // for terminal results, including the vote policy's fallback here.
+        let no_moves = results.iter().all(|result| result.best_move.is_none());
         let key = |result: &SearchInfo| {
             // A deeper aborted pass can change the move without changing the
             // completed score or PV. Use that score only for its own move.
-            let completed_move_score = (result.depth > 0
-                && result.completed_bound == SearchBound::Exact
-                && result.best_move.is_some()
-                && result.pv.first().copied() == result.best_move)
+            let completed_move_score = (no_moves
+                || (result.depth > 0
+                    && result.completed_bound == SearchBound::Exact
+                    && result.best_move.is_some()
+                    && result.pv.first().copied() == result.best_move))
                 .then_some(result.score);
             (
                 result.depth,
