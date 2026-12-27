@@ -86,6 +86,48 @@ pub struct Searcher {
 }
 
 impl Searcher {
+    /// Install an optional move-order model before this searcher first runs.
+    pub fn set_quiet_order_model(&self, model: Arc<quiet_order::QuietOrderModel>) {
+        assert!(
+            self.history.quiet_order.set(model).is_ok(),
+            "quiet-order model already set"
+        );
+    }
+
+    /// Inspect quiet moves and their scores before the first V2 root sort.
+    ///
+    /// Use this with a separate searcher to avoid visiting the caller's
+    /// history and replacement-table state during dataset generation.
+    pub fn initial_v2_quiet_scores(&self, board: &mut Board) -> Vec<(Move, i32)> {
+        let state = Arc::new(SearchState {
+            tt: self.tt.clone(),
+            budget: Arc::new(Budget::new(None, None, self.external_abort.clone())),
+            killers: KillerTable::new(),
+            history: self.history.clone(),
+            countermoves: self.countermoves.clone(),
+            diagnostics: None,
+            eval_cache: None,
+            pruning: self.pruning,
+            retirement: None,
+        });
+        let mut moves = MoveBuffer::legal(board);
+        order_moves_in_place(
+            board,
+            moves.as_mut_list().as_mut_slice(),
+            None,
+            state.killers.get(0),
+            None,
+            ContMoves::default(),
+            &state.history,
+            board.side_to_move,
+            None,
+        );
+        v2::root_keys(&state, board, moves.as_slice(), None)
+            .into_iter()
+            .filter_map(|(key, mv)| (!v2::is_tactical(board, mv)).then_some((mv, key)))
+            .collect()
+    }
+
     /// Create a searcher backed by the given shared transposition table.
     pub fn new(tt: Arc<Tt>) -> Self {
         Self::with_abort_flag(tt, Arc::new(AtomicBool::new(false)))

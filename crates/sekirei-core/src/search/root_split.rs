@@ -1873,7 +1873,13 @@ fn participant_state(
         history: if let Some(helper) = helper {
             helper
                 .history
-                .get_or_init(|| Arc::new(HistoryTable::new()))
+                .get_or_init(|| {
+                    let history = HistoryTable::new();
+                    if let Some(model) = state.history.quiet_order.get() {
+                        let _ = history.quiet_order.set(model.clone());
+                    }
+                    Arc::new(history)
+                })
                 .clone()
         } else {
             state.history.clone()
