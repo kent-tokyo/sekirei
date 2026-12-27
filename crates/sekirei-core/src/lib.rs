@@ -1247,9 +1247,10 @@ mod tests {
             mv: None,
         };
         tt.store(hash, entry);
-        tt.store(hash, entry);
+        tt.store(hash, TtEntry { score: 11, ..entry });
         tt.store(hash, TtEntry { depth: 3, ..entry });
 
+        assert_eq!(tt.probe(hash).unwrap().score, 11);
         let snapshot = stats.snapshot();
         assert_eq!(snapshot.attempted, 3);
         assert_eq!(snapshot.committed, 2);
