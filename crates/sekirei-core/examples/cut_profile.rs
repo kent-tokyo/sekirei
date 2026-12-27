@@ -11,7 +11,8 @@
 //! fresh single-thread search to `depth`. `NAME=value` sets search parameters
 //! (tune builds). Prints the share of cutoffs by the position of the cutoff
 //! move (quiet and other cutoff moves), fail-low nodes and total nodes.
-//! Diagnostics only.
+//! A build with the tune feature also counts the first pruning reason for
+//! each rejected move in the V2 move loop. Diagnostics only.
 
 use sekirei_core::halfkp;
 use sekirei_core::nnue::load_evaluator;
@@ -75,6 +76,8 @@ fn main() {
     let mut rs = [0u64; 3];
     let mut stages = [0u64; 4];
     let mut ex = [0u64; 8];
+    #[cfg(feature = "tune")]
+    let mut move_pruning = [0u64; 6];
     let mut chk = [0u64; 2];
     let mut table = [[0u64; 9]; 17];
     let mut fail_low = 0u64;
@@ -135,6 +138,13 @@ fn main() {
         for i in 0..3 {
             rs[i] += r3[i];
         }
+        #[cfg(feature = "tune")]
+        for (total, count) in move_pruning
+            .iter_mut()
+            .zip(diagnostics.v2_move_pruning_counts())
+        {
+            *total += count;
+        }
         let s4 = diagnostics.move_stage_counts();
         for i in 0..4 {
             stages[i] += s4[i];
@@ -193,8 +203,20 @@ fn main() {
         "1", "2", "3", "4", "5-6", "7-8", "9-12", "13-16", "17-32", "33+",
     ];
     if json {
+        #[cfg(feature = "tune")]
+        let pruning = format!(
+            ",\"v2_move_pruning\":{{\"late_move\":{},\"tactical_futility\":{},\"tactical_see\":{},\"quiet_history\":{},\"quiet_futility\":{},\"quiet_see\":{}}}",
+            move_pruning[0],
+            move_pruning[1],
+            move_pruning[2],
+            move_pruning[3],
+            move_pruning[4],
+            move_pruning[5],
+        );
+        #[cfg(not(feature = "tune"))]
+        let pruning = "";
         println!(
-            "{{\"schema\":\"sekirei.search-tree-profile.v1\",\"evaluator\":\"{evaluator}\",\"positions\":{},\"depth\":{depth},\"elapsed_ns\":{elapsed_ns},\"decisions\":{:?},\"nodes\":{nodes},\"alpha_beta_calls\":{ab},\"quiescence_calls\":{qs},\"static_evaluations\":{evals},\"cutoffs\":{total},\"fail_low_nodes\":{fail_low},\"loop_nodes\":{:?},\"pv_calls\":{pv_calls},\"loop_by_window\":{:?},\"searched_by_window\":{:?},\"research\":{:?},\"move_stages\":{:?},\"searched_checks\":{:?},\"exits\":{:?},\"qsearch\":{:?},\"depth_table\":{:?},\"cut_histogram\":{:?},\"move_kinds\":{:?},\"v2_nodes\":{:?},\"tt_probes\":{:?},\"tt_quiet_cut\":{:?}}}",
+            "{{\"schema\":\"sekirei.search-tree-profile.v1\",\"evaluator\":\"{evaluator}\",\"positions\":{},\"depth\":{depth},\"elapsed_ns\":{elapsed_ns},\"decisions\":{:?},\"nodes\":{nodes},\"alpha_beta_calls\":{ab},\"quiescence_calls\":{qs},\"static_evaluations\":{evals},\"cutoffs\":{total},\"fail_low_nodes\":{fail_low},\"loop_nodes\":{:?},\"pv_calls\":{pv_calls},\"loop_by_window\":{:?},\"searched_by_window\":{:?},\"research\":{:?},\"move_stages\":{:?},\"searched_checks\":{:?},\"exits\":{:?},\"qsearch\":{:?},\"depth_table\":{:?},\"cut_histogram\":{:?},\"move_kinds\":{:?},\"v2_nodes\":{:?},\"tt_probes\":{:?},\"tt_quiet_cut\":{:?}{pruning}}}",
             positions.len(),
             decisions,
             loops,
@@ -241,6 +263,16 @@ fn main() {
     println!(
         "move stages: quiet entered {} skipped {} quiets scored {} losing tacticals entered {}",
         stages[0], stages[1], stages[2], stages[3]
+    );
+    #[cfg(feature = "tune")]
+    println!(
+        "V2 moves pruned: late move {}, tactical futility {}, tactical SEE {}, quiet history {}, quiet futility {}, quiet SEE {}",
+        move_pruning[0],
+        move_pruning[1],
+        move_pruning[2],
+        move_pruning[3],
+        move_pruning[4],
+        move_pruning[5]
     );
     let np = positions.len() as u64;
     println!(

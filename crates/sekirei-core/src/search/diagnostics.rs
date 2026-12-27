@@ -84,6 +84,8 @@ pub struct SearchDiagnostics {
     /// mate in one, reverse futility, razoring, ProbCut, null move cutoff,
     /// and null-move searches that did not cut.
     pub(super) exits: [AtomicU64; 8],
+    #[cfg(feature = "tune")]
+    v2_move_pruning: [AtomicU64; 6],
     /// Main-search calls by remaining depth (1..=16, deeper in 16): calls,
     /// TT cutoffs, razoring, reverse futility, null-move cutoffs, ProbCut,
     /// mate in one, loop nodes, and moves searched at loop nodes.
@@ -109,6 +111,16 @@ pub struct SearchDiagnostics {
     pub(super) tt_reuse: Option<TtReuseObserver>,
     pub(super) qsearch_samples: Option<eval_samples::Samples>,
     pub(super) root_child_eval_samples: Option<eval_samples::RootChildSamples>,
+}
+
+#[cfg(feature = "tune")]
+pub(super) enum V2MovePruning {
+    LateMove,
+    TacticalFutility,
+    TacticalSee,
+    QuietHistory,
+    QuietFutility,
+    QuietSee,
 }
 
 pub(super) const WORK_SAMPLE_LOG2: u32 = 8;
@@ -669,6 +681,8 @@ impl SearchDiagnostics {
             searched_checks: std::array::from_fn(|_| AtomicU64::new(0)),
             research: std::array::from_fn(|_| AtomicU64::new(0)),
             exits: std::array::from_fn(|_| AtomicU64::new(0)),
+            #[cfg(feature = "tune")]
+            v2_move_pruning: std::array::from_fn(|_| AtomicU64::new(0)),
             by_depth: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
             fail_low_nodes: AtomicU64::new(0),
             move_stages: std::array::from_fn(|_| AtomicU64::new(0)),
@@ -739,6 +753,21 @@ impl SearchDiagnostics {
     #[inline]
     pub(super) fn at_depth(&self, depth: u32, k: usize) {
         self.by_depth[(depth as usize).min(16)][k].fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Counts of generated V2 moves by their first rejection reason: late
+    /// move, tactical futility, tactical SEE, quiet history, quiet futility,
+    /// and quiet SEE. See [Self::move_stage_counts] for quiet stages skipped
+    /// before move generation.
+    #[cfg(feature = "tune")]
+    pub fn v2_move_pruning_counts(&self) -> [u64; 6] {
+        std::array::from_fn(|i| self.v2_move_pruning[i].load(Ordering::Relaxed))
+    }
+
+    #[inline]
+    #[cfg(feature = "tune")]
+    pub(super) fn record_v2_move_pruning(&self, reason: V2MovePruning, count: u64) {
+        self.v2_move_pruning[reason as usize].fetch_add(count, Ordering::Relaxed);
     }
 
     /// Main-search outcomes by remaining depth (see the `by_depth` field).
