@@ -114,7 +114,7 @@ adds a bounded correction to the loaded HalfKP score. Fit the table using
 own-engine exact deeper labels, with separate games for training and validation.
 
 ```sh
-cargo build --locked --release -p sekirei-core --features king-zone --example king_zone_samples --example cut_profile
+cargo build --locked --release -p sekirei-core --features king-zone --example king_zone_samples --example halfkp_bench
 target/release/examples/king_zone_samples "$R9" train-positions.tsv > train-zone.tsv
 target/release/examples/king_zone_samples "$R9" validation-positions.tsv > validation-zone.tsv
 python3 scripts/train_king_zone.py --train train-zone.tsv \
@@ -122,10 +122,15 @@ python3 scripts/train_king_zone.py --train train-zone.tsv \
 cargo build --locked --release -p sekirei --features king-zone
 ```
 
-For the Mac profile, run `cut_profile` on the same positions with and without
-`CP_KING_ZONE=/path/to/king-zone.txt`. Compare elapsed time, nodes per second,
-and peak memory (for example using macOS `/usr/bin/time -l`). Both runs use the
-same HalfKP weights. For timed paired testing, supply the table through
+```sh
+python3 scripts/profile_king_zone.py --binary target/release/examples/halfkp_bench \
+  --eval-file "$R9" --model king-zone.txt
+```
+
+This checks the published r9 weights and runs the same position and move
+workload with the residual enabled and disabled. The report includes inference
+time, make/unmake time, and peak resident memory. For timed paired testing,
+supply the table through
 `--option1 KingZoneFile=/path/to/king-zone.txt` and use the same `EvalFile` on
 both arms. The validation error is diagnostic. Apply the standard SPRT before
 adopting the evaluator.

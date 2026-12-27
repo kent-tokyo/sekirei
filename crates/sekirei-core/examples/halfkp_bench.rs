@@ -1,7 +1,7 @@
 //! Fixed-input HalfKP cost probe.
 //!
 //! ```text
-//! halfkp_bench <nn.bin> [positions] [seed]
+//! halfkp_bench <nn.bin> [positions] [seed] [fv_scale] [--json]
 //! ```
 //!
 //! Reports three component timings on a deterministic position set:
@@ -9,6 +9,7 @@
 //! rebuild), and `move` (incremental do_move + undo_move per legal move).
 //! A checksum of all scores guards against accidental output changes. These
 //! are component diagnostics, not engine-speed or strength claims.
+//! A `king-zone` build can load a residual via `CP_KING_ZONE`.
 
 use sekirei_core::board::Board;
 use sekirei_core::eval::evaluate;
@@ -20,15 +21,35 @@ use std::path::Path;
 use std::time::Instant;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let json = args.iter().any(|arg| arg == "--json");
+    args.retain(|arg| arg != "--json");
     let path = args
         .first()
-        .expect("usage: halfkp_bench <nn.bin> [positions] [seed]");
+        .expect("usage: halfkp_bench <nn.bin> [positions] [seed] [fv_scale] [--json]");
     let count: usize = args.get(1).map_or(4_000, |s| s.parse().unwrap());
     let seed: u64 = args.get(2).map_or(1, |s| s.parse().unwrap());
+    assert!(count > 0, "positions must be positive");
+    if let Some(scale) = args.get(3) {
+        halfkp::set_fv_scale(scale.parse().unwrap()).expect("invalid FV_SCALE");
+    }
     assert_eq!(
         load_evaluator(Path::new(path)).expect("load"),
         EvalFileFormat::HalfKp
+    );
+    let king_zone = std::env::var_os("CP_KING_ZONE");
+    #[cfg(feature = "king-zone")]
+    if let Some(path) = &king_zone {
+        let text = std::fs::read_to_string(path).expect("read king-zone table");
+        sekirei_core::king_zone::KingZoneWeights::parse(&text)
+            .expect("parse king-zone table")
+            .install()
+            .expect("install king-zone table");
+    }
+    #[cfg(not(feature = "king-zone"))]
+    assert!(
+        king_zone.is_none(),
+        "CP_KING_ZONE requires --features king-zone"
     );
     let net = halfkp::active_network().unwrap();
     let boards = positions(count, seed);
@@ -45,16 +66,18 @@ fn main() {
     let forward_ns = start.elapsed().as_nanos() as f64 / (reps * boards.len()) as f64;
 
     // raw network only.
+    let mut raw_checksum = 0i64;
     let start = Instant::now();
     for _ in 0..reps {
         for b in &boards {
             let us = b.side_to_move.index();
-            checksum = checksum.wrapping_add(i64::from(black_box(
+            raw_checksum = raw_checksum.wrapping_add(i64::from(black_box(
                 net.forward(black_box(&b.hkp.values[us]), &b.hkp.values[1 - us]),
             )));
         }
     }
     let raw_ns = start.elapsed().as_nanos() as f64 / (reps * boards.len()) as f64;
+    checksum = checksum.wrapping_add(raw_checksum);
     let zero_inputs: usize = boards
         .iter()
         .map(|b| b.hkp.values.iter().flatten().filter(|&&v| v <= 0).count())
@@ -91,8 +114,8 @@ fn main() {
     );
 
     // refresh: full two-perspective rebuild.
-    let start = Instant::now();
     let mut scratch = boards.clone();
+    let start = Instant::now();
     for _ in 0..reps {
         for b in &mut scratch {
             b.refresh_acc();
@@ -126,12 +149,30 @@ fn main() {
     for (b, moves) in &mut work {
         for &m in moves.iter() {
             let t = b.do_move_for_search(m);
+            b.materialize_hkp();
             checksum = checksum.wrapping_add(i64::from(evaluate(b)));
             b.undo_move_for_search(t);
         }
     }
     let move_eval_ns = start.elapsed().as_nanos() as f64 / total_moves as f64;
 
+    if json {
+        let mut workload_checksum = 0u64;
+        for (board, moves) in &work {
+            workload_checksum = workload_checksum.rotate_left(7) ^ board.hash();
+            for mv in moves {
+                workload_checksum = workload_checksum.rotate_left(7) ^ u64::from(mv.raw());
+            }
+        }
+        println!(
+            "{{\"schema\":\"sekirei.halfkp-cost.v1\",\"positions\":{},\"moves\":{total_moves},\"seed\":{seed},\"fv_scale\":{},\"king_zone\":{},\"board_bytes\":{},\"forward_ns\":{forward_ns},\"raw_forward_ns\":{raw_ns},\"refresh_ns\":{refresh_ns},\"move_ns\":{move_ns},\"move_eval_ns\":{move_eval_ns},\"raw_checksum\":{raw_checksum},\"workload_checksum\":{workload_checksum},\"score_checksum\":{checksum}}}",
+            boards.len(),
+            halfkp::fv_scale(),
+            king_zone.is_some(),
+            std::mem::size_of::<Board>()
+        );
+        return;
+    }
     println!(
         "positions={} moves={} forward_ns={forward_ns:.1} refresh_ns={refresh_ns:.1} move_ns={move_ns:.1} move_eval_ns={move_eval_ns:.1} checksum={checksum}",
         boards.len(),
