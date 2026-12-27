@@ -250,6 +250,8 @@ impl Budget {
             "external_stop"
         } else if self.abort.load(Ordering::Relaxed) {
             "budget"
+        } else if let Some(parent) = &self.parent {
+            parent.abort_reason()
         } else {
             "none"
         }

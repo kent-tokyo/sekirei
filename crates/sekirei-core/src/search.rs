@@ -154,8 +154,9 @@ pub struct SearchConfig {
     pub max_depth: u32,
     /// Hard time budget; the search aborts as soon as this elapses.
     pub time_limit: Option<Duration>,
-    /// Hard node budget; unlike a wall-clock limit, this is reproducible for
-    /// deterministic single-thread searches.
+    /// Hard node budget for the search. Lazy SMP shares it among workers.
+    /// Unlike a wall-clock limit, this is reproducible for deterministic
+    /// single-thread searches.
     pub node_limit: Option<u64>,
     /// Soft limit: exit after completing a depth if elapsed >= soft_limit and bestmove is stable.
     pub soft_limit: Option<Duration>,
@@ -262,9 +263,10 @@ pub struct MultiPvIteration {
 }
 
 #[derive(Default)]
-struct SearchTraces<'a> {
+struct SearchInvocation<'a> {
     iterations: Option<&'a mut Vec<SearchIteration>>,
     multi_pv: Option<&'a mut Vec<MultiPvIteration>>,
+    budget: Option<Arc<Budget>>,
 }
 
 /// Result for one explicitly requested root move in a diagnostic comparison.

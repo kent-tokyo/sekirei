@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::board::Board;
+use crate::budget::Budget;
 use crate::search::{
     AspirationSnapshot, CooperativeRootStats, CooperativeRootWaitStats, HelperRetirement,
     NmpSnapshot, RootHintChannel, SearchConfig, SearchDiagnostics, SearchDiagnosticsSnapshot,
@@ -639,7 +640,7 @@ impl LazySmpSearcher {
         self.tt.probe(hash).and_then(|entry| entry.mv)
     }
 
-    /// Search independent copies of `board` concurrently.
+    /// Search independent copies of `board` concurrently, sharing any node cap.
     ///
     /// Uses the current Rayon pool. Configure its worker stack with
     /// [`crate::search::RECURSIVE_SEARCH_STACK_BYTES`] for the supported recursive
@@ -742,6 +743,42 @@ impl LazySmpSearcher {
         let cooperative =
             (self.workers == 2 || multi) && self.flags & LAZY_ROOT_SPLIT != 0 && self.share_tt;
         let participants = if cooperative { 1 } else { self.workers };
+        let shared_budget = config.node_limit.filter(|_| participants > 1).map(|limit| {
+            Arc::new(Budget::new(
+                config.time_limit,
+                Some(limit),
+                self.external_abort.clone(),
+            ))
+        });
+        let search_worker = |searcher: &Searcher, worker_board: &mut Board| {
+            if cooperative {
+                let (info, stats, wait_stats) = if multi {
+                    searcher.search_cooperative_root_group_with_history_and_wait_stats(
+                        worker_board,
+                        config,
+                        history,
+                        self.workers,
+                    )
+                } else {
+                    searcher.search_cooperative_root_with_history_and_wait_stats(
+                        worker_board,
+                        config,
+                        history,
+                    )
+                };
+                let _ = split_stats.set((stats, wait_stats));
+                info
+            } else if let Some(parent) = &shared_budget {
+                searcher.search_with_history_and_shared_budget(
+                    worker_board,
+                    config,
+                    history,
+                    parent,
+                )
+            } else {
+                searcher.search_with_history(worker_board, config, history)
+            }
+        };
         let results: Vec<(
             SearchInfo,
             Option<(SearchDiagnosticsSnapshot, TtReuseSnapshot)>,
@@ -753,26 +790,7 @@ impl LazySmpSearcher {
                 let before =
                     diagnostics.map(|observer| (observer.snapshot(), observer.tt_reuse_snapshot()));
                 let info = if let Some(searcher) = self.persistent.get(index) {
-                    if cooperative {
-                        let (info, stats, wait_stats) = if multi {
-                            searcher.search_cooperative_root_group_with_history_and_wait_stats(
-                                &mut worker_board,
-                                config,
-                                history,
-                                self.workers,
-                            )
-                        } else {
-                            searcher.search_cooperative_root_with_history_and_wait_stats(
-                                &mut worker_board,
-                                config,
-                                history,
-                            )
-                        };
-                        let _ = split_stats.set((stats, wait_stats));
-                        info
-                    } else {
-                        searcher.search_with_history(&mut worker_board, config, history)
-                    }
+                    search_worker(searcher, &mut worker_board)
                 } else {
                     let worker_tt = if self.share_tt {
                         self.tt.clone()
@@ -790,28 +808,15 @@ impl LazySmpSearcher {
                     if let Some(channel) = &self.retirement {
                         searcher.set_retirement(channel.clone(), index);
                     }
-                    if cooperative {
-                        let (info, stats, wait_stats) = if multi {
-                            searcher.search_cooperative_root_group_with_history_and_wait_stats(
-                                &mut worker_board,
-                                config,
-                                history,
-                                self.workers,
-                            )
-                        } else {
-                            searcher.search_cooperative_root_with_history_and_wait_stats(
-                                &mut worker_board,
-                                config,
-                                history,
-                            )
-                        };
-                        let _ = split_stats.set((stats, wait_stats));
-                        info
-                    } else {
-                        searcher.search_with_history(&mut worker_board, config, history)
-                    }
+                    search_worker(&searcher, &mut worker_board)
                 };
-                if index == 0 && self.workers > 1 && self.flags & LAZY_MAIN_STOPS != 0 {
+                if index == 0
+                    && self.workers > 1
+                    && self.flags & LAZY_MAIN_STOPS != 0
+                    && shared_budget
+                        .as_ref()
+                        .is_none_or(|budget| !budget.should_abort())
+                {
                     // The main worker owns time management; helpers stop with it.
                     self.external_abort
                         .store(true, std::sync::atomic::Ordering::Relaxed);
