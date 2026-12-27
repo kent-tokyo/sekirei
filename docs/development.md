@@ -50,7 +50,7 @@ cargo run --release --locked -p sekirei-core --features tune --example cut_profi
   "$R6" positions.usi 20 12 24 --json
 ```
 
-この例では最大20局面を深さ12、尺度24で読みます。LMPで静かな手の生成段階を省略した
+この例では最大20局面を深さ12、尺度24で読みます。LMPで静かな手を生成する前に段階を省略した
 ノードは`move_stages`に集計され、手単位の`v2_move_pruning`には含まれません。
 枝刈りの調査にはカウンターを使い、棋力は標準の対局試験で判定します。
 

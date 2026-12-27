@@ -755,10 +755,10 @@ impl SearchDiagnostics {
         self.by_depth[(depth as usize).min(16)][k].fetch_add(1, Ordering::Relaxed);
     }
 
-    /// V2 moves rejected inside the move loop, by the first rule that rejected
-    /// them: late move, tactical futility, tactical SEE, quiet history, quiet
-    /// futility, and quiet SEE. Skipped quiet stages are counted separately by
-    /// [Self::move_stage_counts].
+    /// Counts of generated V2 moves by their first rejection reason: late
+    /// move, tactical futility, tactical SEE, quiet history, quiet futility,
+    /// and quiet SEE. See [Self::move_stage_counts] for quiet stages skipped
+    /// before move generation.
     #[cfg(feature = "tune")]
     pub fn v2_move_pruning_counts(&self) -> [u64; 6] {
         std::array::from_fn(|i| self.v2_move_pruning[i].load(Ordering::Relaxed))
@@ -766,8 +766,8 @@ impl SearchDiagnostics {
 
     #[inline]
     #[cfg(feature = "tune")]
-    pub(super) fn record_v2_move_pruning(&self, reason: V2MovePruning) {
-        self.v2_move_pruning[reason as usize].fetch_add(1, Ordering::Relaxed);
+    pub(super) fn record_v2_move_pruning(&self, reason: V2MovePruning, count: u64) {
+        self.v2_move_pruning[reason as usize].fetch_add(count, Ordering::Relaxed);
     }
 
     /// Main-search outcomes by remaining depth (see the `by_depth` field).

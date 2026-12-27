@@ -2293,6 +2293,10 @@ fn node(
                 };
                 move_count += n as u32;
                 d.ss[i].move_count = move_count;
+                #[cfg(feature = "tune")]
+                if let Some(c) = state.counters() {
+                    c.record_v2_move_pruning(V2MovePruning::LateMove, n as u64);
+                }
                 idx = quiet_end;
                 continue;
             }
@@ -2358,6 +2362,8 @@ fn node(
                                 skip_quiets = true;
                                 if let Some(c) = state.counters() {
                                     c.move_stages[1].fetch_add(1, Ordering::Relaxed);
+                                    #[cfg(feature = "tune")]
+                                    c.record_v2_move_pruning(V2MovePruning::LateMove, u64::from(n));
                                 }
                             }
                             continue;
@@ -2468,7 +2474,7 @@ fn node(
             if !tactical && skip_quiets {
                 #[cfg(feature = "tune")]
                 if let Some(c) = state.counters() {
-                    c.record_v2_move_pruning(V2MovePruning::LateMove);
+                    c.record_v2_move_pruning(V2MovePruning::LateMove, 1);
                 }
                 continue;
             }
@@ -2546,7 +2552,7 @@ fn node(
                     if fut <= alpha {
                         #[cfg(feature = "tune")]
                         if let Some(c) = state.counters() {
-                            c.record_v2_move_pruning(V2MovePruning::TacticalFutility);
+                            c.record_v2_move_pruning(V2MovePruning::TacticalFutility, 1);
                         }
                         continue;
                     }
@@ -2558,7 +2564,7 @@ fn node(
                 {
                     #[cfg(feature = "tune")]
                     if let Some(c) = state.counters() {
-                        c.record_v2_move_pruning(V2MovePruning::TacticalSee);
+                        c.record_v2_move_pruning(V2MovePruning::TacticalSee, 1);
                     }
                     continue;
                 }
@@ -2571,7 +2577,7 @@ fn node(
                 if h < -p::V2_HIST_PRUNE() * depth {
                     #[cfg(feature = "tune")]
                     if let Some(c) = state.counters() {
-                        c.record_v2_move_pruning(V2MovePruning::QuietHistory);
+                        c.record_v2_move_pruning(V2MovePruning::QuietHistory, 1);
                     }
                     continue;
                 }
@@ -2591,7 +2597,7 @@ fn node(
                         }
                         #[cfg(feature = "tune")]
                         if let Some(c) = state.counters() {
-                            c.record_v2_move_pruning(V2MovePruning::QuietFutility);
+                            c.record_v2_move_pruning(V2MovePruning::QuietFutility, 1);
                         }
                         continue;
                     }
@@ -2600,7 +2606,7 @@ fn node(
                 if see_below(board, -p::V2_SEE_Q() * ld * ld) {
                     #[cfg(feature = "tune")]
                     if let Some(c) = state.counters() {
-                        c.record_v2_move_pruning(V2MovePruning::QuietSee);
+                        c.record_v2_move_pruning(V2MovePruning::QuietSee, 1);
                     }
                     continue;
                 }
