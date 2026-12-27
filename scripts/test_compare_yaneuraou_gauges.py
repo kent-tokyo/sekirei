@@ -5,8 +5,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from compare_yaneuraou_gauges import OPPONENT, comparable_conditions, read_gauge, statistics
+from compare_yaneuraou_gauges import OPPONENT, checked_option_changes, comparable_conditions, read_gauge, statistics
 from run_parallel_sprt import SCHEMA
+from sekirei_tools.artifacts import file_sha256
 
 
 class FixedGaugeComparisonTest(unittest.TestCase):
@@ -35,6 +36,31 @@ class FixedGaugeComparisonTest(unittest.TestCase):
         self.assertEqual(comparable_conditions(a), comparable_conditions(b))
         b["options1"][0] = "Threads=2"
         self.assertNotEqual(comparable_conditions(a), comparable_conditions(b))
+
+    def test_candidate_option_changes_must_match_the_exact_recorded_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model = Path(directory) / "quiet-order.txt"
+            model.write_text("quiet-order table\n")
+            fingerprint = f"sha256:{file_sha256(model)}"
+            baseline = {"engine1_sha256": "old", "options1": ["Threads=1", "FV_SCALE=24"],
+                        "byoyomi": 1000, "engine2_sha256": OPPONENT}
+            candidate = {**baseline, "engine1_sha256": "new", "options1": [
+                *baseline["options1"], "V2_RED_SCALE=400", f"QuietOrderFile={fingerprint}",
+            ]}
+            declared = ["V2_RED_SCALE=400", f"QuietOrderFile={model}"]
+            self.assertEqual(checked_option_changes(baseline, candidate, declared), {
+                "V2_RED_SCALE": {"baseline": None, "candidate": "400"},
+                "QuietOrderFile": {"baseline": None, "candidate": fingerprint},
+            })
+            with self.assertRaisesRegex(ValueError, "gauge conditions differ: options1"):
+                checked_option_changes(baseline, candidate)
+            with self.assertRaisesRegex(ValueError, "fixed gauge options"):
+                checked_option_changes(baseline, candidate, [*declared, "Threads=1"])
+            with self.assertRaisesRegex(ValueError, "gauge conditions differ: byoyomi"):
+                checked_option_changes(baseline, {**candidate, "byoyomi": 2000}, declared)
+            model.write_text("changed quiet-order table\n")
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                checked_option_changes(baseline, candidate, declared)
 
     def test_incomplete_and_duplicate_pairs_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

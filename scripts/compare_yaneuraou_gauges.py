@@ -5,11 +5,12 @@ import argparse
 import json
 import math
 import random
+import re
 import sys
 from collections import Counter
 from pathlib import Path
 
-from run_parallel_sprt import SCHEMA, load_positions
+from run_parallel_sprt import SCHEMA, load_positions, option_identity
 from sekirei_tools.artifacts import file_sha256
 
 
@@ -17,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 GAUGE = ROOT / "docs/yardstick/gauge.sfen"
 OPPONENT = "83ed10ca6708eda4dd7984096ebdd0adebcee115f4085eb0c003d169a4e5f26c"
 WDL = ("engine1_wins", "draws", "engine2_wins")
+SEARCH_OPTIONS = {"V2_RED_SCALE", "V2_RED_BASE", "V2_RED_NONIMP", "V2_TTPV_R", "V2_CUT_R", "V2_STAT_R"}
+MODEL_OPTIONS = {"QuietOrderFile", "KingZoneFile"}
 
 
 def read_gauge(path, positions_hash, count):
@@ -55,14 +58,35 @@ def read_gauge(path, positions_hash, count):
     return c, scores
 
 
-def comparable_conditions(conditions):
+def comparable_conditions(conditions, declared_options=()):
     shared = dict(conditions)
     shared.pop("engine1_sha256")
     shared.setdefault("only", None)
-    shared["options1"] = [
-        name for name in shared["options1"] if not name.startswith("EvalFile=")
-    ]
+    excluded = {"EvalFile", *declared_options}
+    shared["options1"] = [option for option in shared["options1"] if option.partition("=")[0] not in excluded]
     return shared
+
+
+def checked_option_changes(baseline, candidate, declared=()):
+    old = dict(option.split("=", 1) for option in baseline["options1"])
+    new = dict(option.split("=", 1) for option in candidate["options1"])
+    changes = {}
+    for option in declared:
+        key, _, value = option_identity(option).partition("=")
+        if key in SEARCH_OPTIONS:
+            valid = re.fullmatch(r"-?[0-9]+", value)
+        elif key in MODEL_OPTIONS:
+            valid = re.fullmatch(r"sha256:[0-9a-f]{64}", value)
+        else:
+            raise ValueError(f"{key}: fixed gauge options cannot be declared as candidate changes")
+        if not valid or key in changes or new.get(key) != value or old.get(key) == value:
+            raise ValueError(f"{key}: declaration does not match one recorded candidate change")
+        changes[key] = {"baseline": old.get(key), "candidate": value}
+    a, b = comparable_conditions(baseline, changes), comparable_conditions(candidate, changes)
+    changed = [key for key in a.keys() | b.keys() if a.get(key) != b.get(key)]
+    if changed:
+        raise ValueError(f"gauge conditions differ: {', '.join(sorted(changed))}")
+    return changes
 
 
 def percentile_interval(samples):
@@ -115,6 +139,8 @@ def main():
     parser.add_argument("candidate", type=Path, help="later gauge run directory")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--replicates", type=int, default=20_000)
+    parser.add_argument("--candidate-option", action="append", default=[], metavar="NAME=VALUE",
+                        help="Declare an exact candidate search parameter or model file recorded in the gauge")
     args = parser.parse_args()
     if args.replicates < 1:
         parser.error("--replicates must be positive")
@@ -123,14 +149,11 @@ def main():
         count = len(load_positions(GAUGE))
         a, old = read_gauge(args.baseline, digest, count)
         b, new = read_gauge(args.candidate, digest, count)
-        conditions_a, conditions_b = comparable_conditions(a), comparable_conditions(b)
-        changed = [key for key in conditions_a.keys() | conditions_b.keys()
-                   if conditions_a.get(key) != conditions_b.get(key)]
-        if changed:
-            raise ValueError(f"gauge conditions differ: {', '.join(sorted(changed))}")
+        changes = checked_option_changes(a, b, args.candidate_option)
         print(json.dumps({
             "baseline": str(args.baseline), "candidate": str(args.candidate),
             "positions_sha256": digest, "opponent_sha256": OPPONENT,
+            "candidate_option_changes": changes,
             **statistics(old, new, args.seed, args.replicates),
         }, indent=2))
     except (OSError, ValueError, KeyError, TypeError) as error:
