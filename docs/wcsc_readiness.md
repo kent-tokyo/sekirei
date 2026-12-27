@@ -82,10 +82,10 @@ CSA_PASSWORD=... scripts/run_tournament_client.sh ~/wcsc37/RUN_ID \
 
 電竜戦の対局条件で試すときは、サーバーに `--denryu7` を指定します。先手3分、後手10分、
 双方に1手2秒加算、上限512手で先後を交代します。サーバーは `Time+` と `Time-` を送り、
-再接続時にも先後別の初期値を通知します。勝敗と通常の千日手は `summary.json` に先後別の得点
-として残り、千日手は先手0.4、後手0.6です。ほかの終局は結果と理由を記録します。
+再接続時にも先後別の初期値を通知します。勝敗と引き分けの得点は `summary.json` に残ります。
+千日手や上限手数による引き分けは、先手0.4、後手0.6です。途中で中断した対局は結果と理由を記録します。
 [主催者発表の持ち時間](https://prtimes.com/main/html/rd/p/000000016.000112078.html)
-[対局規定と千日手の扱い](https://denryu-sen.jp/denryusen/dr7_prd/dr1_live.php)
+[大会規定 第13条・第14条](https://denryu-sen.jp/denryusen/dr7_prd/dr7_rule.pdf)
 
 ```bash
 cargo build --release -p sekirei-csa
