@@ -48,6 +48,7 @@ use crate::movegen::{
 };
 use crate::mv::{Move, MoveToken};
 use crate::piece::PieceKind;
+use crate::square::Square;
 use crate::tt::Bound;
 
 /// Scores at or beyond this magnitude are mates.
@@ -294,6 +295,10 @@ const CORR_CONT_LIM: i32 = 1024;
 const CONT_LIM: i32 = 16000;
 const CAPT_LIM: i32 = 10000;
 const PAWN_LIM: i32 = 8000;
+const DROP_KING_RADIUS: i16 = 4;
+const DROP_KING_WIDTH: usize = (DROP_KING_RADIUS + 1) as usize;
+const DROP_KING_HEIGHT: usize = (2 * DROP_KING_RADIUS + 1) as usize;
+const DROP_KING_NB: usize = 7 * DROP_KING_WIDTH * DROP_KING_HEIGHT;
 
 #[inline]
 fn is_decisive(v: i32) -> bool {
@@ -316,6 +321,27 @@ fn ft_key(color: Color, m: Move) -> usize {
         .from
         .map_or(SQ + m.piece_kind.index(), |f| f.index() as usize);
     (color.index() * (SQ + 7) + from) * SQ + m.to.index() as usize
+}
+
+/// Relative pawn-through-rook drop keys, oriented for the attacker and
+/// shared across left-right reflections. Distant drops keep their existing
+/// history scores instead of pooling in a single edge bucket.
+#[inline]
+fn drop_king_key(stm: Color, m: Move, king: Square) -> Option<usize> {
+    if m.from.is_some() || m.piece_kind.index() >= 7 {
+        return None;
+    }
+    let file = i16::from(m.to.file_0().abs_diff(king.file_0()));
+    let rank = i16::from(m.to.rank_0()) - i16::from(king.rank_0());
+    if file > DROP_KING_RADIUS || rank.abs() > DROP_KING_RADIUS {
+        return None;
+    }
+    let rank = if stm == Color::Black { rank } else { -rank };
+    Some(
+        (m.piece_kind.index() * DROP_KING_HEIGHT + (rank + DROP_KING_RADIUS) as usize)
+            * DROP_KING_WIDTH
+            + file as usize,
+    )
 }
 
 /// Tactical moves: captures and pawn promotions (ordered and pruned as
@@ -781,6 +807,7 @@ pub(super) struct Data {
     cont: Vec<i16>,
     capt: Vec<i16>,
     pawn: Vec<i16>,
+    drop_king: Vec<i16>,
     low: Vec<i16>,
     ss: Vec<Frame>,
     lists: Vec<Vec<Entry>>,
@@ -811,6 +838,7 @@ impl Data {
             cont: vec![0; PT_NB * PT_NB],
             capt: vec![0; PT_NB * 8],
             pawn: vec![0; PAWN_NB * PT_NB],
+            drop_king: vec![0; DROP_KING_NB],
             low: vec![0; LOW_PLIES * FT_NB],
             ss: vec![Frame::EMPTY; MAX_PLY + OFF + 8],
             lists: (0..MAX_PLY + 8).map(|_| Vec::with_capacity(128)).collect(),
@@ -835,6 +863,7 @@ impl Data {
             &mut self.cont,
             &mut self.capt,
             &mut self.pawn,
+            &mut self.drop_king,
             &mut self.low,
         ] {
             for e in t.iter_mut() {
@@ -849,6 +878,7 @@ impl Data {
             &mut self.cont,
             &mut self.capt,
             &mut self.pawn,
+            &mut self.drop_king,
             &mut self.low,
             &mut self.corr_cont,
         ] {
@@ -949,12 +979,21 @@ impl Data {
         &mut self,
         i: usize,
         ply: usize,
-        stm: Color,
+        board: &Board,
         m: Move,
         pawn_bucket: usize,
         bonus: i32,
     ) {
+        let stm = board.side_to_move;
         let ft = ft_key(stm, m);
+        if p::V2_DROP_KING_HIST() != 0
+            && m.from.is_none()
+            && let Some(key) = board
+                .king_square(stm.flip())
+                .and_then(|king| drop_king_key(stm, m, king))
+        {
+            gravity(&mut self.drop_king[key], bonus, PAWN_LIM);
+        }
         gravity(&mut self.main[ft], bonus, MAIN_LIM);
         if ply < LOW_PLIES {
             gravity(&mut self.low[ply * FT_NB + ft], bonus, MAIN_LIM);
@@ -966,6 +1005,12 @@ impl Data {
             bonus / 2,
             PAWN_LIM,
         );
+    }
+
+    #[inline]
+    fn drop_king_score(&self, stm: Color, m: Move, king: Option<Square>, weight: i32) -> i32 {
+        king.and_then(|king| drop_king_key(stm, m, king))
+            .map_or(0, |key| i32::from(self.drop_king[key]) * weight / 100)
     }
 
     #[inline]
@@ -1052,6 +1097,12 @@ pub(super) fn order_root(state: &SearchState, board: &Board, moves: &mut [Move],
         let stm = board.side_to_move;
         let bucket = HistoryTable::pawn_bucket(board);
         let checks = CheckSquares::new(board);
+        let weight = p::V2_DROP_KING_HIST();
+        let enemy_king = if weight != 0 {
+            board.king_square(stm.flip())
+        } else {
+            None
+        };
         let mut keyed: Vec<(i32, Move)> = moves
             .iter()
             .map(|&m| {
@@ -1069,7 +1120,8 @@ pub(super) fn order_root(state: &SearchState, board: &Board, moves: &mut [Move],
                     let pt = pt_key(stm, m) as usize;
                     let mut s = 2 * i32::from(d.main[ft])
                         + 2 * i32::from(d.pawn[bucket * PT_NB + pt])
-                        + p::V2_LOWPLY_W() * i32::from(d.low[ft]);
+                        + p::V2_LOWPLY_W() * i32::from(d.low[ft])
+                        + d.drop_king_score(stm, m, enemy_king, weight);
                     if checks.gives_direct_check(m)
                         && p::V2_CHECK_BONUS() > 0
                         && see2_at_least(board, m, -p::V2_CHECK_SEE())
@@ -1110,13 +1162,13 @@ pub(super) fn root_learn(
         if is_tactical(board, best) {
             d.update_capture(board, stm, best, bonus);
         } else {
-            d.update_quiet(i, 0, stm, best, bucket, bonus);
+            d.update_quiet(i, 0, board, best, bucket, bonus);
         }
         for &m in searched.iter().filter(|&&m| m != best).take(32) {
             if is_tactical(board, m) {
                 d.update_capture(board, stm, m, -malus);
             } else if !is_tactical(board, best) {
-                d.update_quiet(i, 0, stm, m, bucket, -malus);
+                d.update_quiet(i, 0, board, m, bucket, -malus);
             }
         }
     });
@@ -1763,7 +1815,7 @@ fn node(
             && board.piece_at(m.to).is_none()
         {
             let bucket = HistoryTable::pawn_bucket(board);
-            d.update_quiet(i, ply as usize, stm, m, bucket, stat_bonus(depth) * 3 / 4);
+            d.update_quiet(i, ply as usize, board, m, bucket, stat_bonus(depth) * 3 / 4);
             if prior.mv.is_some() && prior.move_count <= 2 && !prior.capture {
                 let pt = prior.pt;
                 d.update_cont(i - 1, pt, -stat_malus(depth + 1) / 2);
@@ -2371,6 +2423,12 @@ fn node(
                         };
                         let threats = (p::V2_QTO_PENALTY() > 0 || p::V2_QTO_ESCAPE() > 0)
                             .then(|| attacks_by_class(board, stm.flip()));
+                        let drop_weight = p::V2_DROP_KING_HIST();
+                        let enemy_king = if drop_weight != 0 {
+                            board.king_square(stm.flip())
+                        } else {
+                            None
+                        };
                         let start = list.len();
                         for &m in quiet_list.iter() {
                             let ft = ft_key(stm, m);
@@ -2380,7 +2438,9 @@ fn node(
                             } else {
                                 d.cont_score(i, pt)
                             };
-                            let mut s = 2 * i32::from(d.main[ft]) + continuation;
+                            let mut s = 2 * i32::from(d.main[ft])
+                                + continuation
+                                + d.drop_king_score(stm, m, enemy_king, drop_weight);
                             if p::V2_DIAG() & 2 == 0 {
                                 s += 2 * i32::from(d.pawn[pawn_bucket * PT_NB + pt as usize]);
                             }
@@ -2918,9 +2978,9 @@ fn node(
         let bonus = stat_bonus(depth);
         let malus = stat_malus(depth);
         if !is_tactical(board, bm) {
-            d.update_quiet(i, ply as usize, stm, bm, pawn_bucket, bonus);
+            d.update_quiet(i, ply as usize, board, bm, pawn_bucket, bonus);
             for q in quiets[..nq].iter().flatten() {
-                d.update_quiet(i, ply as usize, stm, *q, pawn_bucket, -malus);
+                d.update_quiet(i, ply as usize, board, *q, pawn_bucket, -malus);
             }
         } else {
             d.update_capture(board, stm, bm, bonus);
@@ -3016,3 +3076,36 @@ fn node(
 #[cfg(test)]
 #[path = "unit_v2.rs"]
 mod tests;
+
+#[cfg(test)]
+mod drop_king_history_tests {
+    use super::*;
+
+    #[test]
+    fn drop_history_keys_share_reflections_and_preserve_attack_direction() {
+        let king = Square::from_shogi(5, 2);
+        let drop = |file, rank| Move::drop(Square::from_shogi(file, rank), PieceKind::Kin);
+        let black = drop_king_key(Color::Black, drop(4, 4), king);
+        assert!(black.is_some());
+        assert_eq!(black, drop_king_key(Color::Black, drop(6, 4), king));
+        assert_eq!(
+            black,
+            drop_king_key(Color::White, drop(6, 6), Square::from_shogi(5, 8))
+        );
+        assert_ne!(black, drop_king_key(Color::White, drop(4, 4), king));
+        assert_eq!(drop_king_key(Color::Black, drop(5, 9), king), None);
+        assert_eq!(
+            drop_king_key(
+                Color::Black,
+                Move::normal(
+                    Square::from_shogi(4, 5),
+                    Square::from_shogi(4, 4),
+                    PieceKind::Kin,
+                    false
+                ),
+                king,
+            ),
+            None
+        );
+    }
+}

@@ -1637,7 +1637,7 @@ fn reduction_and_history_helpers_cover_split_tables_and_aging() {
         .into_iter()
         .find(|m| board.piece_at(m.to).is_none())
         .expect("start position has a quiet move");
-    data.update_quiet(i, 0, board.side_to_move, quiet, 0, 512);
+    data.update_quiet(i, 0, &board, quiet, 0, 512);
     assert_ne!(data.main[ft_key(board.side_to_move, quiet)], 0);
     assert_ne!(data.low[ft_key(board.side_to_move, quiet)], 0);
 

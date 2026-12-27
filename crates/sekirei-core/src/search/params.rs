@@ -578,6 +578,9 @@ search_params! {
     V2_LMR_STAT_LAZY = 0, 0, 1;
     /// SEARCH_V2 ordering bonus of a quiet move giving a safe check.
     V2_CHECK_BONUS = 16000, 0, 32000;
+    /// SEARCH_V2: percent weight of the quiet drop history relative to
+    /// the opposing king. Zero disables the extra history.
+    V2_DROP_KING_HIST = 25, 0, 100;
     /// SEARCH_V2 shape options (bits): 1 PV-like nodes prune over a depth
     /// reduced one ply more; 2 tactical exchange pruning only when alpha is
     /// not negative; 4 reductions by the children's cutoffs and at all-nodes
