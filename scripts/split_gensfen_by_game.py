@@ -7,6 +7,8 @@ one component as an additional guard against cross-arm position leakage.
 Pass ``--lineage FILE`` for each gensfen sidecar with restarted games so each
 parent and its descendants stay on the same side. Plain TSV and .zst inputs
 and outputs can be mixed. Zstandard streams use the zstd executable.
+With ``--exclude-shared-validation-positions``, use only game lineage to build
+components and omit validation positions that also occur in the training games.
 """
 
 from __future__ import annotations
@@ -296,9 +298,29 @@ def result_counts(game_results: dict[str, int], game_ids: set[str]) -> dict[str,
     }
 
 
-def write_partitions(inputs, input_manifest, outputs, validation_games, limited):
+def exclusive_validation_positions(inputs, input_manifest, validation_games):
+    positions = set()
+
+    def collect(record):
+        if record.game_id in validation_games:
+            positions.add(position_key(record.sfen))
+
+    def remove_training(record):
+        if record.game_id not in validation_games:
+            positions.discard(position_key(record.sfen))
+
+    for consume in (collect, remove_training):
+        if scan_records(inputs, consume) != input_manifest:
+            raise ValueError("source rows changed during the split")
+    return positions
+
+
+def write_partitions(inputs, input_manifest, outputs, validation_games, limited,
+                     validation_positions=None):
     kept = [0, 0]
     phases = [[0, 0, 0], [0, 0, 0]]
+    written_games = [set(), set()]
+    excluded_overlap = 0
     ordinals = Counter()
     with ExitStack() as stack:
         temporary = []
@@ -317,25 +339,32 @@ def write_partitions(inputs, input_manifest, outputs, validation_games, limited)
             ]
 
             def emit(record):
+                nonlocal excluded_overlap
                 if choices := limited.get(record.game_id):
                     ordinal = ordinals[record.game_id]
                     ordinals[record.game_id] += 1
                     if ordinal not in choices:
                         return
                 side = int(record.game_id in validation_games)
+                if side and validation_positions is not None and position_key(record.sfen) not in validation_positions:
+                    excluded_overlap += 1
+                    return
                 destinations[side].write((record.raw + "\n").encode("utf-8"))
+                written_games[side].add(record.game_id)
                 kept[side] += 1
                 phases[side][0 if record.ply < 40 else 1 if record.ply < 80 else 2] += 1
 
             if scan_records(inputs, emit) != input_manifest:
                 raise ValueError("source rows changed during the split")
+            if not kept[1]:
+                raise ValueError("the validation split has no positions after filtering")
 
         for handle, out in zip(temporary, outputs):
             handle.close()
             os.replace(handle.name, out)
 
     phase_keys = ("opening_lt40", "middlegame_40_79", "endgame_ge80")
-    return kept, [dict(zip(phase_keys, counts)) for counts in phases]
+    return kept, [dict(zip(phase_keys, counts)) for counts in phases], written_games, excluded_overlap
 
 
 def game_ids_hash(game_ids: set[str]) -> str:
@@ -353,6 +382,7 @@ def split_files(
     max_positions_per_game: int,
     lineage_paths: Sequence[Path] = (),
     spill_dir: Path | None = None,
+    exclude_shared_validation_positions: bool = False,
 ) -> dict[str, object]:
     outputs = {train_out.resolve(), validation_out.resolve(), manifest_out.resolve()}
     if len(outputs) != 3 or any(path.resolve() in outputs for path in (*inputs, *lineage_paths)):
@@ -362,7 +392,9 @@ def split_files(
     sizes = Counter()
     game_results: dict[str, int] = {}
     with ExitStack() as stack:
-        if spill_dir is None:
+        if exclude_shared_validation_positions:
+            first_game = None
+        elif spill_dir is None:
             in_memory: dict[str, str] = {}
             first_game = in_memory.setdefault
         else:
@@ -375,26 +407,29 @@ def split_files(
             set_game_result(game_results, record)
             sizes[game] += 1
             groups.parent.setdefault(game, game)
-            groups.union(game, first_game(position_key(record.sfen), game))
+            if first_game is not None:
+                groups.union(game, first_game(position_key(record.sfen), game))
 
         input_manifest = scan_records(inputs, collect)
     components = group_components(sizes, groups)
     validation_games = choose_validation_games(sizes, components, validation_ratio, seed)
-    train_games = set(game_results) - validation_games
     limited = {
         game: selected_ordinals(count, max_positions_per_game)
         for game, count in sizes.items()
         if 0 < max_positions_per_game < count
     }
-    kept, phases = write_partitions(
-        inputs, input_manifest, (train_out, validation_out), validation_games, limited,
+    validation_positions = None
+    if exclude_shared_validation_positions:
+        validation_positions = exclusive_validation_positions(inputs, input_manifest, validation_games)
+    kept, phases, (train_games, validation_games), excluded_overlap = write_partitions(
+        inputs, input_manifest, (train_out, validation_out), validation_games, limited, validation_positions,
     )
     manifest: dict[str, object] = {
         "schema": "sekirei.gensfen-game-split.v1",
         "inputs": input_manifest,
         "contract": {
             "unit": "source_game_id",
-            "shared_sfen_games_are_joined": True,
+            "shared_sfen_games_are_joined": not exclude_shared_validation_positions,
             "ignore_sfen_move_number": True,
             "lineage_sidecars": [
                 {"path": str(path), "sha256": sha256(path)} for path in lineage_paths
@@ -429,6 +464,8 @@ def split_files(
         "observed_validation_ratio": kept[1] / sum(kept),
         "cross_arm_sfen_overlap": 0,
     }
+    if exclude_shared_validation_positions:
+        manifest["validation"]["excluded_training_overlap"] = excluded_overlap
     manifest_out.parent.mkdir(parents=True, exist_ok=True)
     temporary = manifest_out.with_suffix(manifest_out.suffix + ".tmp")
     temporary.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -441,6 +478,8 @@ def main() -> int:
     parser.add_argument("inputs", nargs="+", type=Path)
     parser.add_argument("--lineage", action="append", type=Path, default=[])
     parser.add_argument("--spill-dir", type=Path, help="SQLite scratch directory for large inputs")
+    parser.add_argument("--exclude-shared-validation-positions", action="store_true",
+                        help="split by game lineage and keep only validation positions absent from training games")
     parser.add_argument("--train-out", required=True, type=Path)
     parser.add_argument("--validation-out", required=True, type=Path)
     parser.add_argument("--manifest", required=True, type=Path)
@@ -466,6 +505,7 @@ def main() -> int:
             args.max_positions_per_game,
             args.lineage,
             args.spill_dir,
+            args.exclude_shared_validation_positions,
         )
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.error(str(error))
