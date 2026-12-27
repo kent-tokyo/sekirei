@@ -13,6 +13,7 @@ pub(super) fn tm_scaled_soft_expired(
     depth: u32,
     stable_iters: u32,
     drop: i32,
+    best_share: Option<u32>,
 ) -> bool {
     let Some(soft) = soft_limit else {
         return false;
@@ -23,7 +24,19 @@ pub(super) fn tm_scaled_soft_expired(
     let stab =
         (p::TM_STAB_MAX() - p::TM_STAB_STEP() * stable_iters.min(64) as i32).max(p::TM_STAB_MIN());
     let drop_pct = 100 + (drop.max(0) * 100 / p::TM_DROP_DIV().max(1)).min(50);
-    let limit_ms = soft.as_millis() as u64 * stab.max(1) as u64 / 100 * drop_pct as u64 / 100;
+    let effort_pct = best_share.map_or(100, |share| {
+        let adjustment = ((450 - share.min(1000) as i32) * 40 / 1000).clamp(-20, 12);
+        // Keep the time granted by instability or a sharp score fall.
+        let adjustment = if stable_iters == 0 || drop >= 50 {
+            adjustment.max(0)
+        } else {
+            adjustment
+        };
+        (100 + adjustment) as u64
+    });
+    let limit_ms = soft.as_millis() as u64 * stab.max(1) as u64 / 100 * drop_pct as u64 / 100
+        * effort_pct
+        / 100;
     elapsed.as_millis() as u64 >= limit_ms
 }
 
@@ -541,6 +554,13 @@ impl Searcher {
         // TM_MODE 1: completed iterations with an unchanged best move, and
         // the previous iteration's score.
         let mut stable_iters = 0u32;
+        let mut root_effort = (p::TM_MODE() != 0
+            && p::TM_ROOT_EFFORT() != 0
+            && config.soft_limit.is_some()
+            && config.multi_pv.max(1) == 1
+            && root_move.is_none()
+            && !root_split::enabled())
+        .then(RootEffort::default);
         let mut prev_score: Option<i32> = None;
         // Capture the invocation token once. A helper from an earlier `go`
         // retains its old token and therefore cannot publish into this one.
@@ -614,6 +634,7 @@ impl Searcher {
                     root_hint,
                     adaptive_aspiration.then(|| score_changes.initial_delta(p::ASP_DELTA())),
                     root_hint_context,
+                    root_effort.as_mut(),
                 );
                 if rank == 1 {
                     primary = Some(candidate);
@@ -741,12 +762,18 @@ impl Searcher {
                     best_move == prev_best,
                 )
             } else {
+                let best_share = if root_bound == SearchBound::Exact {
+                    m.and_then(|mv| root_effort.as_ref()?.share_permille(mv))
+                } else {
+                    None
+                };
                 tm_scaled_soft_expired(
                     state.budget.elapsed(),
                     config.soft_limit,
                     depth,
                     stable_iters,
                     prev_score.map_or(0, |ps| ps - score),
+                    best_share,
                 )
             };
             if stop {

@@ -2,6 +2,27 @@
 
 use super::*;
 
+/// Root search work across completed iterations and aspiration attempts.
+#[derive(Default)]
+pub(super) struct RootEffort {
+    by_move: std::collections::HashMap<u32, u64>,
+    total: u64,
+}
+
+impl RootEffort {
+    fn record(&mut self, mv: Move, nodes: u64) {
+        self.total += nodes;
+        *self.by_move.entry(mv.raw()).or_default() += nodes;
+    }
+
+    pub(super) fn share_permille(&self, mv: Move) -> Option<u32> {
+        let nodes = *self.by_move.get(&mv.raw())?;
+        (u128::from(nodes) * 1000)
+            .checked_div(u128::from(self.total))
+            .map(|share| share as u32)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn root_search(
     state: &Arc<SearchState>,
@@ -37,6 +58,7 @@ pub(super) fn root_search(
         root_hint,
         None,
         root_hint_context,
+        None,
     )
 }
 
@@ -56,6 +78,7 @@ pub(super) fn root_search_with_window(
     root_hint: Option<RootHintOrder>,
     initial_delta: Option<i32>,
     root_hint_context: Option<root_hint_retry::Context>,
+    mut effort: Option<&mut RootEffort>,
 ) -> (Option<Move>, i32, SearchBound) {
     if let Some(outcome) = history.outcome_at_current_position() {
         return (
@@ -233,6 +256,7 @@ pub(super) fn root_search_with_window(
             history,
             full_root_lmr,
             used_hint.filter(|_| attempt == 0),
+            effort.as_deref_mut(),
         );
         if let Some(observer) = state.counters() {
             observer.aspiration.pass(
@@ -360,6 +384,7 @@ pub(super) fn root_search_inner(
         history,
         full_root_lmr,
         None,
+        None,
     )
 }
 
@@ -374,6 +399,7 @@ pub(super) fn root_search_inner_tracked(
     history: &SearchHistory<'_>,
     full_root_lmr: bool,
     hint: Option<&RootHintOrder>,
+    mut effort: Option<&mut RootEffort>,
 ) -> (Option<Move>, i32) {
     if root_split::enabled() {
         return root_split::search(state, board, depth, ordered, lo, hi, history);
@@ -389,6 +415,7 @@ pub(super) fn root_search_inner_tracked(
     let mut searched_len = 0;
 
     for (i, &m) in ordered.iter().enumerate() {
+        let effort_start = effort.is_some().then(|| state.budget.nodes());
         let mover = board.side_to_move;
         // Late quiet root moves get a reduced null-window probe first
         // (ROOT_LMR 1: every late move).
@@ -444,6 +471,9 @@ pub(super) fn root_search_inner_tracked(
 
         if state.budget.should_abort() {
             break;
+        }
+        if let (Some(effort), Some(before)) = (effort.as_deref_mut(), effort_start) {
+            effort.record(m, state.budget.nodes().saturating_sub(before));
         }
         if v2_root {
             searched_len = i + 1;

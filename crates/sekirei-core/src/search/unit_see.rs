@@ -43,6 +43,7 @@ fn applied_hint_records_first_move_cut_and_saturating_retry_nodes() {
         &history,
         false,
         Some(&hint),
+        None,
     );
     assert!(score >= -200_000);
     let stats = channel.snapshot(generation);
@@ -1826,6 +1827,38 @@ fn diagnostics_tables_preserve_every_recorded_dimension() {
 }
 
 #[test]
+fn root_effort_adjusts_only_the_soft_deadline() {
+    use std::time::Duration;
+    let soft = Duration::from_secs(1);
+    let stop_at = |stable, drop, share| {
+        (0..4000)
+            .find(|&ms| {
+                tm_scaled_soft_expired(
+                    Duration::from_millis(ms),
+                    Some(soft),
+                    12,
+                    stable,
+                    drop,
+                    share,
+                )
+            })
+            .unwrap()
+    };
+    assert!(stop_at(3, 0, Some(950)) < stop_at(3, 0, None));
+    assert!(stop_at(3, 0, Some(250)) > stop_at(3, 0, None));
+    assert_eq!(stop_at(0, 0, Some(950)), stop_at(0, 0, None));
+    assert_eq!(stop_at(3, 100, Some(950)), stop_at(3, 100, None));
+    assert!(!tm_scaled_soft_expired(
+        Duration::from_secs(5),
+        None,
+        12,
+        3,
+        0,
+        Some(1000),
+    ));
+}
+
+#[test]
 fn diagnostic_search_wrappers_and_soft_limit_edges_are_bounded() {
     let soft = std::time::Duration::from_millis(100);
     assert!(!tm_scaled_soft_expired(
@@ -1834,6 +1867,7 @@ fn diagnostic_search_wrappers_and_soft_limit_edges_are_bounded() {
         10,
         0,
         0,
+        None,
     ));
     assert!(!tm_scaled_soft_expired(
         std::time::Duration::from_secs(1),
@@ -1841,6 +1875,7 @@ fn diagnostic_search_wrappers_and_soft_limit_edges_are_bounded() {
         3,
         0,
         0,
+        None,
     ));
     assert!(!tm_scaled_soft_expired(
         std::time::Duration::from_millis(1),
@@ -1848,6 +1883,7 @@ fn diagnostic_search_wrappers_and_soft_limit_edges_are_bounded() {
         8,
         64,
         100,
+        None,
     ));
     assert!(tm_scaled_soft_expired(
         std::time::Duration::from_secs(1),
@@ -1855,6 +1891,7 @@ fn diagnostic_search_wrappers_and_soft_limit_edges_are_bounded() {
         8,
         0,
         100,
+        None,
     ));
 
     let searcher = Searcher::with_pruning(
