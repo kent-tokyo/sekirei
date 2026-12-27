@@ -996,7 +996,13 @@ fn with_data<R>(state: &SearchState, f: impl FnOnce(&mut Data) -> R) -> R {
         .lock()
         .ok()
         .and_then(|mut tables| tables.pop())
-        .unwrap_or_else(|| Box::new(Data::new()));
+        .unwrap_or_else(|| {
+            let mut fresh = Data::new();
+            // New tables and frames already contain their reset values.
+            fresh.epoch = state.history.epoch();
+            fresh.search = state.tt.search_count();
+            Box::new(fresh)
+        });
     {
         let d = &mut *d;
         if d.red_scale != p::V2_RED_SCALE() {
