@@ -118,22 +118,8 @@ pub(crate) fn run_with_abort_deadline<T>(
     limit: Option<Duration>,
     task: impl FnOnce() -> T,
 ) -> T {
-    let timer = limit.map(|limit| {
-        let abort = Arc::clone(abort);
-        let (cancel_tx, cancel_rx) = mpsc::channel();
-        let handle = std::thread::spawn(move || {
-            if cancel_rx.recv_timeout(limit).is_err() {
-                abort.store(true, Ordering::Relaxed);
-            }
-        });
-        (cancel_tx, handle)
-    });
-    let result = task();
-    if let Some((cancel_tx, handle)) = timer {
-        let _ = cancel_tx.send(());
-        let _ = handle.join();
-    }
-    result
+    let _deadline = limit.map(|limit| session::AbortDeadline::new(abort, limit));
+    task()
 }
 
 impl SearchBackend {

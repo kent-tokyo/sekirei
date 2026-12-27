@@ -1269,7 +1269,7 @@ fn configure_marker_residual_engine(
 }
 
 #[test]
-fn ponderhit_restarts_a_ponder_search_even_if_sent_immediately() {
+fn ponderhit_releases_a_ponder_result_even_if_sent_immediately() {
     let (child, rx, mut stdin) = spawn_engine();
 
     send(&mut stdin, "usi");
@@ -1279,8 +1279,8 @@ fn ponderhit_restarts_a_ponder_search_even_if_sent_immediately() {
     recv_until(&rx, |l| l == "readyok", Duration::from_secs(5));
     send(&mut stdin, "position startpos");
 
-    // Keep the two commands adjacent: this is the race where the worker can
-    // enter search() after ponderhit has already set the abort flag.
+    // Keep the two commands adjacent: the worker may enter search() after
+    // the command thread has already activated the ponder deadline.
     send(&mut stdin, "go ponder movetime 50");
     send(&mut stdin, "ponderhit");
     recv_until(&rx, |l| l.starts_with("bestmove"), Duration::from_secs(5));
