@@ -11,8 +11,9 @@ use crate::board::Board;
 use crate::budget::Budget;
 use crate::mate::{MateProofLimits, MateProofTree, prove_game_mate};
 use crate::movegen::{
-    MoveBuffer, discovered_check_candidates, has_single_reply_contact_check_drop, is_in_check,
-    king_mobility_at_most, move_gives_direct_check,
+    MoveBuffer, discovered_check_candidates, has_king_only_contact_check_capture,
+    has_single_reply_contact_check_drop, is_in_check, king_mobility_at_most,
+    move_gives_direct_check,
 };
 use crate::mv::Move;
 use crate::sfen::PositionHistory;
@@ -41,6 +42,12 @@ pub(super) fn forcing_contact_mate_target(board: &mut Board) -> bool {
         && has_single_reply_contact_check_drop(board)
 }
 
+pub(super) fn king_only_contact_capture_target(board: &mut Board) -> bool {
+    late_mate_position_with_hand(board)
+        && king_mobility_at_most(board, board.side_to_move.flip(), 1)
+        && has_king_only_contact_check_capture(board)
+}
+
 /// Try a bounded check-only proof and replay it against the actual game history.
 pub(super) fn selective_mate_probe(
     budget: &Budget,
@@ -48,6 +55,7 @@ pub(super) fn selective_mate_probe(
     history: &PositionHistory,
     hard_limit: Option<Duration>,
     stop: Arc<AtomicBool>,
+    early_contact_capture: bool,
 ) -> Option<Vec<Move>> {
     let available_nodes = budget.nodes_remaining();
     let replay_nodes = ROOT_PROOF_EXTRACTION_NODES + ROOT_PROOF_VERIFICATION_NODES;
@@ -77,10 +85,18 @@ pub(super) fn selective_mate_probe(
     } else {
         ROOT_PROOF_SEARCH_NODES
     };
-    let deadline = if let Some(left) = remaining {
-        let limit = trapped_king_time
+    let deadline = if let Some((hard, left)) = hard_limit.zip(remaining) {
+        let mut limit = trapped_king_time
             .filter(|_| deeper)
             .unwrap_or(ROOT_PROOF_MAX_TIME);
+        if deeper && early_contact_capture {
+            // Give this forcing capture more time, leaving half the remaining
+            // budget for ordinary search if no proof is found.
+            let extended = (hard * 2 / 5)
+                .min(TRAPPED_KING_PROOF_MAX_TIME)
+                .min(left / 2);
+            limit = limit.max(extended);
+        }
         if left < limit {
             return None;
         }
@@ -366,7 +382,7 @@ mod proof_probe_tests {
         let stop = Arc::new(AtomicBool::new(false));
         let budget = Budget::new(None, Some(1_024), stop.clone());
 
-        let line = selective_mate_probe(&budget, &board, &history, None, stop)
+        let line = selective_mate_probe(&budget, &board, &history, None, stop, false)
             .expect("bounded proof should recover the reported mate");
         assert_eq!(line.first(), Some(&move_from_usi("2b2a+", &board).unwrap()));
         assert_eq!(line.len(), 13);
@@ -383,6 +399,26 @@ mod proof_probe_tests {
     }
 
     #[test]
+    fn early_contact_capture_requires_two_king_evasions_and_restores_the_board() {
+        for (sfen, expected) in [
+            (
+                "lnSB1+B1nl/3+P2gk1/p1p1pPspp/3r1pp2/7P1/1pPpSGP2/PGN+n4P/4P1R2/L3K3L b GSp 89",
+                true,
+            ),
+            (
+                "l5snk/5BgLp/p2pp1gpP/2p2p1nN/4P1S2/2sB1Pl2/P2P2RP1/3S5/L+rG2K3 b G2Pn3p 97",
+                false,
+            ),
+        ] {
+            let mut board = Board::from_sfen(sfen).unwrap();
+            let hash = board.hash();
+            assert_eq!(king_only_contact_capture_target(&mut board), expected);
+            assert_eq!(board.hash(), hash);
+            assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+        }
+    }
+
+    #[test]
     fn selective_probe_uses_the_deeper_budget_for_the_2012_real_game_mate() {
         let sfen = "lnSB1+B1nl/3+P2gk1/p1p1pPspp/3r1pp2/7P1/1pPpSGP2/PGN+n4P/4P1R2/L3K3L b GSp 89";
         let board = Board::from_sfen(sfen).unwrap();
@@ -390,15 +426,39 @@ mod proof_probe_tests {
         let stop = Arc::new(AtomicBool::new(false));
 
         let small = Budget::new(None, Some(1_024), stop.clone());
-        assert!(selective_mate_probe(&small, &board, &history, None, stop.clone()).is_none());
+        assert!(
+            selective_mate_probe(&small, &board, &history, None, stop.clone(), false).is_none()
+        );
         assert_eq!(small.nodes(), ROOT_PROOF_SEARCH_NODES);
 
         let budget = Budget::new(None, Some(2_048), stop.clone());
-        let line = selective_mate_probe(&budget, &board, &history, None, stop)
+        let line = selective_mate_probe(&budget, &board, &history, None, stop, false)
             .expect("the deeper proof and both replay passes fit");
         assert_eq!(line.first(), Some(&move_from_usi("4a3b", &board).unwrap()));
         assert_eq!(line.len(), 13);
         assert!((1_024..=1_792).contains(&budget.nodes()));
+        assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+    }
+
+    #[test]
+    fn early_contact_capture_proves_mate_in_two_completed_search_iterations() {
+        use crate::search::{MATE_SCORE, SearchBound, SearchConfig, Searcher};
+
+        let sfen = "lnSB1+B1nl/3+P2gk1/p1p1pPspp/3r1pp2/7P1/1pPpSGP2/PGN+n4P/4P1R2/L3K3L b GSp 89";
+        let mut board = Board::from_sfen(sfen).unwrap();
+        let info = Searcher::new(crate::tt::Tt::new(4)).search(
+            &mut board,
+            SearchConfig {
+                max_depth: 2,
+                node_limit: Some(16_384),
+                ..SearchConfig::default()
+            },
+        );
+        assert_eq!(info.depth, 2);
+        assert_eq!(info.best_move, Some(move_from_usi("4a3b", &board).unwrap()));
+        assert_eq!(info.score, MATE_SCORE - 13);
+        assert_eq!(info.completed_bound, SearchBound::Lower);
+        assert_eq!(info.pv.len(), 13);
         assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
     }
 
@@ -410,18 +470,21 @@ mod proof_probe_tests {
         let stop = Arc::new(AtomicBool::new(false));
 
         let small = Budget::new(None, Some(512), stop.clone());
-        assert!(selective_mate_probe(&small, &board, &history, None, stop.clone()).is_none());
+        assert!(
+            selective_mate_probe(&small, &board, &history, None, stop.clone(), false).is_none()
+        );
         assert_eq!(small.nodes(), 0);
 
         let budget = Budget::new(None, Some(1_024), stop.clone());
-        let line = selective_mate_probe(&budget, &board, &history, None, stop.clone()).unwrap();
+        let line =
+            selective_mate_probe(&budget, &board, &history, None, stop.clone(), false).unwrap();
         assert_eq!(line, [move_from_usi("G*5b", &board).unwrap()]);
         assert!((1..=512).contains(&budget.nodes()));
         assert_eq!(board.hash(), before);
 
         stop.store(true, Ordering::Relaxed);
         let nodes = budget.nodes();
-        assert!(selective_mate_probe(&budget, &board, &history, None, stop).is_none());
+        assert!(selective_mate_probe(&budget, &board, &history, None, stop, false).is_none());
         assert_eq!(budget.nodes(), nodes);
     }
 }

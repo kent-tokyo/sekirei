@@ -255,6 +255,29 @@ pub(crate) fn has_single_reply_contact_check_drop(board: &mut Board) -> bool {
     false
 }
 
+/// A legal adjacent checking capture whose two evasions both move the king.
+pub(crate) fn has_king_only_contact_check_capture(board: &mut Board) -> bool {
+    let Some(king) = board.king_square(board.side_to_move.flip()) else {
+        return false;
+    };
+    let contact = KING_ATTACKS[king.index() as usize];
+    for &mv in MoveBuffer::captures(board).as_slice() {
+        if !contact.contains(mv.to) || !move_gives_direct_check(board, mv) {
+            continue;
+        }
+        let undo = board.do_move_without_eval(mv);
+        let replies = MoveBuffer::legal(board);
+        let moves = replies.as_slice();
+        let forces_king =
+            moves.len() == 2 && moves.iter().all(|reply| reply.piece_kind == PieceKind::Ou);
+        board.undo_move_without_eval(undo);
+        if forces_king {
+            return true;
+        }
+    }
+    false
+}
+
 /// Count how many safe neighboring destinations a king has, stopping as
 /// soon as it exceeds the cap. The defender need not be the side to move.
 pub(crate) fn king_mobility_at_most(board: &Board, defender: Color, cap: u32) -> bool {

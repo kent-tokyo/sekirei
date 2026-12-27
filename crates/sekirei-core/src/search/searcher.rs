@@ -568,6 +568,7 @@ impl Searcher {
         let mut mate_probe_attempted = false;
         let mut sealed_king_mate_target = None;
         let mut forcing_contact_mate_target = None;
+        let mut king_only_contact_capture = None;
         // TM_MODE 1: completed iterations with an unchanged best move, and
         // the previous iteration's score.
         let mut stable_iters = 0u32;
@@ -762,21 +763,30 @@ impl Searcher {
                 && !mate_probe_attempted
                 && root_bound == SearchBound::Exact
                 && (config.time_limit.is_some() || config.node_limit.is_some())
-                && depth >= 4
-                && ((depth >= 6 && score >= 300)
-                    || (score >= 0
-                        && *sealed_king_mate_target
-                            .get_or_insert_with(|| root_safety::sealed_king_mate_target(board)))
-                    || *forcing_contact_mate_target
-                        .get_or_insert_with(|| root_safety::forcing_contact_mate_target(board)))
+                && depth >= 2
+                && ((depth >= 4
+                    && ((depth >= 6 && score >= 300)
+                        || (score >= 0
+                            && *sealed_king_mate_target.get_or_insert_with(|| {
+                                root_safety::sealed_king_mate_target(board)
+                            }))
+                        || *forcing_contact_mate_target.get_or_insert_with(|| {
+                            root_safety::forcing_contact_mate_target(board)
+                        })))
+                    || *king_only_contact_capture.get_or_insert_with(|| {
+                        root_safety::king_only_contact_capture_target(board)
+                    }))
             {
                 mate_probe_attempted = true;
+                let king_only_contact_capture = *king_only_contact_capture
+                    .get_or_insert_with(|| root_safety::king_only_contact_capture_target(board));
                 if let Some(line) = root_safety::selective_mate_probe(
                     &state.budget,
                     board,
                     game_history,
                     config.time_limit,
                     self.external_abort.clone(),
+                    king_only_contact_capture,
                 ) && let Some(first) = line.first().copied()
                 {
                     best_move = Some(first);
