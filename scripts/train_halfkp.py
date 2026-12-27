@@ -2,8 +2,9 @@
 """Train a HalfKP 256x2-32-32 network for Sekirei and write it as nn.bin.
 
 PyTorch implementation of the in-house trainer. Training data: records written
-by `halfkp_pack pack` (158 bytes each) or `pack-compact` (82 bytes each plus a
-file header). Both store features computed by the engine's own HalfKP mapping.
+by `halfkp_pack pack` (158 bytes each), `pack-compact` (82 bytes each), or
+`pack-bitpacked` (59 bytes each). Both compact formats have an 8-byte
+file header. All formats use the engine's HalfKP feature mapping.
 The exported file is read by Sekirei's `EvalFile` with
 `FV_SCALE` equal to --fv-scale.
 
@@ -69,6 +70,13 @@ REC = np.dtype([("stm", "u1"), ("res", "i1"), ("score", "<i2"), ("kus", "u1"),
                 ("kthem", "u1"), ("fus", "<u2", SLOTS), ("fthem", "<u2", SLOTS)])
 COMPACT_MAGIC = b"SKHKP82\x01"
 COMPACT_REC = np.dtype(REC.descr[:-1])
+BITPACKED_MAGIC = b"SKHKP59\x01"
+FEATURE_BITS = 11
+PACKED_PIECE_BYTES = (SLOTS * FEATURE_BITS + 7) // 8
+PACKED_FINAL_BITS = SLOTS * FEATURE_BITS - 8 * (PACKED_PIECE_BYTES - 1)
+BITPACKED_REC = np.dtype([*REC.descr[:-2], ("bits", "u1", PACKED_PIECE_BYTES)])
+PACKED_OFFSETS, PACKED_SHIFTS = np.divmod(np.arange(SLOTS, dtype=np.uint32) * FEATURE_BITS, 8)
+COMPACT_LAYOUTS = {COMPACT_MAGIC: COMPACT_REC, BITPACKED_MAGIC: BITPACKED_REC}
 
 # nn.bin structural hashes, as in sekirei_core::halfkp.
 VERSION = 0x7AF32F16
@@ -226,6 +234,15 @@ def mirror_records(rec, flags):
     return out
 
 
+def unpack_features(packed):
+    if np.any(packed[:, -1] >> PACKED_FINAL_BITS):
+        raise ValueError("nonzero padding bits in bitpacked dataset")
+    data = packed.astype(np.uint32)
+    words = (data[:, PACKED_OFFSETS] | (data[:, PACKED_OFFSETS + 1] << 8)
+             | (data[:, PACKED_OFFSETS + 2] << 16))
+    return ((words >> PACKED_SHIFTS) & ((1 << FEATURE_BITS) - 1)).astype("<u2")
+
+
 class MappedRecords:
     """A logical record array backed by separate read-only mmap shards."""
 
@@ -238,11 +255,10 @@ class MappedRecords:
             with open(path, "rb") as source:
                 magic = source.read(len(COMPACT_MAGIC))
                 size = os.fstat(source.fileno()).st_size
-                compact = magic == COMPACT_MAGIC
-                if magic.startswith(COMPACT_MAGIC[:-1]) and not compact:
+                layout = COMPACT_LAYOUTS.get(magic, REC)
+                if layout == REC and magic.startswith((COMPACT_MAGIC[:-1], BITPACKED_MAGIC[:-1])):
                     raise ValueError(f"invalid or unsupported compact dataset header: {path}")
-                offset = len(COMPACT_MAGIC) if compact else 0
-                layout = COMPACT_REC if compact else REC
+                offset = 0 if layout == REC else len(magic)
                 count, remainder = divmod(size - offset, layout.itemsize)
                 if remainder:
                     raise ValueError(
@@ -274,18 +290,19 @@ class MappedRecords:
             mask = shard_ids == shard_id
             local = flat[mask] - self.offsets[shard_id]
             records = self.parts[int(shard_id)][local]
-            if records.dtype == COMPACT_REC:
-                pieces = records["fus"]
-                if np.any(pieces > PIECE):
-                    raise ValueError("piece feature out of range in compact dataset")
-                opposing = OPPOSITE_PIECE[pieces]
-                if np.any(opposing < 0):
-                    raise ValueError("unused piece feature in compact dataset")
-                for name in COMPACT_REC.names:
-                    result[name][mask] = records[name]
-                result["fthem"][mask] = opposing
-            else:
+            if records.dtype == REC:
                 result[mask] = records
+                continue
+            pieces = records["fus"] if records.dtype == COMPACT_REC else unpack_features(records["bits"])
+            if np.any(pieces > PIECE):
+                raise ValueError("piece feature out of range in compact dataset")
+            opposing = OPPOSITE_PIECE[pieces]
+            if np.any(opposing < 0):
+                raise ValueError("unused piece feature in compact dataset")
+            for name in REC.names[:-2]:
+                result[name][mask] = records[name]
+            result["fus"][mask] = pieces
+            result["fthem"][mask] = opposing
         return result.reshape(requested.shape)
 
 
