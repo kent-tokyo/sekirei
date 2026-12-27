@@ -84,6 +84,7 @@ Lower validation loss alone does not qualify a weight.
 |---|---|
 | New diagnostic positions | `generate_search_diagnostic.py` |
 | Whole-game dataset split | `split_gensfen_by_game.py` |
+| Self-play diagnostics by ply, check and move type | `summarize_gensfen_diagnostics.py` |
 | Frozen opening corpora | `freeze_yardstick_openings.py` (standard test), `freeze_material_gate_openings.py`, `freeze_balanced_gate_openings.py` |
 | Reserved-root exclusions | `export_opening_identity_exclusions.py`, `stream_opening_exclusions.py` |
 | Training and bounded pilot | `train_halfkp.py`, `run_halfkp_pilot.py` |
@@ -91,6 +92,24 @@ Lower validation loss alone does not qualify a weight.
 | Integer parameters and reference scores | `compare_halfkp_parameters.py`, `check_halfkp_oracle.py` |
 | Raw gate evidence | `export_nnue_gate_evidence.py` |
 | Completed paired-match analysis | `analyze_paired_openings.py` |
+
+For an r9 diagnostic pilot, provide the weight explicitly, use a new output
+file, and choose a sampling interval. The six-column training rows retain
+their usual format.
+
+```sh
+target/release/gensfen --out /path/to/pilot.tsv --games 1000 \
+  --eval "$R9" --fv-scale 24 --depth 8 --nodes 12000 --random-plies 8 \
+  --max-ply 256 --hash-mb 16 --diagnostics-every 4
+python3 scripts/summarize_gensfen_diagnostics.py /path/to/pilot.tsv.diagnostics.jsonl
+```
+
+The sidecar reports scores from the current player's perspective. The
+quiescence probe starts with fresh search tables and has its own 12,000-node
+limit. A probe that stops at the limit yields a null score. The summary
+uses exact completed iterations for score and best-move comparisons.
+It counts duplicate positions ignoring the move number in SFEN.
+
 
 For JSONL ingestion without training:
 
