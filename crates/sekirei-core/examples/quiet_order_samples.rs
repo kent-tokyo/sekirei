@@ -4,7 +4,7 @@
 //!
 //! Input lines are USI positions (with an optional `position` prefix), SFEN,
 //! or the six-column gensfen TSV. Each output line has a move-number-free
-//! SFEN, the label's zero-based index, and the quiet rows in generation order.
+//! SFEN, the label's zero-based index, and the quiet rows in the order used to break V2 score ties.
 //! A row contains the existing integer root key and three feature indices.
 
 use std::io::{BufRead, BufWriter, Write};

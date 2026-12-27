@@ -110,8 +110,19 @@ impl Searcher {
             pruning: self.pruning,
             retirement: None,
         });
-        let moves = crate::movegen::generate_legal_moves(board);
-        v2::root_keys(&state, board, &moves, None)
+        let mut moves = MoveBuffer::legal(board);
+        order_moves_in_place(
+            board,
+            moves.as_mut_list().as_mut_slice(),
+            None,
+            state.killers.get(0),
+            None,
+            ContMoves::default(),
+            &state.history,
+            board.side_to_move,
+            None,
+        );
+        v2::root_keys(&state, board, moves.as_slice(), None)
             .into_iter()
             .filter_map(|(key, mv)| (!v2::is_tactical(board, mv)).then_some((mv, key)))
             .collect()
