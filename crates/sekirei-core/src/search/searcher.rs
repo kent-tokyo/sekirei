@@ -566,6 +566,7 @@ impl Searcher {
         let game_history = history;
         let history = &SearchHistory::root(history);
         let mut mate_probe_attempted = false;
+        let mut sealed_king_mate_target = None;
         // TM_MODE 1: completed iterations with an unchanged best move, and
         // the previous iteration's score.
         let mut stable_iters = 0u32;
@@ -758,9 +759,12 @@ impl Searcher {
                 && config.multi_pv.max(1) == 1
                 && self.allow_selective_mate
                 && !mate_probe_attempted
-                && depth >= 6
                 && root_bound == SearchBound::Exact
-                && score >= 300
+                && ((depth >= 6 && score >= 300)
+                    || (depth >= 4
+                        && score >= 0
+                        && *sealed_king_mate_target
+                            .get_or_insert_with(|| root_safety::sealed_king_mate_target(board))))
             {
                 mate_probe_attempted = true;
                 if let Some(line) = root_safety::selective_mate_probe(

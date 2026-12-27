@@ -26,8 +26,16 @@ const ROOT_PROOF_VERIFICATION_NODES: u64 = 128;
 const ROOT_PROOF_MAX_TIME: Duration = Duration::from_millis(2);
 const TRAPPED_KING_PROOF_MAX_TIME: Duration = Duration::from_millis(64);
 
-/// Consider one small check-only proof in an already favorable late game.
-/// The proof has to survive replay against the actual game history.
+fn late_mate_position_with_hand(board: &Board) -> bool {
+    board.ply >= 80 && !board.hand(board.side_to_move).is_empty()
+}
+
+pub(super) fn sealed_king_mate_target(board: &Board) -> bool {
+    late_mate_position_with_hand(board)
+        && king_mobility_at_most(board, board.side_to_move.flip(), 0)
+}
+
+/// Try a bounded check-only proof and replay it against the actual game history.
 pub(super) fn selective_mate_probe(
     budget: &Budget,
     board: &Board,
@@ -38,8 +46,7 @@ pub(super) fn selective_mate_probe(
     let available_nodes = budget.nodes_remaining();
     let replay_nodes = ROOT_PROOF_EXTRACTION_NODES + ROOT_PROOF_VERIFICATION_NODES;
     if budget.should_abort()
-        || board.ply < 80
-        || board.hand(board.side_to_move).is_empty()
+        || !late_mate_position_with_hand(board)
         || (hard_limit.is_none() && available_nodes.is_none())
         || available_nodes.is_some_and(|nodes| nodes <= ROOT_PROOF_SEARCH_NODES + replay_nodes)
         || !king_mobility_at_most(board, board.side_to_move.flip(), 2)
@@ -303,6 +310,21 @@ pub(super) fn safe_root_moves(ordered: &[Move], unsafe_moves: &[Move]) -> Option
 mod proof_probe_tests {
     use super::*;
     use crate::sfen::move_from_usi;
+
+    #[test]
+    fn early_mate_probe_requires_a_sealed_king_in_a_late_position() {
+        let sfen = "l5snk/5BgLp/p2pp1gpP/2p2p1nN/4P1S2/2sB1Pl2/P2P2RP1/3S5/L+rG2K3 b G2Pn3p";
+        let early = Board::from_sfen(&format!("{sfen} 79")).unwrap();
+        let late = Board::from_sfen(&format!("{sfen} 97")).unwrap();
+        let one_escape = Board::from_sfen(
+            "lnSB1+B1nl/3+P2gk1/p1p1pPspp/3r1pp2/7P1/1pPpSGP2/PGN+n4P/4P1R2/L3K3L b GSp 89",
+        )
+        .unwrap();
+
+        assert!(!sealed_king_mate_target(&early));
+        assert!(sealed_king_mate_target(&late));
+        assert!(!sealed_king_mate_target(&one_escape));
+    }
 
     #[test]
     fn selective_probe_proves_the_2023_real_game_mate_within_its_budget() {
