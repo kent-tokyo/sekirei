@@ -21,6 +21,7 @@ pub(super) struct Game {
     pub(super) board: Board,
     pub(super) position_history: PositionHistory,
     pub(super) ply_count: usize,
+    pub(super) ply_limit: usize,
     pub(super) max_moves: Option<usize>,
     pub(super) record: Option<GameRecord>,
     pub(super) time_left_ms: u64,
@@ -280,7 +281,7 @@ impl CsaClient {
             // The server, not the local board check, decides the result.
             game.declared = true;
         } else if result.move_made.is_some() {
-            advance_tournament_ply(&mut game.ply_count)
+            advance_tournament_ply(&mut game.ply_count, game.ply_limit)
                 .expect("our move is guarded by the tournament ply boundary");
             // Read T{units} from the server echo and debit our clock.
             let mut our_move_recorded = false;
@@ -428,7 +429,7 @@ impl CsaClient {
         let _ponder = self
             .ponderer
             .as_ref()
-            .filter(|_| !game.resigned && !game.declared)
+            .filter(|_| !game.resigned && !game.declared && game.ply_count < game.ply_limit)
             .map(|p| {
                 ponder::Ponder::start(
                     &p.searcher,
@@ -533,7 +534,8 @@ impl CsaClient {
                         && awaiting_opponent_adjudication.is_none() =>
                 {
                     // Opponent's move
-                    if let Err(error) = advance_tournament_ply(&mut game.ply_count) {
+                    if let Err(error) = advance_tournament_ply(&mut game.ply_count, game.ply_limit)
+                    {
                         sekirei_core::elog!("[csa] {error}");
                         self.stop_for_protocol_error("move_after_max_ply");
                         return Ok(Some(GameResult::Aborted));

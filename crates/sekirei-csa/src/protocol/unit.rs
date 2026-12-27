@@ -92,14 +92,14 @@ use super::{
     AnalysisLog, BetweenGameReceiveWindow, Color, Config, CsaClient, EnteringKingRule,
     EvaluationMode, FischerTimePolicy, GameRecord, GameResult, HistoryClock, KachiAttribution,
     LinkProbeTiming, RecordMetadata, RootCandidateRecord, RuntimeStatusDetails, ServerDialect,
-    ServerLine, SideClock, TOURNAMENT_MAX_PLIES, ThinkResult, TimePolicy, advance_tournament_ply,
-    attribute_server_kachi, bare_server_move, classify_server_line, clock_after_echo, clock_line,
+    ServerLine, SideClock, ThinkResult, TimePolicy, advance_tournament_ply, attribute_server_kachi,
+    bare_server_move, classify_server_line, clock_after_echo, clock_line,
     clocks_after_position_history, csa_fischer_bank_reserve_budget_ms, csa_search_limits,
     csa_think_budget_ms, current_timestamp_ms, game_result_name, json_string,
     opponent_receive_deadline, our_moves_left, parse_game_end, parse_max_moves, parse_our_color,
     parse_time_from_echo, pv_to_csa, root_candidates_json, score_kind, should_declare,
-    update_run_manifest_game, update_run_manifest_progress, used_in_position_history,
-    write_reconnect_exhausted_progress, write_runtime_status_progress,
+    tournament_ply_limit, update_run_manifest_game, update_run_manifest_progress,
+    used_in_position_history, write_reconnect_exhausted_progress, write_runtime_status_progress,
     write_runtime_status_snapshot,
 };
 use sekirei_core::board::Board;
@@ -1781,15 +1781,26 @@ fn dropping_unfinished_record_marks_its_analysis_aborted() {
 }
 
 #[test]
-fn tournament_ply_boundary_accepts_512_and_rejects_513() {
-    let mut ply_count = TOURNAMENT_MAX_PLIES - 1;
-    advance_tournament_ply(&mut ply_count).unwrap();
-    assert_eq!(ply_count, TOURNAMENT_MAX_PLIES);
-    assert_eq!(
-        advance_tournament_ply(&mut ply_count).unwrap_err().kind(),
-        io::ErrorKind::InvalidData
-    );
-    assert_eq!(ply_count, TOURNAMENT_MAX_PLIES);
+fn tournament_ply_boundary_accepts_the_limit_and_rejects_the_next_move() {
+    for (max_moves, limit) in [
+        (None, 512),
+        (Some(1), 1),
+        (Some(320), 320),
+        (Some(600), 512),
+    ] {
+        let ply_limit = tournament_ply_limit(max_moves);
+        assert_eq!(ply_limit, limit);
+        let mut ply_count = limit - 1;
+        advance_tournament_ply(&mut ply_count, ply_limit).unwrap();
+        assert_eq!(ply_count, limit);
+        assert_eq!(
+            advance_tournament_ply(&mut ply_count, ply_limit)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(ply_count, limit);
+    }
 }
 
 #[test]
@@ -2698,6 +2709,62 @@ fn csa_dialect_sends_only_protocol_commands() {
         records.iter().all(|record| record.contains(",T3\n")),
         "{records:?}"
     );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn csa_waits_for_result_after_opponent_reaches_announced_ply_limit() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(FAKE_SERVER_READ_TIMEOUT))
+            .unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut receive = || {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            line
+        };
+        assert!(receive().starts_with("LOGIN "));
+        stream
+            .write_all(
+                b"LOGIN:test OK\nBEGIN Game_Summary\nProtocol_Version:1.2\n\
+                  Protocol_Mode:Server\nFormat:Shogi 1.0\nGame_ID:cap\n\
+                  Name+:other\nName-:test\nYour_Turn:-\nTo_Move:+\nMax_Moves:1\n\
+                  BEGIN Time\nTime_Unit:1sec\nTotal_Time:60\nIncrement:5\nEND Time\n\
+                  BEGIN Position\nPI\n+\nEND Position\nEND Game_Summary\n",
+            )
+            .unwrap();
+        assert_eq!(receive(), "AGREE cap\n");
+        stream
+            .write_all(b"START:cap\n+7776FU,T0\n#MAX_MOVES\n#CENSORED\n")
+            .unwrap();
+        receive()
+    });
+
+    let root = unique_test_directory("protocol-csa-announced-ply-limit");
+    let config = Config {
+        server: "127.0.0.1".into(),
+        port,
+        dialect: ServerDialect::Csa,
+        user: "test".into(),
+        password: "secret".into(),
+        keep_alive: false,
+        max_depth: 1,
+        record_dir: root.clone(),
+        ..Config::default()
+    };
+    let mut client = CsaClient::connect_with_progress(config, 0).unwrap();
+    let result = client.play_game().unwrap();
+    drop(client);
+    let extra = server.join().unwrap();
+    assert!(extra.is_empty(), "command after Max_Moves: {extra:?}");
+    assert_eq!(result, parse_game_end("#CENSORED"));
+    let path = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
+    let record = fs::read_to_string(path).unwrap();
+    assert!(record.contains("+7776FU,T0\n#MAX_MOVES\n#CENSORED\n"));
     fs::remove_dir_all(root).unwrap();
 }
 
