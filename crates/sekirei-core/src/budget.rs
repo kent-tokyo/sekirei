@@ -223,6 +223,25 @@ impl Budget {
         self.nodes.load(Ordering::Relaxed)
     }
 
+    pub(crate) fn nodes_remaining(&self) -> Option<u64> {
+        self.node_limit
+            .map(|limit| limit.saturating_sub(self.nodes()))
+    }
+
+    /// Charge work from a synchronous, separately capped root probe.
+    pub(crate) fn charge_root_probe(&self, nodes: u64) {
+        debug_assert!(self.parent.is_none());
+        let total = self
+            .nodes
+            .fetch_add(nodes, Ordering::Relaxed)
+            .saturating_add(nodes);
+        if self.node_limit.is_some_and(|limit| total >= limit)
+            || self.time_limit.is_some_and(|limit| self.elapsed() >= limit)
+        {
+            self.abort_now();
+        }
+    }
+
     pub(crate) fn elapsed(&self) -> Duration {
         self.start.elapsed()
     }

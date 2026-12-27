@@ -1,15 +1,103 @@
 //! Immediate-mate guards applied before searching root children.
 
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use crate::bitboard::Bitboard;
 use crate::board::Board;
+use crate::budget::Budget;
+use crate::mate::{MateProofLimits, MateProofTree, prove_game_mate};
 use crate::movegen::{
-    MoveBuffer, discovered_check_candidates, is_in_check, move_gives_direct_check,
+    MoveBuffer, discovered_check_candidates, is_in_check, king_mobility_at_most,
+    move_gives_direct_check,
 };
 use crate::mv::Move;
+use crate::sfen::PositionHistory;
 
 use super::{ProfileTimer, SearchState};
+
+const ROOT_PROOF_SEARCH_NODES: u64 = 256;
+const ROOT_PROOF_EXTRACTION_NODES: u64 = 128;
+const ROOT_PROOF_VERIFICATION_NODES: u64 = 128;
+const ROOT_PROOF_MAX_TIME: Duration = Duration::from_millis(2);
+
+/// Consider one small check-only proof in an already favorable late game.
+/// The proof has to survive replay against the actual game history.
+pub(super) fn selective_mate_probe(
+    budget: &Budget,
+    board: &Board,
+    history: &PositionHistory,
+    hard_limit: Option<Duration>,
+    stop: Arc<AtomicBool>,
+) -> Option<Vec<Move>> {
+    let available_nodes = budget.nodes_remaining();
+    if budget.should_abort()
+        || board.ply < 80
+        || board.hand(board.side_to_move).is_empty()
+        || (hard_limit.is_none() && available_nodes.is_none())
+        || available_nodes.is_some_and(|nodes| {
+            nodes
+                <= ROOT_PROOF_SEARCH_NODES
+                    + ROOT_PROOF_EXTRACTION_NODES
+                    + ROOT_PROOF_VERIFICATION_NODES
+        })
+        || !king_mobility_at_most(board, board.side_to_move.flip(), 2)
+    {
+        return None;
+    }
+
+    let deadline = if let Some(hard) = hard_limit {
+        let remaining = hard.saturating_sub(budget.elapsed());
+        if remaining < ROOT_PROOF_MAX_TIME {
+            return None;
+        }
+        Some(Instant::now() + ROOT_PROOF_MAX_TIME)
+    } else {
+        None
+    };
+    let proof = prove_game_mate(
+        board,
+        history,
+        MateProofLimits {
+            search_nodes: ROOT_PROOF_SEARCH_NODES,
+            max_ply: 15,
+            deadline,
+            extraction_nodes: ROOT_PROOF_EXTRACTION_NODES,
+            verification_nodes: ROOT_PROOF_VERIFICATION_NODES,
+        },
+        Some(stop),
+    );
+    budget
+        .charge_root_probe(proof.search_nodes + proof.extraction_nodes + proof.verification_nodes);
+    if budget.should_abort() {
+        return None;
+    }
+
+    let tree = proof.tree?;
+    fn longest_line(tree: &MateProofTree, line: &mut Vec<Move>) {
+        match tree {
+            MateProofTree::Attack { mv, next } => {
+                line.push(*mv);
+                longest_line(next, line);
+            }
+            MateProofTree::Defense { replies } => {
+                if let Some((mv, next)) = replies
+                    .iter()
+                    .max_by_key(|(_, next)| next.longest_line_ply())
+                {
+                    line.push(*mv);
+                    longest_line(next, line);
+                }
+            }
+        }
+    }
+    let mut line = Vec::with_capacity(tree.longest_line_ply() as usize);
+    longest_line(&tree, &mut line);
+    Some(line)
+}
 
 /// Per-search cache for root mate safety facts that do not depend on depth.
 ///
@@ -192,4 +280,33 @@ pub(super) fn safe_root_moves(ordered: &[Move], unsafe_moves: &[Move]) -> Option
         .filter(|candidate| !unsafe_moves.contains(candidate))
         .collect::<Vec<_>>();
     (!safe_moves.is_empty()).then_some(safe_moves)
+}
+
+#[cfg(test)]
+mod proof_probe_tests {
+    use super::*;
+    use crate::sfen::move_from_usi;
+
+    #[test]
+    fn selective_probe_respects_budget_and_returns_a_replayed_mate() {
+        let board = Board::from_sfen("3pkp3/9/4P4/9/9/9/9/9/4K4 b G 97").unwrap();
+        let before = board.hash();
+        let history = PositionHistory::initial(before);
+        let stop = Arc::new(AtomicBool::new(false));
+
+        let small = Budget::new(None, Some(512), stop.clone());
+        assert!(selective_mate_probe(&small, &board, &history, None, stop.clone()).is_none());
+        assert_eq!(small.nodes(), 0);
+
+        let budget = Budget::new(None, Some(1_024), stop.clone());
+        let line = selective_mate_probe(&budget, &board, &history, None, stop.clone()).unwrap();
+        assert_eq!(line, [move_from_usi("G*5b", &board).unwrap()]);
+        assert!((1..=512).contains(&budget.nodes()));
+        assert_eq!(board.hash(), before);
+
+        stop.store(true, Ordering::Relaxed);
+        let nodes = budget.nodes();
+        assert!(selective_mate_probe(&budget, &board, &history, None, stop).is_none());
+        assert_eq!(budget.nodes(), nodes);
+    }
 }

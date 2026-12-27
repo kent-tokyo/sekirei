@@ -537,7 +537,9 @@ impl Searcher {
         let mut bound = SearchBound::Unknown;
         let mut best_pv = Vec::new();
         let mut root_mate_safety_cache = RootMateSafetyCache::default();
+        let game_history = history;
         let history = &SearchHistory::root(history);
+        let mut mate_probe_attempted = false;
         // TM_MODE 1: completed iterations with an unchanged best move, and
         // the previous iteration's score.
         let mut stable_iters = 0u32;
@@ -723,6 +725,34 @@ impl Searcher {
 
             if score.abs() >= MATE_SCORE - 1000 {
                 break;
+            }
+            if p::ROOT_SELECTIVE_MATE() != 0
+                && root_mate_safety
+                && root_move.is_none()
+                && config.multi_pv.max(1) == 1
+                && self.depth_skew == 0
+                && self.root_order_offset == 0
+                && !mate_probe_attempted
+                && depth >= 6
+                && root_bound == SearchBound::Exact
+                && score >= 300
+            {
+                mate_probe_attempted = true;
+                if let Some(line) = root_safety::selective_mate_probe(
+                    &state.budget,
+                    board,
+                    game_history,
+                    config.time_limit,
+                    self.external_abort.clone(),
+                ) && let Some(first) = line.first().copied()
+                {
+                    best_move = Some(first);
+                    best_score = MATE_SCORE - line.len() as i32;
+                    best_pv = line;
+                    // The strategy proves mate by this ply, not its shortest distance.
+                    bound = SearchBound::Lower;
+                    break;
+                }
             }
 
             if retire {

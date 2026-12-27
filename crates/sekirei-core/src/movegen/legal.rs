@@ -226,6 +226,31 @@ pub(super) fn generate_legal_drops(
     gen_drop_kind(board, mover, PieceKind::Hisha, base_targets, present, moves);
 }
 
+/// Count how many safe neighboring destinations a king has, stopping as
+/// soon as it exceeds the cap. The defender need not be the side to move.
+pub(crate) fn king_mobility_at_most(board: &Board, defender: Color, cap: u32) -> bool {
+    let Some(king) = board.king_square(defender) else {
+        return false;
+    };
+    let mut targets = KING_ATTACKS[king.index() as usize]
+        .and_not(board.occ_for(defender))
+        .and_not(board.pieces(defender.flip(), PieceKind::Ou));
+    let mut escapes = 0;
+    while let Some(to) = targets.pop_lsb() {
+        if king_destination_is_safe(
+            board,
+            defender,
+            Move::normal(king, to, PieceKind::Ou, false),
+        ) {
+            escapes += 1;
+            if escapes > cap {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Squares attacked by one piece, with `occupied` as the ray blockers.
 pub(super) fn piece_attacks(
     kind: PieceKind,

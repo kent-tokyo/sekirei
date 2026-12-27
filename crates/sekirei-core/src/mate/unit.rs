@@ -88,7 +88,11 @@ fn proof_table_preserves_three_ply_mate_after_shallow_prewarm() {
             0,
             &mut proof_path,
             &mut extraction_nodes,
-            10_000,
+            ReplayLimits {
+                nodes: 10_000,
+                max_ply: 3,
+                interrupt: ProofInterrupt::default(),
+            },
         )
         .expect("warmed table must supply a complete three-ply proof");
         assert_eq!(proof_path, vec![hash]);
@@ -271,8 +275,20 @@ fn completed_proof_is_shared_only_toward_larger_remaining() {
     // Replay a strategy extracted using the larger-remaining shared root.
     let mut path = vec![hash];
     let mut nodes = 0;
-    let tree = extract_proof_tree(&solver, &mut board, true, 0, &mut path, &mut nodes, 10_000)
-        .expect("shared positive bound must retain an extractable proof");
+    let tree = extract_proof_tree(
+        &solver,
+        &mut board,
+        true,
+        0,
+        &mut path,
+        &mut nodes,
+        ReplayLimits {
+            nodes: 10_000,
+            max_ply: 5,
+            interrupt: ProofInterrupt::default(),
+        },
+    )
+    .expect("shared positive bound must retain an extractable proof");
     let replay = verify_mate_proof_tree(
         &board,
         &tree,

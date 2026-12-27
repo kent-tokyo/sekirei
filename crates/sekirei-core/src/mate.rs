@@ -870,7 +870,11 @@ pub fn solve_mate_report(board: &Board, limits: MateSearchLimits) -> MateSearchR
         0,
         &mut vec![board.hash()],
         &mut extraction_nodes,
-        limits.line_nodes,
+        ReplayLimits {
+            nodes: limits.line_nodes,
+            max_ply: limits.max_ply,
+            interrupt: ProofInterrupt::default(),
+        },
     );
     let verified = tree.ok().filter(|tree| {
         verify_mate_proof_tree(
@@ -1269,7 +1273,7 @@ pub struct MateProofLimits {
     pub search_nodes: u64,
     /// Maximum plies in any proved line.
     pub max_ply: u32,
-    /// Optional absolute search deadline.
+    /// Optional absolute deadline for search, extraction and replay.
     pub deadline: Option<Instant>,
     /// Maximum positions examined while extracting the candidate tree.
     pub extraction_nodes: u64,
@@ -1314,12 +1318,35 @@ pub struct MateProofVerification {
 enum TreeWorkStop {
     Limit,
     Invalid,
+    Interrupted,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ProofInterrupt<'a> {
+    deadline: Option<Instant>,
+    stop: Option<&'a AtomicBool>,
+}
+
+impl ProofInterrupt<'_> {
+    fn reason(self) -> Option<MateProofStop> {
+        if self
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            Some(MateProofStop::SearchDeadline)
+        } else if self.stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
+            Some(MateProofStop::SearchNoProof)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
-struct ReplayLimits {
+struct ReplayLimits<'a> {
     nodes: u64,
     max_ply: u32,
+    interrupt: ProofInterrupt<'a>,
 }
 
 /// Find a bounded mating strategy for a position in an actual game.
@@ -1333,6 +1360,15 @@ pub fn prove_mate_existence_with_history(
     board: &Board,
     history: &PositionHistory,
     limits: MateProofLimits,
+) -> MateExistenceProof {
+    prove_game_mate(board, history, limits, None)
+}
+
+pub(crate) fn prove_game_mate(
+    board: &Board,
+    history: &PositionHistory,
+    limits: MateProofLimits,
+    stop: Option<Arc<AtomicBool>>,
 ) -> MateExistenceProof {
     let policy = MatePositionPolicy::RequireBothKings;
     if history.entries().last().map(|entry| entry.hash) != Some(board.hash())
@@ -1361,7 +1397,7 @@ pub fn prove_mate_existence_with_history(
             }
         }
     }
-    prove_mate_on_path(board, limits, policy, &blocked)
+    prove_mate_on_path(board, limits, policy, &blocked, stop)
 }
 
 /// Find and independently verify one bounded check-only mating strategy.
@@ -1376,7 +1412,7 @@ pub fn prove_mate_existence(
     limits: MateProofLimits,
     position_policy: MatePositionPolicy,
 ) -> MateExistenceProof {
-    prove_mate_on_path(board, limits, position_policy, &[])
+    prove_mate_on_path(board, limits, position_policy, &[], None)
 }
 
 fn unfinished_proof(
@@ -1400,7 +1436,12 @@ fn prove_mate_on_path(
     limits: MateProofLimits,
     position_policy: MatePositionPolicy,
     blocked: &[u64],
+    stop: Option<Arc<AtomicBool>>,
 ) -> MateExistenceProof {
+    let interrupt = ProofInterrupt {
+        deadline: limits.deadline,
+        stop: stop.as_deref(),
+    };
     let mut result = unfinished_proof(board, limits, position_policy);
     if result.invalid_reason.is_some() {
         return result;
@@ -1409,11 +1450,8 @@ fn prove_mate_on_path(
         result.stop_reason = Some(MateProofStop::SearchNodes);
         return result;
     }
-    if limits
-        .deadline
-        .is_some_and(|deadline| Instant::now() >= deadline)
-    {
-        result.stop_reason = Some(MateProofStop::SearchDeadline);
+    if let Some(reason) = interrupt.reason() {
+        result.stop_reason = Some(reason);
         return result;
     }
     let mut solver = Solver {
@@ -1430,7 +1468,7 @@ fn prove_mate_on_path(
         max_ply: limits.max_ply,
         deadline: limits.deadline,
         aborted: false,
-        stop_flag: None,
+        stop_flag: stop.clone(),
         depth_cutoff: false,
     };
     let mut position = board.clone();
@@ -1440,17 +1478,13 @@ fn prove_mate_on_path(
         result.stop_reason = Some(if solver.nodes > solver.node_limit {
             MateProofStop::SearchNodes
         } else {
-            MateProofStop::SearchDeadline
+            interrupt.reason().unwrap_or(MateProofStop::SearchNoProof)
         });
         return result;
     }
-    if limits
-        .deadline
-        .is_some_and(|deadline| Instant::now() >= deadline)
-    {
-        // The legacy solver samples its deadline only every 64 visits.
-        // Never expose a proof completed after the caller's search deadline.
-        result.stop_reason = Some(MateProofStop::SearchDeadline);
+    // The solver samples the deadline only every 64 visits.
+    if let Some(reason) = interrupt.reason() {
+        result.stop_reason = Some(reason);
         return result;
     }
     if solver.lookup(position.hash(), 0).0 != 0 {
@@ -1466,7 +1500,11 @@ fn prove_mate_on_path(
         0,
         &mut path,
         &mut result.extraction_nodes,
-        limits.extraction_nodes,
+        ReplayLimits {
+            nodes: limits.extraction_nodes,
+            max_ply: limits.max_ply,
+            interrupt,
+        },
     );
     let tree = match candidate {
         Ok(tree) => tree,
@@ -1478,14 +1516,21 @@ fn prove_mate_on_path(
             result.stop_reason = Some(MateProofStop::ExtractionIncomplete);
             return result;
         }
+        Err(TreeWorkStop::Interrupted) => {
+            result.stop_reason = interrupt.reason().or(Some(MateProofStop::SearchNoProof));
+            return result;
+        }
     };
-    let verification = verify_mate_proof_tree_on_path(
+    let verification = verify_mate_proof_tree_with_limits(
         board,
         &tree,
-        limits.max_ply,
-        limits.verification_nodes,
         position_policy,
         &mut path,
+        ReplayLimits {
+            nodes: limits.verification_nodes,
+            max_ply: limits.max_ply,
+            interrupt,
+        },
     );
     result.verification_nodes = verification.nodes;
     if verification.verified {
@@ -1523,6 +1568,26 @@ fn verify_mate_proof_tree_on_path(
     position_policy: MatePositionPolicy,
     path: &mut Vec<u64>,
 ) -> MateProofVerification {
+    verify_mate_proof_tree_with_limits(
+        board,
+        tree,
+        position_policy,
+        path,
+        ReplayLimits {
+            nodes: node_limit,
+            max_ply,
+            interrupt: ProofInterrupt::default(),
+        },
+    )
+}
+
+fn verify_mate_proof_tree_with_limits(
+    board: &Board,
+    tree: &MateProofTree,
+    position_policy: MatePositionPolicy,
+    path: &mut Vec<u64>,
+    limits: ReplayLimits<'_>,
+) -> MateProofVerification {
     let invalid_reason = validate_problem_position(board, position_policy);
     if invalid_reason.is_some() {
         return MateProofVerification {
@@ -1534,24 +1599,17 @@ fn verify_mate_proof_tree_on_path(
     }
     let mut position = board.clone();
     let mut nodes = 0;
-    let checked = verify_proof_tree(
-        tree,
-        &mut position,
-        true,
-        0,
-        path,
-        &mut nodes,
-        ReplayLimits {
-            nodes: node_limit,
-            max_ply,
-        },
-    );
-    let verified = checked.is_ok();
+    let checked = verify_proof_tree(tree, &mut position, true, 0, path, &mut nodes, limits);
     let stop_reason = match checked {
-        Ok(()) => None,
+        Ok(()) => limits.interrupt.reason(),
         Err(TreeWorkStop::Limit) => Some(MateProofStop::VerificationNodes),
         Err(TreeWorkStop::Invalid) => Some(MateProofStop::VerificationFailed),
+        Err(TreeWorkStop::Interrupted) => limits
+            .interrupt
+            .reason()
+            .or(Some(MateProofStop::SearchNoProof)),
     };
+    let verified = stop_reason.is_none();
     MateProofVerification {
         verified,
         invalid_reason: None,
@@ -1587,9 +1645,12 @@ fn extract_proof_tree(
     ply: u32,
     path: &mut Vec<u64>,
     nodes: &mut u64,
-    limit: u64,
+    limits: ReplayLimits<'_>,
 ) -> Result<MateProofTree, TreeWorkStop> {
-    if *nodes >= limit {
+    if limits.interrupt.reason().is_some() {
+        return Err(TreeWorkStop::Interrupted);
+    }
+    if *nodes >= limits.nodes {
         return Err(TreeWorkStop::Limit);
     }
     *nodes += 1;
@@ -1602,7 +1663,7 @@ fn extract_proof_tree(
         }
         for mv in solver.children(board, true) {
             let outcome = with_proof_child(board, mv, path, |board, path| {
-                extract_proof_tree(solver, board, false, ply + 1, path, nodes, limit)
+                extract_proof_tree(solver, board, false, ply + 1, path, nodes, limits)
             });
             match outcome {
                 Ok(next) => {
@@ -1613,6 +1674,7 @@ fn extract_proof_tree(
                 }
                 Err(TreeWorkStop::Limit) => return Err(TreeWorkStop::Limit),
                 Err(TreeWorkStop::Invalid) => {}
+                Err(TreeWorkStop::Interrupted) => return Err(TreeWorkStop::Interrupted),
             }
         }
         Err(TreeWorkStop::Invalid)
@@ -1632,7 +1694,7 @@ fn extract_proof_tree(
         let mut replies = Vec::with_capacity(legal.len());
         for mv in legal {
             let next = with_proof_child(board, mv, path, |board, path| {
-                extract_proof_tree(solver, board, true, ply + 1, path, nodes, limit)
+                extract_proof_tree(solver, board, true, ply + 1, path, nodes, limits)
             })?;
             replies.push((mv, next));
         }
@@ -1647,8 +1709,11 @@ fn verify_proof_tree(
     ply: u32,
     path: &mut Vec<u64>,
     nodes: &mut u64,
-    limits: ReplayLimits,
+    limits: ReplayLimits<'_>,
 ) -> Result<(), TreeWorkStop> {
+    if limits.interrupt.reason().is_some() {
+        return Err(TreeWorkStop::Interrupted);
+    }
     if *nodes >= limits.nodes {
         return Err(TreeWorkStop::Limit);
     }
