@@ -1,6 +1,7 @@
 //! Per-search state, evaluation cache and TT access.
 
 use super::*;
+use crate::tt::PackedTtEntry;
 
 pub(super) const EVAL_CACHE_ENTRIES: usize = 1 << 18;
 
@@ -186,15 +187,29 @@ pub(super) fn mate_in_one_for_qsearch(state: &SearchState, board: &mut Board) ->
 
 #[inline]
 pub(super) fn probe_tt_for_search(state: &SearchState, hash: u64) -> Option<TtEntry> {
-    probe_tt_for_search_pv(state, hash).map(|(entry, _)| entry)
+    read_tt_for_search(state, hash, Tt::probe)
 }
 
-/// [`probe_tt_for_search`] with the entry's PV flag.
+/// Same search accounting, with the entry's PV flag.
 #[inline]
 pub(super) fn probe_tt_for_search_pv(state: &SearchState, hash: u64) -> Option<(TtEntry, bool)> {
+    read_tt_for_search(state, hash, Tt::probe_pv)
+}
+
+#[inline]
+pub(super) fn probe_packed_tt_for_search(state: &SearchState, hash: u64) -> Option<PackedTtEntry> {
+    read_tt_for_search(state, hash, Tt::probe_packed)
+}
+
+#[inline]
+fn read_tt_for_search<T>(
+    state: &SearchState,
+    hash: u64,
+    read: impl FnOnce(&Tt, u64) -> Option<T>,
+) -> Option<T> {
     let entry = {
         let _timer = state.timer(|d| &d.tt_probe_ns);
-        state.tt.probe_pv(hash)
+        read(&state.tt, hash)
     };
     if let Some(diagnostics) = state.counters() {
         diagnostics.tt_probes.fetch_add(1, Ordering::Relaxed);

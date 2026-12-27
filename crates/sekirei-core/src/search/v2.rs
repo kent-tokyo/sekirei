@@ -34,9 +34,9 @@ use super::heuristics::{CorrKeys, HistoryTable};
 use super::params as p;
 use super::{
     MATE_SCORE, SearchHistory, SearchState, TtEntry, current_move_at, cut_at, evaluate_for_search,
-    evaluate_with_cached, play, probe_eval_cache, probe_tt_for_search_pv, quiescence_with_pending,
-    repetition_score, score_from_tt, score_to_tt, set_current_move, store_tt_for_search_pv,
-    useless_non_promotion,
+    evaluate_with_cached, play, probe_eval_cache, probe_packed_tt_for_search,
+    quiescence_with_pending, repetition_score, score_from_tt, score_to_tt, set_current_move,
+    store_tt_for_search_pv, useless_non_promotion,
 };
 use crate::bitboard::Bitboard;
 use crate::board::{Board, QuietHalfKpToken};
@@ -48,7 +48,7 @@ use crate::movegen::{
 };
 use crate::mv::{Move, MoveToken};
 use crate::piece::PieceKind;
-use crate::tt::Bound;
+use crate::tt::{Bound, PackedTtEntry};
 
 /// Scores at or beyond this magnitude are mates.
 const MATE_BOUND: i32 = MATE_SCORE - 1000;
@@ -1292,10 +1292,10 @@ fn qs2_with_pending(
     let pv = beta - alpha > 1;
 
     let hash = board.hash();
-    let entry = probe_tt_for_search_pv(state, hash);
-    let (tt_move, tt_score, tt_bound) = match entry {
-        Some((e, _)) => (e.mv, score_from_tt(e.score, ply), Some(e.bound)),
-        None => (None, 0, None),
+    let entry = probe_packed_tt_for_search(state, hash);
+    let (tt_score, tt_bound) = match entry {
+        Some(e) => (score_from_tt(e.score(), ply), Some(e.bound())),
+        None => (0, None),
     };
     let has_lower = matches!(tt_bound, Some(Bound::Lower | Bound::Exact));
     let has_upper = matches!(tt_bound, Some(Bound::Upper | Bound::Exact));
@@ -1382,6 +1382,8 @@ fn qs2_with_pending(
         best = sp;
         fut_base = se + p::V2_QS_FUT();
     }
+
+    let tt_move = entry.and_then(PackedTtEntry::mv);
 
     // Moves with their order keys.
     let p_idx = ply as usize;
@@ -1713,7 +1715,7 @@ fn node(
 
     // Transposition table.
     let entry = if excluded.is_none() {
-        probe_tt_for_search_pv(state, hash)
+        probe_packed_tt_for_search(state, hash)
     } else {
         None
     };
@@ -1722,18 +1724,17 @@ fn node(
         c.record_tt_probe(
             depth.max(0) as u32,
             tt_hit,
-            entry.map_or(0, |(e, _)| e.depth),
+            entry.map_or(0, PackedTtEntry::depth),
         );
     }
-    let (tt_move, tt_score, tt_depth, tt_bound, tt_pv_flag) = match entry {
-        Some((e, pvf)) => (
-            e.mv,
-            score_from_tt(e.score, ply),
-            i32::from(e.depth),
-            Some(e.bound),
-            pvf,
+    let (tt_score, tt_depth, tt_bound, tt_pv_flag) = match entry {
+        Some(e) => (
+            score_from_tt(e.score(), ply),
+            i32::from(e.depth()),
+            Some(e.bound()),
+            e.pv(),
         ),
-        None => (None, 0, -1, None, false),
+        None => (0, -1, None, false),
     };
     let has_lower = matches!(tt_bound, Some(Bound::Lower | Bound::Exact));
     let has_upper = matches!(tt_bound, Some(Bound::Upper | Bound::Exact));
@@ -1743,7 +1744,6 @@ fn node(
         pv || (tt_hit && tt_pv_flag)
     };
     d.ss[i].tt_pv = tt_pv;
-    let tt_capture = tt_move.is_some_and(|m| is_tactical(board, m));
 
     if !pv
         && excluded.is_none()
@@ -1758,7 +1758,7 @@ fn node(
     {
         // A quiet TT move that cuts teaches the histories.
         if tt_score >= beta
-            && let Some(m) = tt_move
+            && let Some(m) = entry.and_then(PackedTtEntry::mv)
             && !is_tactical(board, m)
             && board.piece_at(m.to).is_none()
         {
@@ -1776,6 +1776,8 @@ fn node(
         return tt_score;
     }
 
+    let tt_move = entry.and_then(PackedTtEntry::mv);
+    let tt_capture = tt_move.is_some_and(|m| is_tactical(board, m));
     let cached = if in_check {
         None
     } else {

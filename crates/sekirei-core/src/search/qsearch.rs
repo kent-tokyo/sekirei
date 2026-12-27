@@ -120,26 +120,19 @@ pub(super) fn quiescence_with_pending(
     let qs_tt = p::QS_TT();
     let tt_here = qply == 0 || qs_tt & 1 != 0;
     let mut tt_bound: Option<(Bound, i32)> = None;
-    let tt_entry = if tt_here || qs_tt & 4 != 0 {
-        probe_tt_for_search(state, hash)
-    } else {
-        None
-    };
-    if qs_tt & 4 != 0
-        && let Some(entry) = tt_entry
-        && entry.depth > 0
+    if (tt_here || qs_tt & 4 != 0)
+        && let Some(entry) = probe_packed_tt_for_search(state, hash)
     {
-        tt_mv = entry.mv;
-    }
-    if tt_here
-        && let Some(entry) = tt_entry
-        && (entry.depth == 0 || qs_tt & 2 != 0)
-    {
-        let adj = score_from_tt(entry.score, ply);
-        tt_mv = entry.mv;
-        tt_bound = Some((entry.bound, adj));
-        match entry.bound {
-            Bound::Exact => {
+        let depth = entry.depth();
+        if tt_here && (depth == 0 || qs_tt & 2 != 0) {
+            let adj = score_from_tt(entry.score(), ply);
+            let bound = entry.bound();
+            let cutoff = match bound {
+                Bound::Exact => true,
+                Bound::Lower => adj >= beta,
+                Bound::Upper => adj <= alpha,
+            };
+            if cutoff {
                 if let Some(diagnostics) = state.counters() {
                     diagnostics.qsearch[2].fetch_add(1, Ordering::Relaxed);
                 }
@@ -147,29 +140,13 @@ pub(super) fn quiescence_with_pending(
                 record_quiet_halfkp_qs_tt_skip(pending.as_deref(), false);
                 return adj;
             }
-            Bound::Lower => {
-                if adj >= beta {
-                    if let Some(diagnostics) = state.counters() {
-                        diagnostics.qsearch[2].fetch_add(1, Ordering::Relaxed);
-                    }
-                    #[cfg(test)]
-                    record_quiet_halfkp_qs_tt_skip(pending.as_deref(), false);
-                    return adj;
-                }
-                if adj > alpha {
-                    alpha = adj;
-                }
+            if bound == Bound::Lower {
+                alpha = alpha.max(adj);
             }
-            Bound::Upper => {
-                if adj <= alpha {
-                    if let Some(diagnostics) = state.counters() {
-                        diagnostics.qsearch[2].fetch_add(1, Ordering::Relaxed);
-                    }
-                    #[cfg(test)]
-                    record_quiet_halfkp_qs_tt_skip(pending.as_deref(), false);
-                    return adj;
-                }
-            }
+            tt_bound = Some((bound, adj));
+            tt_mv = entry.mv();
+        } else if qs_tt & 4 != 0 && depth > 0 {
+            tt_mv = entry.mv();
         }
     }
     // Bounds below are relative to the post-probe window. A non-cutting lower

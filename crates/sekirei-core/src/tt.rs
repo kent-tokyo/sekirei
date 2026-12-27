@@ -256,41 +256,70 @@ fn pack(entry: &TtEntry) -> u64 {
     score | depth | bound | (to << 16) | (from << 9) | (promote << 8) | (kind << 4)
 }
 
-fn unpack(data: u64) -> TtEntry {
-    // 31-bit signed score in [62:32]: shift the PV flag out, sign-extend.
-    let score = (((data >> 32) as u32) << 1) as i32 >> 1;
-    let depth = ((data >> 25) & 0x7F) as u8;
-    let bound = match (data >> 23) & 0x3 {
-        0 => Bound::Exact,
-        1 => Bound::Lower,
-        _ => Bound::Upper,
-    };
-    let to_idx = ((data >> 16) & 0x7F) as u8;
-    let from_val = ((data >> 9) & 0x7F) as u8;
-    let promote = ((data >> 8) & 0x1) != 0;
-    let kind_idx = ((data >> 4) & 0xF) as u8;
+/// One validated TT read. Consumers can inspect the score and bound
+/// before decoding the move, without probing the slot again.
+#[derive(Clone, Copy)]
+pub(crate) struct PackedTtEntry(u64);
 
-    let mv = if from_val as u64 == FROM_DROP && to_idx == 0 && kind_idx == 0 {
-        None
-    } else {
-        let from = if from_val as u64 == FROM_DROP {
+impl PackedTtEntry {
+    #[inline]
+    pub(crate) fn score(self) -> i32 {
+        // Shift the PV flag out, then sign-extend the stored 31-bit score.
+        (((self.0 >> 32) as u32) << 1) as i32 >> 1
+    }
+
+    #[inline]
+    pub(crate) fn depth(self) -> u8 {
+        ((self.0 >> 25) & 0x7F) as u8
+    }
+
+    #[inline]
+    pub(crate) fn bound(self) -> Bound {
+        match (self.0 >> 23) & 0x3 {
+            0 => Bound::Exact,
+            1 => Bound::Lower,
+            _ => Bound::Upper,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn pv(self) -> bool {
+        self.0 & PV_BIT != 0
+    }
+
+    #[inline]
+    pub(crate) fn mv(self) -> Option<Move> {
+        let data = self.0;
+        let to_idx = ((data >> 16) & 0x7F) as u8;
+        let from_val = ((data >> 9) & 0x7F) as u8;
+        let promote = ((data >> 8) & 0x1) != 0;
+        let kind_idx = ((data >> 4) & 0xF) as u8;
+
+        if from_val as u64 == FROM_DROP && to_idx == 0 && kind_idx == 0 {
             None
         } else {
-            Some(Square::from_index(from_val))
-        };
-        PieceKind::from_u8(kind_idx).map(|kind| Move {
-            from,
-            to: Square::from_index(to_idx),
-            piece_kind: kind,
-            promote,
-        })
-    };
+            let from = if from_val as u64 == FROM_DROP {
+                None
+            } else {
+                Some(Square::from_index(from_val))
+            };
+            PieceKind::from_u8(kind_idx).map(|kind| Move {
+                from,
+                to: Square::from_index(to_idx),
+                piece_kind: kind,
+                promote,
+            })
+        }
+    }
+}
 
+fn unpack(data: u64) -> TtEntry {
+    let entry = PackedTtEntry(data);
     TtEntry {
-        score,
-        depth,
-        bound,
-        mv,
+        score: entry.score(),
+        depth: entry.depth(),
+        bound: entry.bound(),
+        mv: entry.mv(),
     }
 }
 
@@ -431,6 +460,11 @@ impl Tt {
     pub fn probe_pv(&self, hash: u64) -> Option<(TtEntry, bool)> {
         self.probe_data(hash)
             .map(|data| (unpack(data), data & PV_BIT != 0))
+    }
+
+    #[inline]
+    pub(crate) fn probe_packed(&self, hash: u64) -> Option<PackedTtEntry> {
+        self.probe_data(hash).map(PackedTtEntry)
     }
 
     #[inline]
