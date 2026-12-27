@@ -113,6 +113,7 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 | Paired local A/B or SPRT ([standard test](../docs/strength_testing.md)) | `run_ab_match.py` |
 | Parallel colour-reversed pairs, SPRT or fixed-count Elo | `run_parallel_sprt.py` |
 | One SPRT over several runners | `judge_sprt_shards.py` |
+| Fit a quiet-move ordering model from own-engine search samples | `train_quiet_order.py` |
 | Offline self-play and replay audit | `run_local_selfplay.py`, `build_selfplay_ledger.py`, `profile_nnue_transcript.py` |
 | Search-parameter tuning (SPSA; `--baseline nnue --eval-file <r6>`, resumable through `--state`) | `spsa.py` |
 | One-shot process observation | `run_observed_process.py` |
@@ -122,6 +123,28 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 | Offline CSA recovery rehearsal | `run_denryu_rehearsal.py`; [instructions](DENRYU_REHEARSAL.md) |
 | Play a tournament (WCSC) with automatic restart | `run_tournament_client.sh`; [WCSC readiness](../docs/wcsc_readiness.md) |
 | WCSC-style soak and resume test (10 min + 5 s, `--total 60` for the final) | `local_csa_server.py`; [WCSC readiness](../docs/wcsc_readiness.md) |
+
+### Test learned quiet-move ordering
+
+Split own-game positions by game before sampling. Build the
+`quiet_order_samples` example and use the same r6 NNUE for each input:
+
+```sh
+cargo build --locked --release -p sekirei-core --example quiet_order_samples
+target/release/examples/quiet_order_samples "$R6" train-positions.tsv > train-quiet.tsv
+target/release/examples/quiet_order_samples "$R6" validation-positions.tsv > validation-quiet.tsv
+python3 scripts/train_quiet_order.py --train train-quiet.tsv \
+  --validation validation-quiet.tsv --out quiet-order.txt
+```
+
+The example includes positions whose deeper search completes with an exact
+score and a quiet best move. The trainer reports quiet top-3 accuracy and
+order changes on the validation positions. The engine reads the weights from
+the USI `QuietOrderFile` option. Omit the option on the control arm. To profile
+cutoff indices, node count, and speed, run the existing `cut_profile` example
+with and without `CP_QUIET_ORDER=/path/to/quiet-order.txt` on the same positions.
+Use the standard SPRT for adoption.
+
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain
 its manifest, status journal, CSA files, and terminal receipt. Pass the weight's

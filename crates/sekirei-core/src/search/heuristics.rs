@@ -3,6 +3,7 @@
 //! them are lock-free atomics, so the parallel young-brothers pass can update
 //! them from several threads.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicI16, AtomicI32, AtomicU32, Ordering};
 
 use crate::color::Color;
@@ -148,6 +149,7 @@ impl CountermoveTable {
 // ============================================================
 
 pub(super) struct HistoryTable {
+    pub(super) quiet_order: std::sync::OnceLock<Arc<super::quiet_order::QuietOrderModel>>,
     // Indexed by color × move slot × Square::NUM, where board moves use
     // `PieceKind::index()` and drops a separate slot per hand kind.
     data: Vec<AtomicI32>,
@@ -262,6 +264,7 @@ impl HistoryTable {
         let len = 2 * HISTORY_SLOTS * Square::NUM;
         let keys = HISTORY_SLOTS * Square::NUM;
         HistoryTable {
+            quiet_order: std::sync::OnceLock::new(),
             data: (0..len).map(|_| AtomicI32::new(0)).collect(),
             cont: (0..2 * keys * keys).map(|_| AtomicI16::new(0)).collect(),
             follow: (0..2 * keys * keys).map(|_| AtomicI16::new(0)).collect(),

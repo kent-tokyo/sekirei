@@ -184,6 +184,7 @@ pub struct LazySmpWorkerTtReuse {
 
 /// Independent root-search workers sharing a lock-free transposition table.
 pub struct LazySmpSearcher {
+    quiet_order: std::sync::OnceLock<Arc<crate::search::quiet_order::QuietOrderModel>>,
     tt: Arc<Tt>,
     workers: usize,
     share_tt: bool,
@@ -453,6 +454,7 @@ impl LazySmpSearcher {
             }
         }
         Self {
+            quiet_order: std::sync::OnceLock::new(),
             tt,
             workers,
             share_tt,
@@ -469,6 +471,17 @@ impl LazySmpSearcher {
             search_active: std::sync::atomic::AtomicBool::new(false),
             cooperative_stats: std::sync::Mutex::new(None),
             lifecycle_mutation: std::sync::Mutex::new(()),
+        }
+    }
+
+    /// Install the move-order model before any workers start.
+    pub fn set_quiet_order_model(&self, model: Arc<crate::search::quiet_order::QuietOrderModel>) {
+        assert!(
+            self.quiet_order.set(model.clone()).is_ok(),
+            "quiet-order model already set"
+        );
+        for worker in &self.persistent {
+            worker.set_quiet_order_model(model.clone());
         }
     }
 
@@ -787,6 +800,9 @@ impl LazySmpSearcher {
                         index,
                         self.root_hint.clone(),
                     );
+                    if let Some(model) = self.quiet_order.get() {
+                        searcher.set_quiet_order_model(model.clone());
+                    }
                     if let Some(channel) = &self.retirement {
                         searcher.set_retirement(channel.clone(), index);
                     }

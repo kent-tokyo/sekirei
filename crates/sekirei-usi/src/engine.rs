@@ -11,6 +11,7 @@ pub(crate) struct Engine {
     entering_king_rule: EnteringKingRule,
     searcher: Arc<SearchBackend>,
     eval_file: Option<String>,
+    quiet_order: Option<Arc<sekirei_core::search::quiet_order::QuietOrderModel>>,
     // Set once the default-weight search has run, or when the GUI chose
     // material evaluation with `EvalFile none`.
     default_eval_checked: bool,
@@ -138,6 +139,7 @@ impl Engine {
             entering_king_rule,
             searcher,
             eval_file,
+            quiet_order: None,
             default_eval_checked,
             loaded_eval_file,
             move_overhead_ms,
@@ -187,6 +189,9 @@ impl Engine {
             threads_for_lazy_smp(self.threads),
             self.search_mode,
         );
+        if let Some(model) = &self.quiet_order {
+            self.searcher.set_quiet_order_model(model.clone());
+        }
     }
 
     /// Forget the saved `go ponder` arguments and any retained ponder result.
@@ -462,6 +467,33 @@ impl Engine {
             if self.search_mode == SearchMode::Auto && (before > 1) != (self.multi_pv > 1) {
                 abort_and_join_inflight_search(&mut self.search_abort, &mut self.search_handle);
                 self.rebuild_searcher();
+            }
+        } else if option_name == Some("QuietOrderFile") {
+            let path = rest
+                .split_once("value ")
+                .map_or("", |(_, path)| path.trim());
+            let model = if path.is_empty() || path.eq_ignore_ascii_case("none") {
+                None
+            } else {
+                let model = std::fs::read_to_string(path)
+                    .map_err(|err| err.to_string())
+                    .and_then(|text| {
+                        sekirei_core::search::quiet_order::QuietOrderModel::parse(&text)
+                            .map_err(str::to_owned)
+                    });
+                match model {
+                    Ok(model) => Some(Arc::new(model)),
+                    Err(err) => {
+                        println!("info string quiet-order model load failed: {err}");
+                        return;
+                    }
+                }
+            };
+            abort_and_join_inflight_search(&mut self.search_abort, &mut self.search_handle);
+            self.quiet_order = model;
+            self.rebuild_searcher();
+            if self.quiet_order.is_some() {
+                println!("info string quiet-order model loaded from {path}");
             }
         } else if parts.get(1) == Some(&"EvalFile") {
             // value may contain spaces (e.g. paths with spaces)
@@ -1031,6 +1063,7 @@ fn print_usi_options() {
     println!("option name Ponder type check default false");
     print_spin_option("MultiPV", 1, MULTI_PV_RANGE);
     println!("option name EvalFile type string default ");
+    println!("option name QuietOrderFile type string default none");
     println!(
         "option name NnueOutput type combo default absolute var absolute var residual-material"
     );

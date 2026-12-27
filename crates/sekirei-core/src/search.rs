@@ -90,6 +90,7 @@ pub mod outcome;
 pub mod params;
 mod path;
 mod pruning;
+pub mod quiet_order;
 mod root_hint_retry;
 mod root_safety;
 mod root_split;

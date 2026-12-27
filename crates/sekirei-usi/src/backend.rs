@@ -191,6 +191,18 @@ impl SearchBackend {
         }))
     }
 
+    pub(crate) fn set_quiet_order_model(
+        &self,
+        model: Arc<sekirei_core::search::quiet_order::QuietOrderModel>,
+    ) {
+        match self {
+            Self::Sequential(backend) => backend.searcher.set_quiet_order_model(model),
+            Self::Speculative(searcher) => searcher.set_quiet_order_model(model),
+            Self::LazySmp(searcher) => searcher.set_quiet_order_model(model),
+            Self::Dfpn(_) | Self::SharedMcts(_) => {}
+        }
+    }
+
     pub(crate) fn abort_flag(&self) -> Arc<AtomicBool> {
         match self {
             Self::Sequential(s) => s.searcher.abort_flag(),

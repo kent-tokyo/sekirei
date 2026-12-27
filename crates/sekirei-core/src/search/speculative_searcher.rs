@@ -64,6 +64,14 @@ pub struct SpeculativeSearcher {
 }
 
 impl SpeculativeSearcher {
+    /// Install an optional move-order model before this searcher first runs.
+    pub fn set_quiet_order_model(&self, model: Arc<quiet_order::QuietOrderModel>) {
+        assert!(
+            self.history.quiet_order.set(model).is_ok(),
+            "quiet-order model already set"
+        );
+    }
+
     /// Create a speculative searcher that considers the top `top_n` candidate
     /// replies for preemptive background search, backed by the given shared TT.
     ///

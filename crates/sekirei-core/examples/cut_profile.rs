@@ -11,10 +11,12 @@
 //! fresh single-thread search to `depth`. `NAME=value` sets search parameters
 //! (tune builds). Prints the share of cutoffs by the position of the cutoff
 //! move (quiet and other cutoff moves), fail-low nodes and total nodes.
+//! Set `CP_QUIET_ORDER` to a fitted weight file to profile the learned scores.
 //! Diagnostics only.
 
 use sekirei_core::halfkp;
 use sekirei_core::nnue::load_evaluator;
+use sekirei_core::search::quiet_order::QuietOrderModel;
 use sekirei_core::search::{CUT_BUCKETS, SearchConfig, SearchDiagnostics, Searcher, params};
 use sekirei_core::sfen::{move_to_usi, parse_position_cmd_with_history};
 use sekirei_core::tt::Tt;
@@ -69,6 +71,10 @@ fn main() {
         !positions.is_empty(),
         "positions file has no usable positions"
     );
+    let quiet_order = std::env::var_os("CP_QUIET_ORDER").map(|path| {
+        let text = std::fs::read_to_string(path).expect("quiet-order model file");
+        Arc::new(QuietOrderModel::parse(&text).expect("quiet-order model"))
+    });
     let mut cuts = [[0u64; CUT_BUCKETS]; 4];
     let mut loops = [0u64; 2];
     let (mut pv_calls, mut lw, mut sw) = (0u64, [0u64; 2], [0u64; 2]);
@@ -101,6 +107,9 @@ fn main() {
             ),
             diagnostics.clone(),
         );
+        if let Some(model) = &quiet_order {
+            searcher.set_quiet_order_model(model.clone());
+        }
         let info = searcher.search_with_history(
             &mut board,
             SearchConfig {

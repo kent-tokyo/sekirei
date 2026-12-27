@@ -321,7 +321,7 @@ fn ft_key(color: Color, m: Move) -> usize {
 /// Tactical moves: captures and pawn promotions (ordered and pruned as
 /// captures; everything else, drops included, is quiet).
 #[inline]
-fn is_tactical(board: &Board, m: Move) -> bool {
+pub(super) fn is_tactical(board: &Board, m: Move) -> bool {
     (m.from.is_some() && board.piece_at(m.to).is_some())
         || (m.promote && m.piece_kind == PieceKind::Fu)
 }
@@ -1048,11 +1048,24 @@ fn with_data<R>(state: &SearchState, f: impl FnOnce(&mut Data) -> R) -> R {
 /// tactical moves, quiet moves by history (root-ply history weighted
 /// most; safe checks first), losing tactical moves.
 pub(super) fn order_root(state: &SearchState, board: &Board, moves: &mut [Move], tt: Option<Move>) {
+    let mut keyed = root_keys(state, board, moves, tt);
+    keyed.sort_by_key(|&(k, _)| std::cmp::Reverse(k));
+    for (slot, (_, m)) in moves.iter_mut().zip(keyed) {
+        *slot = m;
+    }
+}
+
+pub(super) fn root_keys(
+    state: &SearchState,
+    board: &Board,
+    moves: &[Move],
+    tt: Option<Move>,
+) -> Vec<(i32, Move)> {
     with_data(state, |d| {
         let stm = board.side_to_move;
         let bucket = HistoryTable::pawn_bucket(board);
         let checks = CheckSquares::new(board);
-        let mut keyed: Vec<(i32, Move)> = moves
+        moves
             .iter()
             .map(|&m| {
                 let k = if Some(m) == tt {
@@ -1076,16 +1089,15 @@ pub(super) fn order_root(state: &SearchState, board: &Board, moves: &mut [Move],
                     {
                         s += p::V2_CHECK_BONUS();
                     }
+                    if let Some(model) = state.history.quiet_order.get() {
+                        s += model.bonus(board, m);
+                    }
                     s
                 };
                 (k, m)
             })
-            .collect();
-        keyed.sort_by_key(|&(k, _)| std::cmp::Reverse(k));
-        for (slot, (_, m)) in moves.iter_mut().zip(keyed) {
-            *slot = m;
-        }
-    });
+            .collect()
+    })
 }
 
 /// Root learning (V2_ROOT): the move that raised alpha last gets the
@@ -2371,6 +2383,11 @@ fn node(
                         };
                         let threats = (p::V2_QTO_PENALTY() > 0 || p::V2_QTO_ESCAPE() > 0)
                             .then(|| attacks_by_class(board, stm.flip()));
+                        let model = if ply <= 2 {
+                            state.history.quiet_order.get()
+                        } else {
+                            None
+                        };
                         let start = list.len();
                         for &m in quiet_list.iter() {
                             let ft = ft_key(stm, m);
@@ -2403,6 +2420,9 @@ fn node(
                             }
                             if let Some(threats) = &threats {
                                 s += threat_order(threats, m);
+                            }
+                            if let Some(model) = model {
+                                s += model.bonus(board, m);
                             }
                             list.push((s, m, 1 + u8::from(check), se));
                         }
