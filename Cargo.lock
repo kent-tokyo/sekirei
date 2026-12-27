@@ -631,6 +631,8 @@ dependencies = [
  "rayon",
  "sekirei-book",
  "sekirei-core",
+ "sekirei-data",
+ "sekirei-stats",
  "serde",
  "serde_json",
  "sha2",

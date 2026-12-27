@@ -16,7 +16,7 @@ on:
           sekirei-core and sekirei-stats on the registry (sekirei-core itself needs
           sekirei-types and sekirei-nnue); sekirei-train needs
           sekirei-core, sekirei-data and sekirei-book; sekirei needs
-          sekirei-core and sekirei-book.
+          sekirei-core, sekirei-stats, sekirei-data and sekirei-book.
         required: true
         default: sekirei-core
       dry_run:

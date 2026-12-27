@@ -167,13 +167,13 @@ jobs:
         run: cargo test --release -p sekirei-core --lib mate::tests::existence_proof_handles_fourth_public_diagram_within_fixed_budget -- --ignored --exact --test-threads=1
       - name: Material gate opening generator tests
         run: RUST_MIN_STACK=16777216 cargo test --release -p sekirei-core --example gate_openings
-      - name: Optional opening-book contract
+      - name: Optional opening-book and umbrella library contract
         run: |
-          if cargo tree -p sekirei --no-default-features | grep -q 'sekirei-book'; then
-            echo 'sekirei-book leaked into the default sekirei dependency graph' >&2
+          if cargo tree -p sekirei --no-default-features | grep -qE 'sekirei-(book|data|stats)'; then
+            echo 'an optional sekirei crate leaked into the default sekirei dependency graph' >&2
             exit 1
           fi
-          cargo test --release -p sekirei --features opening-book
+          cargo test --release -p sekirei --features opening-book,full
       - name: build
         run: cargo build --release
       - name: release metadata
