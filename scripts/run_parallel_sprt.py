@@ -68,7 +68,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run_ab_match import elo, paired_outcome, sprt_bounds, sprt_llr  # noqa: E402
-from sekirei_tools.artifacts import atomic_write_json, file_sha256  # noqa: E402
+from sekirei_tools.artifacts import atomic_text_writer, atomic_write_json, file_sha256  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = "sekirei.parallel-sprt.v1"
@@ -248,7 +248,8 @@ class Match:
             raise ValueError(f"cannot resume, changed: {', '.join(changed)}")
         if saved["verdict"] not in RESUMABLE_VERDICTS:
             raise ValueError(f"cannot resume a finished run: {saved['verdict']}")
-        records = load_records(self.out_dir / "pairs.jsonl")
+        ledger = self.out_dir / "pairs.jsonl"
+        records = load_records(ledger)
         kept = [r for r in records if not r.get("error", "").startswith("cancelled")]
         if self.pair_archive is not None and kept:
             self.verify_pair_archive(kept)
@@ -258,8 +259,9 @@ class Match:
             self.done.add(record["pair"])
             self.tally(record)
         # Rewrite without the cancelled or cut-off lines, which are replayed.
-        (self.out_dir / "pairs.jsonl").write_text(
-            "".join(json.dumps(r, sort_keys=True) + "\n" for r in kept), encoding="utf-8")
+        with atomic_text_writer(ledger) as output:
+            for record in kept:
+                output.write(json.dumps(record, sort_keys=True) + "\n")
         self.started = saved["started_at"]
         self.resumed_at = [*saved.get("resumed_at", []), datetime.now(timezone.utc).isoformat()]
 

@@ -4,6 +4,7 @@
 Run: python3 scripts/test_run_parallel_sprt.py
 """
 
+import errno
 import io
 import json
 import stat
@@ -13,6 +14,7 @@ import textwrap
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -146,6 +148,25 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(len(summary["resumed_at"]), 1)
         records = [json.loads(line) for line in (self.out / "pairs.jsonl").read_text().splitlines()]
         self.assertEqual(sorted(r["pair"] for r in records), list(range(6)))
+
+    def test_failed_resume_rewrite_preserves_pair_ledger(self):
+        argv = self.argv("--pairs", "4", "--archive-pairs")
+        self.assertEqual(main(argv), 0)
+        self.cut_off(2)
+        ledger = self.out / "pairs.jsonl"
+        original = ledger.read_bytes()
+        args = parse_args([*argv, "--resume"])
+        with patch("sekirei_tools.artifacts.os.fsync", side_effect=OSError(errno.ENOSPC, "disk full")):
+            with self.assertRaises(OSError) as error:
+                Match(args, load_positions(self.positions))
+        self.assertEqual(error.exception.errno, errno.ENOSPC)
+        self.assertEqual(ledger.read_bytes(), original)
+        self.assertEqual(list(self.out.glob(".pairs.jsonl.*")), [])
+
+        self.assertEqual(main([*argv, "--resume"]), 0)
+        records = ledger.read_bytes().splitlines()
+        self.assertEqual(records[:2], original.splitlines()[:2])
+        self.assertEqual(sorted(json.loads(record)["pair"] for record in records), list(range(4)))
 
     def test_archived_pairs_resume_with_original_file_bytes(self):
         archived = self.argv("--pairs", "4", "--archive-pairs")
