@@ -20,9 +20,11 @@ use crate::sfen::PositionHistory;
 use super::{ProfileTimer, SearchState};
 
 const ROOT_PROOF_SEARCH_NODES: u64 = 256;
+const TRAPPED_KING_PROOF_SEARCH_NODES: u64 = 1_536;
 const ROOT_PROOF_EXTRACTION_NODES: u64 = 128;
 const ROOT_PROOF_VERIFICATION_NODES: u64 = 128;
 const ROOT_PROOF_MAX_TIME: Duration = Duration::from_millis(2);
+const TRAPPED_KING_PROOF_MAX_TIME: Duration = Duration::from_millis(64);
 
 /// Consider one small check-only proof in an already favorable late game.
 /// The proof has to survive replay against the actual game history.
@@ -34,27 +36,42 @@ pub(super) fn selective_mate_probe(
     stop: Arc<AtomicBool>,
 ) -> Option<Vec<Move>> {
     let available_nodes = budget.nodes_remaining();
+    let replay_nodes = ROOT_PROOF_EXTRACTION_NODES + ROOT_PROOF_VERIFICATION_NODES;
     if budget.should_abort()
         || board.ply < 80
         || board.hand(board.side_to_move).is_empty()
         || (hard_limit.is_none() && available_nodes.is_none())
-        || available_nodes.is_some_and(|nodes| {
-            nodes
-                <= ROOT_PROOF_SEARCH_NODES
-                    + ROOT_PROOF_EXTRACTION_NODES
-                    + ROOT_PROOF_VERIFICATION_NODES
-        })
+        || available_nodes.is_some_and(|nodes| nodes <= ROOT_PROOF_SEARCH_NODES + replay_nodes)
         || !king_mobility_at_most(board, board.side_to_move.flip(), 2)
     {
         return None;
     }
 
-    let deadline = if let Some(hard) = hard_limit {
-        let remaining = hard.saturating_sub(budget.elapsed());
-        if remaining < ROOT_PROOF_MAX_TIME {
+    let now = Instant::now();
+    let remaining = hard_limit.map(|hard| hard.saturating_sub(budget.elapsed()));
+    let trapped_king_time = hard_limit.map(|hard| (hard / 12).min(TRAPPED_KING_PROOF_MAX_TIME));
+    // Reserve room for both proof replay passes. A deeper proof is worth
+    // trying only when the defender has at most one safe king destination.
+    // Leave another full probe interval on the clock for ordinary search.
+    let deeper = available_nodes
+        .is_none_or(|nodes| nodes > TRAPPED_KING_PROOF_SEARCH_NODES + replay_nodes)
+        && trapped_king_time.is_none_or(|time| {
+            time > ROOT_PROOF_MAX_TIME && remaining.is_some_and(|left| left >= time * 2)
+        })
+        && king_mobility_at_most(board, board.side_to_move.flip(), 1);
+    let search_nodes = if deeper {
+        TRAPPED_KING_PROOF_SEARCH_NODES
+    } else {
+        ROOT_PROOF_SEARCH_NODES
+    };
+    let deadline = if let Some(left) = remaining {
+        let limit = trapped_king_time
+            .filter(|_| deeper)
+            .unwrap_or(ROOT_PROOF_MAX_TIME);
+        if left < limit {
             return None;
         }
-        Some(Instant::now() + ROOT_PROOF_MAX_TIME)
+        Some(now + limit)
     } else {
         None
     };
@@ -62,7 +79,7 @@ pub(super) fn selective_mate_probe(
         board,
         history,
         MateProofLimits {
-            search_nodes: ROOT_PROOF_SEARCH_NODES,
+            search_nodes,
             max_ply: 15,
             deadline,
             extraction_nodes: ROOT_PROOF_EXTRACTION_NODES,
@@ -309,6 +326,26 @@ mod proof_probe_tests {
         }
         assert!(is_in_check(&replay, replay.side_to_move));
         assert!(MoveBuffer::legal(&mut replay).is_empty());
+        assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
+    }
+
+    #[test]
+    fn selective_probe_uses_the_deeper_budget_for_the_2012_real_game_mate() {
+        let sfen = "lnSB1+B1nl/3+P2gk1/p1p1pPspp/3r1pp2/7P1/1pPpSGP2/PGN+n4P/4P1R2/L3K3L b GSp 89";
+        let board = Board::from_sfen(sfen).unwrap();
+        let history = PositionHistory::initial(board.hash());
+        let stop = Arc::new(AtomicBool::new(false));
+
+        let small = Budget::new(None, Some(1_024), stop.clone());
+        assert!(selective_mate_probe(&small, &board, &history, None, stop.clone()).is_none());
+        assert_eq!(small.nodes(), ROOT_PROOF_SEARCH_NODES);
+
+        let budget = Budget::new(None, Some(2_048), stop.clone());
+        let line = selective_mate_probe(&budget, &board, &history, None, stop)
+            .expect("the deeper proof and both replay passes fit");
+        assert_eq!(line.first(), Some(&move_from_usi("4a3b", &board).unwrap()));
+        assert_eq!(line.len(), 13);
+        assert!((1_024..=1_792).contains(&budget.nodes()));
         assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
     }
 
