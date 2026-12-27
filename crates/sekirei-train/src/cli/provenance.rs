@@ -111,6 +111,8 @@ pub(crate) struct OpeningBookParameters<'a> {
     pub(crate) min_outcomes: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) outcome_grouping: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) outcome_ranking: Option<&'a str>,
     pub(crate) max_ply: usize,
     pub(crate) min_count: u64,
     pub(crate) output_format: &'a str,
