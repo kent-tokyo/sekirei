@@ -7,6 +7,7 @@ pub(crate) struct Args {
     pub(crate) args2: Vec<String>,
     pub(crate) games: usize,
     pub(crate) byoyomi_ms: u64,
+    pub(crate) nodes_per_move: Option<u64>,
     /// Fischer clock: initial time per side and increment per move (ms).
     pub(crate) fischer: Option<(u64, u64)>,
     pub(crate) output_dir: Option<PathBuf>,
@@ -29,8 +30,9 @@ pub(crate) fn parse_args() -> Result<Args, String> {
     let mut args2 = Vec::new();
     let mut games = 100usize;
     let mut byoyomi: Option<u64> = None;
+    let mut nodes_per_move = None;
     let mut time_ms: Option<u64> = None;
-    let mut inc_ms = 0u64;
+    let mut increment: Option<u64> = None;
     let mut output = None;
     let mut csa_output = None;
     let mut max_mv = 512usize;
@@ -81,13 +83,21 @@ pub(crate) fn parse_args() -> Result<Args, String> {
                         .map_err(|e| format!("--byoyomi: {e}"))?,
                 );
             }
+            "--nodes" => {
+                i += 1;
+                nodes_per_move = Some(
+                    get(&argv, i)?
+                        .parse::<u64>()
+                        .map_err(|e| format!("--nodes: {e}"))?,
+                );
+            }
             "--time" => {
                 i += 1;
                 time_ms = Some(get(&argv, i)?.parse().map_err(|e| format!("--time: {e}"))?);
             }
             "--inc" => {
                 i += 1;
-                inc_ms = get(&argv, i)?.parse().map_err(|e| format!("--inc: {e}"))?;
+                increment = Some(get(&argv, i)?.parse().map_err(|e| format!("--inc: {e}"))?);
             }
             "--output" => {
                 i += 1;
@@ -148,6 +158,16 @@ pub(crate) fn parse_args() -> Result<Args, String> {
         i += 1;
     }
 
+    if let Some(nodes) = nodes_per_move {
+        if nodes == 0 {
+            return Err("--nodes requires a positive per-move limit".to_string());
+        }
+        if time_ms.is_some() || byoyomi.is_some() || increment.is_some() {
+            return Err("--nodes cannot be combined with --time, --byoyomi or --inc".to_string());
+        }
+    }
+
+    let inc_ms = increment.unwrap_or(0);
     if time_ms.is_some() && byoyomi.is_some() && inc_ms > 0 {
         return Err("--byoyomi cannot be combined with --inc".to_string());
     }
@@ -158,7 +178,12 @@ pub(crate) fn parse_args() -> Result<Args, String> {
         args1,
         args2,
         games,
-        byoyomi_ms: byoyomi.unwrap_or(if time_ms.is_some() { 0 } else { 10_000 }),
+        byoyomi_ms: byoyomi.unwrap_or(if time_ms.is_some() || nodes_per_move.is_some() {
+            0
+        } else {
+            10_000
+        }),
+        nodes_per_move,
         fischer: time_ms.map(|t| (t, inc_ms)),
         output_dir: output,
         csa_output_dir: csa_output,
@@ -188,6 +213,7 @@ pub(crate) fn print_usage() {
     eprintln!("  --args2 <str>        extra args for engine2");
     eprintln!("  --games <n>          number of games (default: 100)");
     eprintln!("  --byoyomi <ms>       byoyomi per move in ms (default: 10000)");
+    eprintln!("  --nodes <n>          fixed node limit per move, without a game clock");
     eprintln!(
         "  --time <ms>          main time per side; Fischer, or byoyomi after it with --byoyomi"
     );

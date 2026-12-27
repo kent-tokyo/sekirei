@@ -167,6 +167,7 @@ pub(crate) fn run_game(
     e1_is_black: bool,
     byoyomi_ms: u64,
     fischer: Option<(u64, u64)>,
+    nodes_per_move: Option<u64>,
     max_moves: usize,
     entering_king_rule: EnteringKingRule,
     start_pos: &str, // startpos or raw SFEN, each with an optional moves prefix
@@ -174,7 +175,10 @@ pub(crate) fn run_game(
     transcript: &mut Transcript,
     failures: &mut MoveFailureJournal,
 ) -> (Outcome, Vec<String>, EndReason) {
-    let byoyomi_cmd = format!("go byoyomi {byoyomi_ms}");
+    let fixed_go = match nodes_per_move {
+        Some(nodes) => format!("go nodes {nodes}"),
+        None => format!("go byoyomi {byoyomi_ms}"),
+    };
     // Remaining Fischer clock of Black and White (ms).
     let mut clocks = fischer.map(|(t, _)| [t, t]);
     // Allowance for pipe and scheduling latency before a move counts as late.
@@ -234,7 +238,7 @@ pub(crate) fn run_game(
             (Some([b, w]), Some((_, inc))) => {
                 format!("go btime {b} wtime {w} binc {inc} winc {inc}")
             }
-            _ => byoyomi_cmd.clone(),
+            _ => fixed_go.clone(),
         };
         let started = std::time::Instant::now();
 
@@ -285,8 +289,20 @@ pub(crate) fn run_game(
                 return (outcome, moves, end_reason_for_go_error(&e));
             }
         };
+        if let Some(limit) = nodes_per_move
+            && let Err(error) = go_result.check_node_limit(limit)
+        {
+            fatal_protocol_error(
+                e1,
+                e2,
+                &format!("{mover_name} (pid {mover_pid}), game {game_num}, ply {ply}: {error}"),
+            );
+        }
         let mv_str = go_result.bestmove;
-        let search_info = go_result.info;
+        let mut search_info = go_result.info;
+        if nodes_per_move.is_none() {
+            search_info.max_reported_nodes = None;
+        }
         let elapsed_ms = started.elapsed().as_millis() as u64;
         if let (Some(c), Some((_, inc))) = (clocks.as_mut(), fischer) {
             let updated = if byoyomi_ms > 0 {
@@ -339,7 +355,11 @@ pub(crate) fn run_game(
             let has_time = match clocks {
                 // A late move has already lost above.
                 Some(c) => byoyomi_ms > 0 || c[side_idx] > 0,
-                None => byoyomi_ms > 0 && elapsed_ms <= byoyomi_ms.saturating_add(CLOCK_MARGIN_MS),
+                None => {
+                    nodes_per_move.is_some()
+                        || (byoyomi_ms > 0
+                            && elapsed_ms <= byoyomi_ms.saturating_add(CLOCK_MARGIN_MS))
+                }
             };
             let valid = has_time
                 && position_history.outcome_at_current_position().is_none()
