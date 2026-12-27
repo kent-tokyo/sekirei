@@ -10,7 +10,8 @@ and outputs can be mixed. Zstandard streams use the zstd executable.
 With ``--exclude-shared-validation-positions``, use only game lineage to build
 components and omit validation positions that also occur in the training games.
 Use ``--halfkp-pack`` to write compact HalfKP records directly from both
-partitions without temporary TSV files.
+partitions without temporary TSV files. Add ``--halfkp-pack-format bitpacked``
+for 59-byte records.
 """
 
 from __future__ import annotations
@@ -30,8 +31,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Sequence
 
 
-COMPACT_HEADER = b"SKHKP82\x01"
-COMPACT_RECORD_BYTES = 82
+HALFKP_LAYOUTS = {"compact": (b"SKHKP82\x01", 82), "bitpacked": (b"SKHKP59\x01", 59)}
 
 
 @dataclass(frozen=True)
@@ -119,9 +119,9 @@ def open_input(path: Path):
 
 
 @contextmanager
-def open_partition(path: Path, temporary, halfkp_pack: Path | None = None):
+def open_partition(path: Path, temporary, halfkp_pack: Path | None, halfkp_pack_format: str):
     if halfkp_pack is not None:
-        command = [str(halfkp_pack), "pack-compact", temporary.name, "-"]
+        command = [str(halfkp_pack), f"pack-{halfkp_pack_format}", temporary.name, "-"]
         stdout = subprocess.DEVNULL
     elif path.suffix == ".zst":
         command = ["zstd", "--quiet", "--stdout"]
@@ -142,12 +142,13 @@ def open_partition(path: Path, temporary, halfkp_pack: Path | None = None):
             raise OSError(f"{command[0]} could not encode {path}")
 
 
-def verify_compact_partition(path: Path, records: int) -> None:
+def verify_compact_partition(path: Path, records: int, layout: str) -> None:
+    header, record_bytes = HALFKP_LAYOUTS[layout]
     with path.open("rb") as source:
-        expected_bytes = len(COMPACT_HEADER) + COMPACT_RECORD_BYTES * records
-        if (source.read(len(COMPACT_HEADER)) != COMPACT_HEADER
+        expected_bytes = len(header) + record_bytes * records
+        if (source.read(len(header)) != header
                 or os.fstat(source.fileno()).st_size != expected_bytes):
-            raise ValueError(f"expected {records} valid compact HalfKP records in {path}")
+            raise ValueError(f"expected {records} valid {layout} HalfKP records in {path}")
 
 
 def scan_records(
@@ -335,7 +336,7 @@ def exclusive_validation_positions(inputs, input_manifest, validation_games):
 
 
 def write_partitions(inputs, input_manifest, outputs, validation_games, limited,
-                     validation_positions=None, halfkp_pack=None):
+                     validation_positions=None, halfkp_pack=None, halfkp_pack_format="compact"):
     kept = [0, 0]
     phases = [[0, 0, 0], [0, 0, 0]]
     written_games = [set(), set()]
@@ -353,7 +354,7 @@ def write_partitions(inputs, input_manifest, outputs, validation_games, limited,
 
         with ExitStack() as streams:
             destinations = [
-                streams.enter_context(open_partition(path, file, halfkp_pack))
+                streams.enter_context(open_partition(path, file, halfkp_pack, halfkp_pack_format))
                 for path, file in zip(outputs, temporary)
             ]
 
@@ -380,7 +381,7 @@ def write_partitions(inputs, input_manifest, outputs, validation_games, limited,
 
         if halfkp_pack is not None:
             for handle, count in zip(temporary, kept):
-                verify_compact_partition(Path(handle.name), count)
+                verify_compact_partition(Path(handle.name), count, halfkp_pack_format)
         for handle, out in zip(temporary, outputs):
             handle.close()
             os.replace(handle.name, out)
@@ -406,6 +407,7 @@ def split_files(
     spill_dir: Path | None = None,
     exclude_shared_validation_positions: bool = False,
     halfkp_pack: Path | None = None,
+    halfkp_pack_format: str = "compact",
 ) -> dict[str, object]:
     outputs = {train_out.resolve(), validation_out.resolve(), manifest_out.resolve()}
     if len(outputs) != 3 or any(path.resolve() in outputs for path in (*inputs, *lineage_paths)):
@@ -416,6 +418,10 @@ def split_files(
             raise ValueError("the HalfKP packer cannot also be an output file")
         if not halfkp_pack.is_file() or not os.access(halfkp_pack, os.X_OK):
             raise ValueError(f"the HalfKP packer is not executable: {halfkp_pack}")
+    elif halfkp_pack_format != "compact":
+        raise ValueError("specifying a HalfKP format requires a packer")
+    if halfkp_pack_format not in HALFKP_LAYOUTS:
+        raise ValueError(f"unsupported HalfKP pack format: {halfkp_pack_format}")
     lineage = load_lineage(lineage_paths)
     groups = lineage_groups(lineage)
     sizes = Counter()
@@ -452,7 +458,7 @@ def split_files(
         validation_positions = exclusive_validation_positions(inputs, input_manifest, validation_games)
     kept, phases, (train_games, validation_games), excluded_overlap = write_partitions(
         inputs, input_manifest, (train_out, validation_out), validation_games, limited,
-        validation_positions=validation_positions, halfkp_pack=halfkp_pack,
+        validation_positions=validation_positions, halfkp_pack=halfkp_pack, halfkp_pack_format=halfkp_pack_format,
     )
     manifest: dict[str, object] = {
         "schema": "sekirei.gensfen-game-split.v1",
@@ -497,7 +503,7 @@ def split_files(
     if exclude_shared_validation_positions:
         manifest["validation"]["excluded_training_overlap"] = excluded_overlap
     if halfkp_pack is not None:
-        manifest["contract"]["output_format"] = "halfkp-compact-v1"
+        manifest["contract"]["output_format"] = f"halfkp-{halfkp_pack_format}-v1"
     manifest_out.parent.mkdir(parents=True, exist_ok=True)
     temporary = manifest_out.with_suffix(manifest_out.suffix + ".tmp")
     temporary.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -514,6 +520,8 @@ def main() -> int:
                         help="split by game lineage and keep only validation positions absent from training games")
     parser.add_argument("--halfkp-pack", metavar="BINARY", type=Path,
                         help="stream each partition through this halfkp_pack binary in compact mode")
+    parser.add_argument("--halfkp-pack-format", choices=HALFKP_LAYOUTS, default="compact",
+                        help="compact (82 bytes) or bitpacked (59 bytes) records")
     parser.add_argument("--train-out", required=True, type=Path)
     parser.add_argument("--validation-out", required=True, type=Path)
     parser.add_argument("--manifest", required=True, type=Path)
@@ -541,6 +549,7 @@ def main() -> int:
             args.spill_dir,
             args.exclude_shared_validation_positions,
             args.halfkp_pack,
+            args.halfkp_pack_format,
         )
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.error(str(error))
