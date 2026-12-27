@@ -113,6 +113,8 @@ pub struct SearchDiagnostics {
     pub(super) root_child_eval_samples: Option<eval_samples::RootChildSamples>,
     #[cfg(feature = "tune")]
     pub(super) v2_research: v2_research::V2Research,
+    #[cfg(feature = "tune")]
+    pub(super) probcut_samples: Option<probcut_study::ProbCutSampler>,
 }
 
 #[cfg(feature = "tune")]
@@ -697,6 +699,8 @@ impl SearchDiagnostics {
             root_child_eval_samples: None,
             #[cfg(feature = "tune")]
             v2_research: v2_research::V2Research::default(),
+            #[cfg(feature = "tune")]
+            probcut_samples: None,
         }
     }
 

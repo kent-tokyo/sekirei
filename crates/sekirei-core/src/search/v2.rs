@@ -34,6 +34,8 @@ use std::sync::{Arc, Weak};
 use super::diagnostics::V2MovePruning;
 use super::heuristics::{CorrKeys, HistoryTable};
 use super::params as p;
+#[cfg(feature = "tune")]
+use super::probcut_study::{ProbCutOutcome, Trial};
 use super::{
     MATE_SCORE, SearchHistory, SearchState, TtEntry, current_move_at, cut_at, evaluate_for_search,
     evaluate_with_cached, play, probe_eval_cache, probe_tt_for_search_pv, quiescence_with_pending,
@@ -2103,7 +2105,8 @@ fn node(
 
     // ProbCut.
     let pc_beta = beta + p::V2_PC_MARGIN() - p::V2_PC_IMP() * i32::from(improving);
-    if !pv
+    if p::V2_PROBCUT() != 0
+        && !pv
         && !in_check
         && excluded.is_none()
         && depth >= 5
@@ -2117,6 +2120,8 @@ fn node(
         if let Some(counters) = probcut {
             counters[0].fetch_add(1, Ordering::Relaxed);
         }
+        #[cfg(feature = "tune")]
+        let sample = state.counters().and_then(|c| c.probcut_samples.as_ref());
         // The losing-tactical list is free until the move loop: use it here.
         let caps = &mut lists.2;
         caps.clear();
@@ -2128,7 +2133,20 @@ fn node(
         }
         caps.sort_unstable_by_key(|&(k, _, _, _)| std::cmp::Reverse(k));
         for &(_, m, _, _) in caps.iter() {
+            #[cfg(feature = "tune")]
+            let trial = Trial {
+                mv: m,
+                ply,
+                depth,
+                beta,
+                threshold: pc_beta,
+                improving,
+            };
             if !see2_at_least(board, m, pc_beta - static_eval) {
+                #[cfg(feature = "tune")]
+                if let Some(sampler) = sample {
+                    sampler.record(board, history, trial, ProbCutOutcome::SeeRejected);
+                }
                 continue;
             }
             d.ss[i].mv = Some(m);
@@ -2150,6 +2168,8 @@ fn node(
                 Some(m),
                 &child_history,
             );
+            #[cfg(feature = "tune")]
+            let passed_qsearch = v >= pc_beta;
             if v >= pc_beta {
                 #[cfg(feature = "tune")]
                 if let Some(counters) = probcut {
@@ -2171,6 +2191,17 @@ fn node(
             board.undo_move_for_search(tok);
             if state.budget.should_abort() {
                 return 0;
+            }
+            #[cfg(feature = "tune")]
+            if let Some(sampler) = sample {
+                let outcome = if v >= pc_beta {
+                    ProbCutOutcome::Cutoff
+                } else if passed_qsearch {
+                    ProbCutOutcome::ReducedSearchRejected
+                } else {
+                    ProbCutOutcome::QuiescenceRejected
+                };
+                sampler.record(board, history, trial, outcome);
             }
             if v >= pc_beta {
                 #[cfg(feature = "tune")]
@@ -2204,7 +2235,8 @@ fn node(
 
     // Small ProbCut on a TT lower bound well above beta.
     let pc2 = beta + p::V2_PC2_MARGIN();
-    if excluded.is_none()
+    if p::V2_PROBCUT() != 0
+        && excluded.is_none()
         && has_lower
         && tt_depth >= depth - 4
         && tt_score >= pc2
