@@ -11,7 +11,7 @@ With ``--exclude-shared-validation-positions``, use only game lineage to build
 components and omit validation positions that also occur in the training games.
 Use ``--halfkp-pack`` to write compact HalfKP records directly from both
 partitions without temporary TSV files. Add ``--halfkp-pack-format bitpacked``
-for 59-byte records.
+for 59-byte records. Output paths ending in .zst compress the packed stream.
 """
 
 from __future__ import annotations
@@ -120,34 +120,48 @@ def open_input(path: Path):
 
 @contextmanager
 def open_partition(path: Path, temporary, halfkp_pack: Path | None, halfkp_pack_format: str):
-    if halfkp_pack is not None:
-        command = [str(halfkp_pack), f"pack-{halfkp_pack_format}", temporary.name, "-"]
-        stdout = subprocess.DEVNULL
-    elif path.suffix == ".zst":
-        command = ["zstd", "--quiet", "--stdout"]
-        stdout = temporary
-    else:
+    compress = path.suffix == ".zst"
+    if halfkp_pack is None and not compress:
         yield temporary
         return
-    with subprocess.Popen(
-        command, stdin=subprocess.PIPE, stdout=stdout,
-    ) as encoder:
+    with ExitStack() as stack:
+        processes = []
+        if compress:
+            encoder = stack.enter_context(subprocess.Popen(
+                ["zstd", "--quiet", "--stdout"], stdin=subprocess.PIPE, stdout=temporary,
+            ))
+            processes.append(encoder)
+        if halfkp_pack is not None:
+            packer = stack.enter_context(subprocess.Popen(
+                [str(halfkp_pack), f"pack-{halfkp_pack_format}", "-" if compress else temporary.name, "-"],
+                stdin=subprocess.PIPE, stdout=encoder.stdin if compress else subprocess.DEVNULL,
+            ))
+            processes.append(packer)
+            if compress:
+                encoder.stdin.close()
         try:
-            yield encoder.stdin
-            encoder.stdin.close()
+            yield processes[-1].stdin
+            processes[-1].stdin.close()
+            for process in reversed(processes):
+                if process.wait() != 0:
+                    raise OSError(f"{process.args[0]} could not encode {path}")
         except BaseException:
-            encoder.kill()
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
             raise
-        if encoder.wait() != 0:
-            raise OSError(f"{command[0]} could not encode {path}")
 
 
 def verify_compact_partition(path: Path, records: int, layout: str) -> None:
     header, record_bytes = HALFKP_LAYOUTS[layout]
-    with path.open("rb") as source:
+    with open_input(path) as source:
         expected_bytes = len(header) + record_bytes * records
-        if (source.read(len(header)) != header
-                or os.fstat(source.fileno()).st_size != expected_bytes):
+        actual_header = source.read(len(header))
+        if path.suffix == ".zst":
+            size = len(actual_header) + sum(len(block) for block in iter(lambda: source.read(1024 * 1024), b""))
+        else:
+            size = os.fstat(source.fileno()).st_size
+        if actual_header != header or size != expected_bytes:
             raise ValueError(f"expected {records} valid {layout} HalfKP records in {path}")
 
 
@@ -347,7 +361,7 @@ def write_partitions(inputs, input_manifest, outputs, validation_games, limited,
         for path in outputs:
             path.parent.mkdir(parents=True, exist_ok=True)
             handle = tempfile.NamedTemporaryFile(
-                mode="wb", dir=path.parent, prefix=f".{path.name}.", delete=False,
+                mode="wb", dir=path.parent, prefix=f".{path.name}.", suffix=path.suffix, delete=False,
             )
             stack.callback(Path(handle.name).unlink, missing_ok=True)
             temporary.append(stack.enter_context(handle))

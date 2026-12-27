@@ -213,7 +213,10 @@ class SplitGensfenByGameTest(unittest.TestCase):
                         f"data = {header!r}\n"
                         "for row in sys.stdin.buffer:\n"
                         f"    data += row.ljust({record_bytes}, b'\\0')\n"
-                        "pathlib.Path(sys.argv[2]).write_bytes(data)\n",
+                        "if sys.argv[2] == '-':\n"
+                        "    sys.stdout.buffer.write(data)\n"
+                        "else:\n"
+                        "    pathlib.Path(sys.argv[2]).write_bytes(data)\n",
                         encoding="utf-8",
                     )
                     packer.chmod(0o700)
@@ -227,6 +230,12 @@ class SplitGensfenByGameTest(unittest.TestCase):
                         )
                         self.assertEqual(binary.read_bytes(), expected)
                     self.assertEqual(report["contract"]["output_format"], f"halfkp-{layout}-v1")
+                    if shutil.which("zstd"):
+                        compressed = (root / "train.bin.zst", root / "validation.bin.zst")
+                        split_files([source], *compressed, manifest, 0.5, 42, 0, **options)
+                        for raw, archive in zip(packed, compressed):
+                            decoded = subprocess.check_output(["zstd", "-q", "-dc", str(archive)])
+                            self.assertEqual(decoded, raw.read_bytes())
                     previous = [path.read_bytes() for path in (*packed, manifest)]
                     packer.write_text(packer.read_text().replace("write_bytes(data)", "write_bytes(data[:-1])"))
                     with self.assertRaisesRegex(ValueError, f"expected .* {layout} HalfKP records"):
