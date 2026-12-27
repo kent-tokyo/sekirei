@@ -17,26 +17,28 @@ fn etc_requires_the_child_upper_bound_at_full_depth() {
     board.undo_move(token);
     let (state, _) = diagnostic_state();
 
-    for (depth, bound, score, expected) in [
-        (7, Bound::Upper, -124, true),
-        (7, Bound::Exact, -124, true),
-        (6, Bound::Upper, -124, false),
-        (7, Bound::Lower, -124, false),
-        (7, Bound::Upper, -123, false),
-        (7, Bound::Exact, -MATE_SCORE + 4, false),
+    for (depth, bound, score, ply, expected) in [
+        (7, Bound::Upper, -124, 2, true),
+        (7, Bound::Exact, -124, 2, true),
+        (6, Bound::Upper, -124, 2, false),
+        (7, Bound::Lower, -124, 2, false),
+        (7, Bound::Upper, -123, 2, false),
+        (7, Bound::Exact, -MATE_SCORE + 4, 2, false),
+        (7, Bound::Upper, -124, MAX_PLY as u32 - 1, true),
+        (7, Bound::Upper, -124, MAX_PLY as u32, false),
     ] {
         state.tt.clear();
         state.tt.store(
             child_hash,
             TtEntry {
-                score: score_to_tt(score, 2),
+                score: score_to_tt(score, ply),
                 depth,
                 bound,
                 mv: None,
             },
         );
         assert_eq!(
-            etc_child_cuts(&state, &mut board, &history, mv, 7, 2, 124),
+            etc_child_cuts(&state, &mut board, &history, mv, 7, ply, 124),
             expected
         );
         assert_eq!(board_to_sfen(&board), original);

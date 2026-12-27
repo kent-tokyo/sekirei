@@ -1575,7 +1575,8 @@ fn materialize_pending(board: &mut Board, pending: Option<&mut QuietHalfKpToken>
 
 /// Accept only a full-depth child upper bound. The child's normal search
 /// handles repetition before probing the table, so an ETC hit must do the
-/// same. Decisive scores stay on the normal mate-distance path.
+/// same. Decisive scores and children at the ply limit stay on the normal
+/// search path.
 fn etc_child_cuts(
     state: &SearchState,
     board: &mut Board,
@@ -1585,6 +1586,9 @@ fn etc_child_cuts(
     child_ply: u32,
     beta: i32,
 ) -> bool {
+    if child_ply as usize >= MAX_PLY {
+        return false;
+    }
     #[cfg(feature = "tune")]
     let trial_timer = state.timer(|d| &d.v2_etc[4]);
     let (token, _, child_history) = play_main(board, m, history);
