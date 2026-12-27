@@ -797,3 +797,82 @@ fn stop_flushes_bestmove_before_answering_next_command(mode: Option<&str>, posit
     send(&mut stdin, "quit");
     let _ = child.wait();
 }
+
+#[test]
+fn timed_turn_returns_its_only_legal_move_without_searching() {
+    let (mut child, rx, mut stdin) = spawn_engine();
+    send(&mut stdin, "setoption name Threads value 1");
+    send(&mut stdin, "isready");
+    recv_until(&rx, |line| line == "readyok", Duration::from_secs(3));
+    let only = "position sfen 4k4/9/9/9/9/9/1r7/9/K1g6 w - 1 moves 8g9g";
+    send(&mut stdin, only);
+    send(&mut stdin, "go btime 0 wtime 0 byoyomi 200");
+    let lines = recv_until(
+        &rx,
+        |line| line.starts_with("bestmove "),
+        Duration::from_secs(3),
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line == "info string only legal move")
+    );
+    assert_eq!(lines.last().unwrap(), "bestmove 9i8h");
+
+    send(&mut stdin, only);
+    send(&mut stdin, "go depth 2 byoyomi 200");
+    let lines = recv_until(
+        &rx,
+        |line| line.starts_with("bestmove "),
+        Duration::from_secs(3),
+    );
+    assert!(lines.iter().any(|line| line.starts_with("info depth ")));
+    assert!(
+        !lines
+            .iter()
+            .any(|line| line == "info string only legal move")
+    );
+    assert!(lines.last().unwrap().starts_with("bestmove 9i8h"));
+
+    send(
+        &mut stdin,
+        "position sfen 4k4/9/9/9/9/9/1r7/9/K8 w - 1 moves 8g9g",
+    );
+    send(&mut stdin, "go btime 0 wtime 0 byoyomi 200");
+    let lines = recv_until(
+        &rx,
+        |line| line.starts_with("bestmove "),
+        Duration::from_secs(3),
+    );
+    assert!(lines.iter().any(|line| line.starts_with("info depth ")));
+    assert!(
+        !lines
+            .iter()
+            .any(|line| line == "info string only legal move")
+    );
+
+    send(&mut stdin, only);
+    send(&mut stdin, "go ponder byoyomi 200");
+    send(&mut stdin, "isready");
+    let lines = recv_until(&rx, |line| line == "readyok", Duration::from_secs(3));
+    assert!(!lines.iter().any(|line| line.starts_with("bestmove ")));
+    send(&mut stdin, "stop");
+    let lines = recv_until(
+        &rx,
+        |line| line.starts_with("bestmove "),
+        Duration::from_secs(3),
+    );
+    assert!(
+        !lines
+            .iter()
+            .any(|line| line == "info string only legal move")
+    );
+    assert!(lines.last().unwrap().starts_with("bestmove 9i8h"));
+    send(&mut stdin, "quit");
+    wait_for_child_exit(
+        &mut child,
+        Duration::from_secs(3),
+        "forced-move engine did not exit",
+    );
+    assert_no_late_bestmove(&rx, "forced-move exit");
+}

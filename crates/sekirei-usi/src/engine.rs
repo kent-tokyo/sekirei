@@ -834,6 +834,38 @@ impl Engine {
             pondering,
             self.multi_pv,
         );
+        // A normal clocked turn can be played as soon as its only legal
+        // move is known. Explicit analysis limits and ponder keep searching.
+        if config.time_limit.is_some()
+            && config.multi_pv == 1
+            && matches!(
+                self.search_mode,
+                SearchMode::Auto | SearchMode::Speculative | SearchMode::LazySmp
+            )
+            && !rest
+                .split_whitespace()
+                .any(|token| matches!(token, "depth" | "nodes" | "searchmoves"))
+            && self
+                .position_history
+                .outcome_at_current_position()
+                .is_none()
+            && let &[forced] = sekirei_core::movegen::MoveBuffer::legal(&mut self.board).as_slice()
+        {
+            let diag_ctx = diagnostic_context(
+                &self.board,
+                self.game_counter,
+                &self.last_position_cmd,
+                &self.weight_path,
+                self.weight_hash,
+                self.threads,
+            );
+            invariant::assert_legal_bestmove(&self.board, forced, &diag_ctx);
+            let mut stdout = io::stdout().lock();
+            writeln!(stdout, "info string only legal move").ok();
+            writeln!(stdout, "bestmove {}", move_to_usi(forced)).ok();
+            stdout.flush().ok();
+            return;
+        }
         ensure_search_pool(self.threads as usize);
         self.searcher.reset_abort_flag();
         let abort = self.searcher.abort_flag();
