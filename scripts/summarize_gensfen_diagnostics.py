@@ -8,6 +8,8 @@ import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from split_gensfen_by_game import open_input
+
 
 class Group:
     def __init__(self):
@@ -64,9 +66,9 @@ def summarize_rows(paths, cpu_seconds):
     seen = set()
     rows = 0
     for path in paths:
-        with path.open(encoding="utf-8") as source:
+        with open_input(path) as source:
             for lineno, line in enumerate(source, 1):
-                fields = line.split("\t")
+                fields = line.split(b"\t")
                 sfen = fields[0].split()
                 if len(fields) != 6 or len(sfen) != 4:
                     raise ValueError(f"{path}:{lineno}: expected original six-column gensfen rows")
@@ -85,7 +87,7 @@ def summarize(paths, cpu_seconds=None, training_rows=()):
     ids = set()
     budgets = defaultdict(Counter)
     for path in paths:
-        with path.open(encoding="utf-8") as source:
+        with open_input(path) as source:
             for lineno, line in enumerate(source, 1):
                 game = json.loads(line)
                 game_id = game["source_game_id"]

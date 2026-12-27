@@ -141,6 +141,18 @@ inputs, pass `--spill-dir /path/to/scratch` to store the shared-position index
 in SQLite. The splitter streams rows in both modes and preserves whole
 game and parent groups.
 
+For large runs, the splitter reads and writes `.zst` files if `zstd` is on
+`PATH`. This keeps the split files compressed on disk. Stream a partition
+into the HalfKP packer and publish its packed file only once both programs
+finish successfully:
+
+```sh
+set -o pipefail
+(zstd -dc train.tsv.zst | target/release/halfkp_pack pack train.bin.partial -) &&
+  mv train.bin.partial train.bin
+```
+
+
 For the variable-budget comparison, run the same generator and teacher twice
 with `--nodes 12000`. Use `--record-games` in the fixed arm and
 `--variable-nodes` in the other. Both write the per-game budget totals. The

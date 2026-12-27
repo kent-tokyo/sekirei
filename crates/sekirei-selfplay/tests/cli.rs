@@ -327,6 +327,55 @@ fn requested_node_totals_support_the_full_per_position_limit() {
 }
 
 #[test]
+fn packs_stdin_identically_to_a_file() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let dir = scratch("pack-stdin");
+    let input = dir.join("positions.tsv");
+    let file_output = dir.join("file.bin");
+    let stream_output = dir.join("stream.bin");
+    let (rows, _) = gensfen(
+        &input,
+        &[
+            "--games",
+            "1",
+            "--depth",
+            "1",
+            "--max-ply",
+            "25",
+            "--hash-mb",
+            "1",
+        ],
+    );
+    assert!(!rows.is_empty());
+    run(
+        PACK,
+        &[
+            "pack",
+            file_output.to_str().unwrap(),
+            input.to_str().unwrap(),
+        ],
+    );
+    let mut pack = Command::new(PACK)
+        .args(["pack", stream_output.to_str().unwrap(), "-"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    pack.stdin
+        .take()
+        .unwrap()
+        .write_all(rows.as_bytes())
+        .unwrap();
+    assert!(pack.wait().unwrap().success());
+    assert_eq!(
+        std::fs::read(file_output).unwrap(),
+        std::fs::read(stream_output).unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn packs_and_checks_with_a_network() {
     let dir = scratch("pack");
     let weights = dir.join("nn.bin");
