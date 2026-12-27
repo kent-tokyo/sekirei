@@ -122,6 +122,24 @@ fn exchange_oracle_covers_promotions_drops_and_king_stop_rule() {
     }
 }
 
+#[test]
+fn a_defended_target_keeps_king_priority_over_pawn_recapture() {
+    for color in [Color::Black, Color::White] {
+        let sq = |file, rank| orient(Square::from_shogi(file, rank), color);
+        let mut board = Board::empty();
+        board.side_to_move = color;
+        board.setup_piece(sq(5, 6), Piece::new(color, PieceKind::Hisha));
+        board.setup_piece(sq(4, 6), Piece::new(color, PieceKind::Kin));
+        board.setup_piece(sq(5, 5), Piece::new(color.flip(), PieceKind::Gin));
+        board.setup_piece(sq(5, 4), Piece::new(color.flip(), PieceKind::Fu));
+        board.setup_piece(sq(6, 4), Piece::new(color.flip(), PieceKind::Ou));
+        let capture = Move::normal(sq(5, 6), sq(5, 5), PieceKind::Hisha, false);
+        assert_eq!(scalar_exchange_oracle(&board, capture), 640);
+        assert_eq!(see_exchange(&board, capture), 640);
+        assert_threshold_agrees(&board, capture);
+    }
+}
+
 /// The threshold form must agree with the exact exchange on both sides of it.
 fn assert_threshold_agrees(board: &Board, mv: Move) {
     let exact = see_exchange(board, mv);

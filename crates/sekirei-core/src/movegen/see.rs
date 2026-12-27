@@ -110,6 +110,22 @@ pub(crate) fn see_at_least(board: &Board, m: Move, threshold: i32) -> bool {
     holds
 }
 
+// A pawn can bypass the full attack scan only if the king is the
+// sole cheaper exchange attacker.
+const _: () = {
+    use crate::eval::PIECE_VALUE;
+    let pawn = PieceKind::Fu.index();
+    let king = PieceKind::Ou.index();
+    assert!(PIECE_VALUE[king] < PIECE_VALUE[pawn]);
+    let mut kind = 0;
+    while kind < PieceKind::COUNT {
+        if kind != pawn && kind != king {
+            assert!(PIECE_VALUE[pawn] < PIECE_VALUE[kind]);
+        }
+        kind += 1;
+    }
+};
+
 /// The cheapest piece of `side` attacking `to`, first square in board order.
 #[inline]
 fn least_attacker(
@@ -118,13 +134,25 @@ fn least_attacker(
     side: Color,
     occupied: Bitboard,
 ) -> Option<(Square, i32, PieceKind)> {
+    use crate::eval::PIECE_VALUE;
+    let target = to.index() as usize;
+    let pawns =
+        PAWN_ATTACKS[side.flip().index()][target] & board.pieces(side, PieceKind::Fu) & occupied;
+    if let Some(pawn) = pawns.lsb() {
+        let kings = KING_ATTACKS[target] & board.pieces(side, PieceKind::Ou) & occupied;
+        let (square, kind) = kings
+            .lsb()
+            .map_or((pawn, PieceKind::Fu), |king| (king, PieceKind::Ou));
+        return Some((square, PIECE_VALUE[kind.index()], kind));
+    }
+
     let mut remaining = attackers_to_square(board, to, side, occupied) & occupied;
     let mut least: Option<(Square, i32, PieceKind)> = None;
     while let Some(sq) = remaining.pop_lsb() {
         let Some(piece) = board.piece_at(sq) else {
             continue;
         };
-        let v = crate::eval::PIECE_VALUE[piece.kind.index()];
+        let v = PIECE_VALUE[piece.kind.index()];
         if least.is_none_or(|(_, best, _)| v < best) {
             least = Some((sq, v, piece.kind));
         }
