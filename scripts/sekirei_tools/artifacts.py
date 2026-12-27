@@ -11,8 +11,10 @@ import hashlib
 import json
 import os
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 
 def file_sha256(path: Path) -> str:
@@ -35,9 +37,20 @@ def canonical_json_sha256(value: Any) -> str:
 def atomic_write_json(path: Path, value: Any) -> None:
     """Durably replace *path* with one formatted JSON document.
 
+    Existing output remains intact if serialization or writing fails before
+    replacement.
+    """
+    with atomic_text_writer(path) as output:
+        json.dump(value, output, ensure_ascii=False, indent=2, sort_keys=True)
+        output.write("\n")
+
+
+@contextmanager
+def atomic_text_writer(path: Path) -> Iterator[TextIO]:
+    """Write UTF-8 text and replace *path* after the new contents are synced.
+
     The temporary file lives beside the destination, so ``os.replace`` stays
-    on one filesystem.  Existing output remains intact if serialization or
-    writing fails before replacement.
+    on one filesystem.
     """
     path = path.expanduser().resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -51,8 +64,7 @@ def atomic_write_json(path: Path, value: Any) -> None:
             delete=False,
         ) as output:
             temporary = Path(output.name)
-            json.dump(value, output, ensure_ascii=False, indent=2, sort_keys=True)
-            output.write("\n")
+            yield output
             output.flush()
             os.fsync(output.fileno())
         os.replace(temporary, path)
