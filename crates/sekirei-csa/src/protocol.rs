@@ -221,11 +221,17 @@ fn parse_our_color(value: &str) -> io::Result<Color> {
     }
 }
 
-fn advance_tournament_ply(ply_count: &mut usize) -> io::Result<()> {
-    if *ply_count >= TOURNAMENT_MAX_PLIES {
+fn tournament_ply_limit(max_moves: Option<usize>) -> usize {
+    max_moves
+        .unwrap_or(TOURNAMENT_MAX_PLIES)
+        .min(TOURNAMENT_MAX_PLIES)
+}
+
+fn advance_tournament_ply(ply_count: &mut usize, ply_limit: usize) -> io::Result<()> {
+    if *ply_count >= ply_limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "server supplied a move beyond the 512-ply tournament boundary",
+            format!("server supplied a move beyond the {ply_limit}-ply tournament boundary"),
         ));
     }
     *ply_count += 1;
@@ -874,8 +880,9 @@ impl CsaClient {
             };
         board.refresh_acc();
         let ply_count = position_history.entries().len() - 1;
-        if ply_count > TOURNAMENT_MAX_PLIES {
-            sekirei_core::elog!("[csa] initial position exceeds the 512-ply boundary");
+        let ply_limit = tournament_ply_limit(max_moves);
+        if ply_count > ply_limit {
+            sekirei_core::elog!("[csa] initial position exceeds the {ply_limit}-ply boundary");
             self.stop_for_protocol_error("initial_position_past_max_ply");
             return Ok(GameResult::Aborted);
         }
@@ -988,6 +995,7 @@ impl CsaClient {
             board,
             position_history,
             ply_count,
+            ply_limit,
             max_moves,
             record,
             time_left_ms,
@@ -1009,7 +1017,7 @@ impl CsaClient {
             let our_turn = game.board.side_to_move == our_color
                 && !game.resigned
                 && !game.declared
-                && game.ply_count < TOURNAMENT_MAX_PLIES;
+                && game.ply_count < game.ply_limit;
             let result = if our_turn {
                 self.play_our_turn(&mut game)?
             } else {
