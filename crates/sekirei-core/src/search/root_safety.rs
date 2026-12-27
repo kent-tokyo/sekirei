@@ -90,11 +90,11 @@ pub(super) fn selective_mate_probe(
             .filter(|_| deeper)
             .unwrap_or(ROOT_PROOF_MAX_TIME);
         if deeper && early_contact_capture {
-            // Give this forcing capture more time, leaving half the remaining
-            // budget for ordinary search if no proof is found.
+            // Depth two already provides a fallback. Keep a quarter of the
+            // original time budget for ordinary search after the longer probe.
             let extended = (hard * 2 / 5)
                 .min(TRAPPED_KING_PROOF_MAX_TIME)
-                .min(left / 2);
+                .min(left.saturating_sub(hard / 4));
             limit = limit.max(extended);
         }
         if left < limit {
