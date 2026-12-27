@@ -60,7 +60,7 @@ pub struct SearchDiagnostics {
     /// hits at least as deep as the node, hits at most one ply shallower.
     pub(super) tt_by_depth: [[AtomicU64; 4]; 17],
     #[cfg(feature = "tune")]
-    pub(super) v2_etc: [AtomicU64; 4],
+    pub(super) v2_etc: [AtomicU64; 5],
     /// SEARCH_V2 nodes by depth: all, PV-like (ttPv), with a static eval at
     /// or above beta, in check.
     pub(super) v2_nodes: [[AtomicU64; 4]; 17],
@@ -686,12 +686,6 @@ impl SearchDiagnostics {
         }
     }
 
-    /// ETC queries, hits, cuts and nanoseconds spent probing the child TT.
-    #[cfg(feature = "tune")]
-    pub fn v2_etc_counts(&self) -> [u64; 4] {
-        self.v2_etc.each_ref().map(|v| v.load(Ordering::Relaxed))
-    }
-
     #[inline]
     pub(super) fn record_work_sample(&self, hash: u64) {
         if let Some(observer) = &self.work_overlap {
@@ -858,6 +852,13 @@ impl SearchDiagnostics {
         std::array::from_fn(|r| {
             std::array::from_fn(|i| self.tt_quiet_cut[r][i].load(Ordering::Relaxed))
         })
+    }
+
+    /// ETC query, hit and cut counts, followed by timing in nanoseconds:
+    /// the child TT lookup only, and the whole trial through board restoration.
+    #[cfg(feature = "tune")]
+    pub fn v2_etc_counts(&self) -> [u64; 5] {
+        self.v2_etc.each_ref().map(|v| v.load(Ordering::Relaxed))
     }
 
     /// Searched later moves (after the first) that give check, by window.

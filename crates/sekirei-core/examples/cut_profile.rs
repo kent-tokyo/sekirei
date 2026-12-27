@@ -12,6 +12,11 @@
 //! (tune builds). Prints the share of cutoffs by the position of the cutoff
 //! move (quiet and other cutoff moves), fail-low nodes and total nodes.
 //! Diagnostics only.
+//!
+//! For an ETC comparison, use the same public r6, yardstick positions, depth
+//! and FV scale in both tune runs. Set `V2_ETC_MOVES=0` for the control and
+//! `V2_ETC_MOVES=4` for the candidate. The ETC line reports the TT lookup time
+//! and the full trial time, including child make/undo and the repetition check.
 
 use sekirei_core::halfkp;
 use sekirei_core::nnue::load_evaluator;
@@ -57,7 +62,10 @@ fn main() {
                 None
             } else if let Some(body) = line.strip_prefix("position ") {
                 Some(body.to_owned())
-            } else if line == "startpos" || line.starts_with("sfen ") {
+            } else if line == "startpos"
+                || line.starts_with("startpos ")
+                || line.starts_with("sfen ")
+            {
                 Some(line.to_owned())
             } else {
                 Some(format!("sfen {line}"))
@@ -71,6 +79,8 @@ fn main() {
     );
     let mut cuts = [[0u64; CUT_BUCKETS]; 4];
     let mut loops = [0u64; 2];
+    #[cfg(feature = "tune")]
+    let mut etc = [0u64; 5];
     let (mut pv_calls, mut lw, mut sw) = (0u64, [0u64; 2], [0u64; 2]);
     let mut rs = [0u64; 3];
     let mut stages = [0u64; 4];
@@ -89,8 +99,6 @@ fn main() {
     let mut qsearch = [0u64; 10];
     let mut elapsed_ns = 0u128;
     let mut decisions = Vec::with_capacity(positions.len());
-    #[cfg(feature = "tune")]
-    let mut etc = [0u64; 4];
     for body in &positions {
         let (mut board, history) = parse_position_cmd_with_history(body).expect("parse");
         let diagnostics = Arc::new(SearchDiagnostics::new());
@@ -111,6 +119,10 @@ fn main() {
             },
             &history,
         );
+        #[cfg(feature = "tune")]
+        for (total, count) in etc.iter_mut().zip(diagnostics.v2_etc_counts()) {
+            *total += count;
+        }
         elapsed_ns += info.elapsed.as_nanos();
         decisions.push(format!(
             "{}:{}:{}",
@@ -189,20 +201,16 @@ fn main() {
         for i in 0..qsearch.len() {
             qsearch[i] += q[i];
         }
-        #[cfg(feature = "tune")]
-        for (total, count) in etc.iter_mut().zip(diagnostics.v2_etc_counts()) {
-            *total += count;
-        }
     }
-    #[cfg(feature = "tune")]
-    eprintln!(
-        "ETC: queries={} hits={} cuts={} probe_ns={}",
-        etc[0], etc[1], etc[2], etc[3]
-    );
     let total: u64 = cuts.iter().flatten().sum();
     let labels = [
         "1", "2", "3", "4", "5-6", "7-8", "9-12", "13-16", "17-32", "33+",
     ];
+    #[cfg(feature = "tune")]
+    eprintln!(
+        "ETC: queries={} hits={} cuts={} probe_ns={} trial_ns={}",
+        etc[0], etc[1], etc[2], etc[3], etc[4]
+    );
     if json {
         println!(
             "{{\"schema\":\"sekirei.search-tree-profile.v1\",\"evaluator\":\"{evaluator}\",\"positions\":{},\"depth\":{depth},\"elapsed_ns\":{elapsed_ns},\"decisions\":{:?},\"nodes\":{nodes},\"alpha_beta_calls\":{ab},\"quiescence_calls\":{qs},\"static_evaluations\":{evals},\"cutoffs\":{total},\"fail_low_nodes\":{fail_low},\"loop_nodes\":{:?},\"pv_calls\":{pv_calls},\"loop_by_window\":{:?},\"searched_by_window\":{:?},\"research\":{:?},\"move_stages\":{:?},\"searched_checks\":{:?},\"exits\":{:?},\"qsearch\":{:?},\"depth_table\":{:?},\"cut_histogram\":{:?},\"move_kinds\":{:?},\"v2_nodes\":{:?},\"tt_probes\":{:?},\"tt_quiet_cut\":{:?}}}",

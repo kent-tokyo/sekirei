@@ -1585,6 +1585,8 @@ fn etc_child_cuts(
     child_ply: u32,
     beta: i32,
 ) -> bool {
+    #[cfg(feature = "tune")]
+    let trial_timer = state.timer(|d| &d.v2_etc[4]);
     let (token, _, child_history) = play_main(board, m, history);
     #[cfg(feature = "tune")]
     let timer = state.timer(|d| &d.v2_etc[3]);
@@ -1603,6 +1605,8 @@ fn etc_child_cuts(
             && child_history.outcome_at_current_position().is_none()
     });
     token.undo(board);
+    #[cfg(feature = "tune")]
+    drop(trial_timer);
     #[cfg(feature = "tune")]
     if let Some(c) = state.counters() {
         c.v2_etc[0].fetch_add(1, Ordering::Relaxed);
