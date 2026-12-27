@@ -136,6 +136,7 @@ under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
 | Weight | `candG.bin`, SHA-256 `ce48381b0c09b8cc22ac0099c6882a71a337c1b6e4c81be37a0cdd7e1f39f83f` |
 | Verdict | Standard SPRT vs `nn_r8` (same `e04e1da` binary, `FV_SCALE=24`, byoyomi 200 ms): H1 accepted, LLR +2.95, 487 pairs, +47.4±22.0 Elo, 0 errors |
 | Published | `sekirei-halfkp-r9-v0.5.9.bin` in v0.5.9 ([card](../weights/sekirei-halfkp-r9-v0.5.9.json)), the same bytes as candidate G |
+| Fixed YaneuraOu gauge | v0.5.9 (`748d764`) with r9 scored 86.0% (172 wins, 0 draws, 28 losses) over 100 colour-reversed opening pairs on 2026-12-28 JST. The gain over v0.5.8 + r8 was 3.0 percentage points with a paired 95% interval of −2.25 to +8.25 points. [Benchmark conditions](benchmarks.md#yaneuraouゲージの推移) |
 | Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directory `candG-20261227/` (weight, checkpoint in parts, logs, match records; commit `be4d2ed1`). Weight and checkpoint hashes verified by cloning it again. Not yet copied to the SSD |
 
 ## Known gaps
