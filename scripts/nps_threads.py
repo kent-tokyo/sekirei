@@ -252,7 +252,11 @@ def parse_lazy_smp_tt(lines: list[str]) -> dict[str, int] | None:
             continue
         parts = line[len(prefix) :].split()
         try:
-            return {key: int(parts[parts.index(key) + 1]) for key in keys}
+            values = {key: int(parts[parts.index(key) + 1]) for key in keys}
+            optional = "weaker_bound_rejected"
+            if optional in parts:
+                values[optional] = int(parts[parts.index(optional) + 1])
+            return values
         except (ValueError, IndexError):
             return None
     return None
@@ -951,6 +955,9 @@ def summarize_lazy_tt(rows: list[dict]) -> dict[str, float | int] | None:
         )
     }
     totals["hit_rate"] = totals["hits"] / max(totals["probes"], 1)
+    optional = "weaker_bound_rejected"
+    if all(optional in item for item in diagnostics):
+        totals[optional] = sum(item[optional] for item in diagnostics)
     totals["same_hash_rate"] = totals["same_hash"] / max(totals["attempted"], 1)
     totals["collision_rate"] = totals["collision_overwrites"] / max(
         totals["attempted"], 1

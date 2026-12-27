@@ -422,7 +422,8 @@ search_params! {
     /// with the least depth minus `TT_AGE_WEIGHT` per search of age. Bit 1: a
     /// store of the same position replaces it when it is exact, from a newer
     /// search, or at most `TT_KEEP_DEPTH` plies shallower, and keeps the
-    /// stored move when it has none.
+    /// stored move when it has none. A same-generation exact PV is retained
+    /// over a compatible one-sided bound of the same positive depth.
     TT_BUCKET = 3, 0, 3;
     /// Time management after a completed iteration: stop at the soft limit
     /// once the best move repeats (0), or at a soft limit scaled by the best

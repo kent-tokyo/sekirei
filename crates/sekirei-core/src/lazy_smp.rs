@@ -940,6 +940,9 @@ fn tt_write_delta(after: TtWriteSnapshot, before: TtWriteSnapshot) -> TtWriteSna
         shallower_rejections: after
             .shallower_rejections
             .saturating_sub(before.shallower_rejections),
+        weaker_bound_rejections: after
+            .weaker_bound_rejections
+            .saturating_sub(before.weaker_bound_rejections),
         collision_overwrites: after
             .collision_overwrites
             .saturating_sub(before.collision_overwrites),

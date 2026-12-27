@@ -390,6 +390,77 @@ fn identical_entry_is_not_republished_but_pv_and_generation_updates_are() {
 }
 
 #[test]
+fn exact_pv_retains_its_bound_and_move_for_compatible_equal_depth_cutoffs() {
+    for layout in 0..=3 {
+        let stats = Arc::new(TtWriteStats::default());
+        let tt = Tt::new_with_layout(1, Some(stats.clone()), layout);
+        let mv = Move::normal(
+            Square::from_index(10),
+            Square::from_index(11),
+            PieceKind::Fu,
+            false,
+        );
+        let hash = 0x55aa_1234;
+        let exact = TtEntry {
+            score: -20,
+            ..entry(8, Bound::Exact, Some(mv))
+        };
+        let lower = TtEntry {
+            score: -30,
+            ..entry(8, Bound::Lower, None)
+        };
+        let upper = TtEntry {
+            score: -10,
+            ..entry(8, Bound::Upper, None)
+        };
+
+        for cutoff in [lower, upper] {
+            assert!(tt.store_pv_with_result(hash, exact, true));
+            let retained = layout & 2 != 0;
+            assert_eq!(tt.store_pv_with_result(hash, cutoff, false), !retained);
+            let (found, pv) = tt.probe_pv(hash).unwrap();
+            if retained {
+                assert_eq!(
+                    (found.score, found.bound, found.mv, pv),
+                    (-20, Bound::Exact, Some(mv), true)
+                );
+                // The next search may replace the entry and inherit its move.
+                tt.new_search();
+                assert!(tt.store_pv_with_result(hash, cutoff, false));
+            }
+            assert_eq!(tt.probe(hash).unwrap().bound, cutoff.bound);
+        }
+        assert_eq!(
+            stats.snapshot().weaker_bound_rejections,
+            if layout & 2 != 0 { 2 } else { 0 }
+        );
+
+        assert!(tt.store_pv_with_result(hash, exact, true));
+        // Contradictory, deeper, and exact stores still replace.
+        assert!(tt.store_pv_with_result(
+            hash,
+            TtEntry {
+                score: -19,
+                ..lower
+            },
+            false
+        ));
+        assert!(tt.store_pv_with_result(hash, exact, true));
+        assert!(tt.store_pv_with_result(hash, TtEntry { depth: 9, ..upper }, false));
+        let other_hash = hash + 4;
+        assert!(tt.store_pv_with_result(other_hash, exact, true));
+        assert!(tt.store_pv_with_result(
+            other_hash,
+            TtEntry {
+                score: -21,
+                ..exact
+            },
+            true
+        ));
+    }
+}
+
+#[test]
 fn tracked_store_reports_only_committed_entries() {
     let tt = Tt::new_with_layout(1, None, 0);
     let hash = 0x55aa_1234;

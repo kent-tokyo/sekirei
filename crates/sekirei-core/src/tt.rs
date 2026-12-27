@@ -177,6 +177,7 @@ pub struct TtWriteStats {
     same_hash: AtomicU64,
     equal_depth_overwrites: AtomicU64,
     shallower_rejections: AtomicU64,
+    weaker_bound_rejections: AtomicU64,
     collision_overwrites: AtomicU64,
 }
 
@@ -193,6 +194,8 @@ pub struct TtWriteSnapshot {
     pub equal_depth_overwrites: u64,
     /// Number of exact-key writes rejected for being shallower.
     pub shallower_rejections: u64,
+    /// Exact PV entries retained over compatible one-sided bounds.
+    pub weaker_bound_rejections: u64,
     /// Number of writes that replaced a different hash in the same slot.
     pub collision_overwrites: u64,
 }
@@ -206,6 +209,7 @@ impl TtWriteStats {
             same_hash: self.same_hash.load(Ordering::Relaxed),
             equal_depth_overwrites: self.equal_depth_overwrites.load(Ordering::Relaxed),
             shallower_rejections: self.shallower_rejections.load(Ordering::Relaxed),
+            weaker_bound_rejections: self.weaker_bound_rejections.load(Ordering::Relaxed),
             collision_overwrites: self.collision_overwrites.load(Ordering::Relaxed),
         }
     }
@@ -221,6 +225,8 @@ const GEN_MASK: u8 = 0xF;
 const GEN_MASK_U64: u64 = 0xF;
 /// Move bits [22:4] of the data word.
 const MOVE_BITS: u64 = 0x7F_FFF0;
+const BOUND_MASK: u64 = 0x3;
+const BOUND_SHIFT: u32 = 23;
 /// PV flag bit of the data word.
 const PV_BIT: u64 = 1 << 63;
 /// Maximum conservative depth representable by the packed seven-bit field.
@@ -235,7 +241,7 @@ pub(crate) fn depth_to_tt(depth: u32) -> u8 {
 fn pack(entry: &TtEntry) -> u64 {
     let score = u64::from(entry.score as u32 & 0x7FFF_FFFF) << 32;
     let depth = u64::from(entry.depth.min(MAX_STORED_DEPTH)) << 25;
-    let bound = (entry.bound as u64) << 23;
+    let bound = (entry.bound as u64) << BOUND_SHIFT;
 
     let (to, from, promote, kind) = match entry.mv {
         None => (0u64, FROM_DROP, 0u64, 0u64),
@@ -256,11 +262,15 @@ fn pack(entry: &TtEntry) -> u64 {
     score | depth | bound | (to << 16) | (from << 9) | (promote << 8) | (kind << 4)
 }
 
-fn unpack(data: u64) -> TtEntry {
+fn unpack_score(data: u64) -> i32 {
     // 31-bit signed score in [62:32]: shift the PV flag out, sign-extend.
-    let score = (((data >> 32) as u32) << 1) as i32 >> 1;
+    (((data >> 32) as u32) << 1) as i32 >> 1
+}
+
+fn unpack(data: u64) -> TtEntry {
+    let score = unpack_score(data);
     let depth = ((data >> 25) & 0x7F) as u8;
-    let bound = match (data >> 23) & 0x3 {
+    let bound = match (data >> BOUND_SHIFT) & BOUND_MASK {
         0 => Bound::Exact,
         1 => Bound::Lower,
         _ => Bound::Upper,
@@ -523,6 +533,27 @@ impl Tt {
         if !replace {
             if let Some(stats) = &self.write_stats {
                 stats.shallower_rejections.fetch_add(1, Ordering::Relaxed);
+            }
+            return None;
+        }
+        // A current-generation exact PV at the same depth already gives
+        // a tighter bound if the new cutoff agrees with its score.
+        if mode & 2 != 0
+            && entry.depth != 0
+            && entry.depth == existing_depth
+            && existing & GEN_MASK_U64 == generation
+            && existing & PV_BIT != 0
+            && (existing >> BOUND_SHIFT) & BOUND_MASK == Bound::Exact as u64
+            && match entry.bound {
+                Bound::Lower => entry.score <= unpack_score(existing),
+                Bound::Upper => entry.score >= unpack_score(existing),
+                Bound::Exact => false,
+            }
+        {
+            if let Some(stats) = &self.write_stats {
+                stats
+                    .weaker_bound_rejections
+                    .fetch_add(1, Ordering::Relaxed);
             }
             return None;
         }

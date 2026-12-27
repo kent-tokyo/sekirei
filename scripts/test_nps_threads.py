@@ -582,6 +582,16 @@ class ThreadOptionsTest(unittest.TestCase):
             },
         )
 
+    def test_tt_summary_counts_weaker_bound_rejections_for_supported_rows(self):
+        old = (
+            "info string lazy_smp_tt probes 25 hits 20 attempted 16 committed 12 "
+            "same_hash 7 equal_depth 2 shallower_rejected 1 collision_overwrites 2"
+        )
+        legacy = {"lazy_smp_tt": parse_lazy_smp_tt([old])}
+        current = {"lazy_smp_tt": parse_lazy_smp_tt([old + " weaker_bound_rejected 3"])}
+        self.assertEqual(summarize_lazy_tt([current, current])["weaker_bound_rejected"], 6)
+        self.assertNotIn("weaker_bound_rejected", summarize_lazy_tt([legacy, current]))
+
     def test_lazy_smp_overlap_diagnostics_are_parsed(self):
         diagnostics = parse_lazy_smp_overlap(
             [

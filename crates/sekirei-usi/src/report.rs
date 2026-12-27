@@ -357,13 +357,14 @@ pub(crate) fn emit_lazy_smp_tt_diagnostics(info: &SearchResult) {
         .map(|worker| worker.tt_hits)
         .sum::<u64>();
     println!(
-        "info string lazy_smp_tt probes {probes} hits {hits} attempted {} committed {} same_hash {} equal_depth {} shallower_rejected {} collision_overwrites {}",
+        "info string lazy_smp_tt probes {probes} hits {hits} attempted {} committed {} same_hash {} equal_depth {} shallower_rejected {} collision_overwrites {} weaker_bound_rejected {}",
         writes.attempted,
         writes.committed,
         writes.same_hash,
         writes.equal_depth_overwrites,
         writes.shallower_rejections,
         writes.collision_overwrites,
+        writes.weaker_bound_rejections,
     );
 }
 
