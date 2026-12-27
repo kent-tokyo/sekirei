@@ -1,0 +1,8 @@
+# Late-move reduction parameters used by SEARCH_V2.
+# NAME              start   c_end  r_end
+V2_RED_SCALE          438      25  0.002
+V2_RED_BASE          1057      85  0.002
+V2_RED_NONIMP         216      25  0.002
+V2_TTPV_R           2884     100  0.002
+V2_CUT_R            2991     100  0.002
+V2_STAT_R           1151      70  0.002

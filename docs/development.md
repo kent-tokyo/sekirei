@@ -60,6 +60,21 @@ python3 scripts/analyze_probcut_study.py /tmp/probcut.tsv
 採否を判断する[標準SPRT](strength_testing.md)で確認します。
 [r6で採取した48局面の結果](experiments/probcut_r6_calibration.md)を参照できます。
 
+## 探索で候補手が除外される理由を数える
+
+`cut_profile`の`tune`ビルドでは、V2の通常探索が手を除外した最初の理由を
+LMP、戦術手のフゥティリティ・SEE、静かな手の履歴・フゥティリティ・SEEに分けて数えます。
+局面ファイルは1行につき1件のUSI `position`コマンドを使います。
+
+```sh
+cargo run --release --locked -p sekirei-core --features tune --example cut_profile -- \
+  "$R6" positions.usi 20 12 24 --json
+```
+
+この例では最大20局面を深さ12、尺度24で読みます。LMPで静かな手を生成する前に段階を省略した
+ノードは`move_stages`に集計され、手単位の`v2_move_pruning`には含まれません。
+枝刈りの調査にはカウンターを使い、棋力は標準の対局試験で判定します。
+
 ## 対局用の高速ビルド
 
 対局・大会用の実行ファイルは、PGO（実行記録を使った最適化）とFat LTOで作れます。

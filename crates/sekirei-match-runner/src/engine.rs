@@ -235,6 +235,21 @@ impl UsiEngine {
                 .filter(|path| !path.is_empty())
                 .map(|path| format!("info string NNUE weights loaded from {path}"))
         });
+        let mut pending_model_acks: Vec<_> = options
+            .iter()
+            .filter_map(|option| {
+                let (name, path) = option.split_once('=')?;
+                let path = path.trim();
+                let prefix = match name {
+                    "QuietOrderFile" if !path.is_empty() && !path.eq_ignore_ascii_case("none") => {
+                        "info string quiet-order model loaded from"
+                    }
+                    "KingZoneFile" => "info string king-zone weights loaded from",
+                    _ => return None,
+                };
+                Some((name, format!("{prefix} {path}")))
+            })
+            .collect();
         let mut nnue_acknowledged = expected_nnue_ack.is_none();
         let mut eval_acknowledged = expected_eval_ack.is_none();
         loop {
@@ -247,7 +262,8 @@ impl UsiEngine {
                 eval_acknowledged = true;
                 self.eval_file_acknowledgement = expected_eval_ack.clone();
             }
-            if line.contains("readyok") {
+            pending_model_acks.retain(|(_, expected)| *expected != line);
+            if line.trim() == "readyok" {
                 if !nnue_acknowledged {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
@@ -258,6 +274,12 @@ impl UsiEngine {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         "engine did not acknowledge requested EvalFile before readyok",
+                    ));
+                }
+                if let Some((name, _)) = pending_model_acks.first() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("engine did not acknowledge requested {name} before readyok"),
                     ));
                 }
                 break;
@@ -612,6 +634,8 @@ while IFS= read -r line; do
       echo "option name Threads type spin default 1 min 1 max 128"
       echo "option name NnueOutput type combo default absolute var absolute var residual-material"
       echo "option name EvalFile type string default"
+      echo "option name QuietOrderFile type string default none"
+      echo "option name KingZoneFile type string default"
       echo "usiok"
       ;;
     "setoption name NnueOutput value "*)
@@ -619,6 +643,14 @@ while IFS= read -r line; do
       ;;
     "setoption name EvalFile value "*)
       echo "info string NNUE weights loaded from ${line##*value }"
+      ;;
+    "setoption name QuietOrderFile value "*)
+      if [ "${line##*value }" != "none" ]; then
+        echo "info string quiet-order model loaded from ${line##*value }"
+      fi
+      ;;
+    "setoption name KingZoneFile value "*)
+      echo "info string king-zone weights loaded from ${line##*value }"
       ;;
     stop)
       echo "info string stopped stale search"
@@ -741,6 +773,41 @@ done
             .initialize(&options)
             .expect_err("EvalFile acknowledgement is required");
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn initialize_requires_the_requested_paths_for_both_model_files() {
+        let options = vec![
+            "QuietOrderFile=/tmp/readyok order.txt".to_string(),
+            "KingZoneFile=/tmp/king zone.txt".to_string(),
+        ];
+        launch_shell(FAKE_ENGINE, &options)
+            .initialize(&options)
+            .expect("both paths were acknowledged before the readiness barrier");
+
+        for (name, prefix) in [
+            (
+                "QuietOrderFile",
+                "info string quiet-order model loaded from",
+            ),
+            ("KingZoneFile", "info string king-zone weights loaded from"),
+        ] {
+            let wrong_path = FAKE_ENGINE.replace(
+                &format!("{prefix} ${{line##*value }}"),
+                &format!("{prefix} /tmp/unrequested-model.txt"),
+            );
+            let error = launch_shell(&wrong_path, &options)
+                .initialize(&options)
+                .expect_err("an acknowledgement naming another file must fail");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert!(error.to_string().contains(name));
+        }
+
+        let disabled = vec!["QuietOrderFile=none".to_string()];
+        launch_shell(FAKE_ENGINE, &disabled)
+            .initialize(&disabled)
+            .expect("disabling the model needs no file acknowledgement");
     }
 
     #[cfg(unix)]
