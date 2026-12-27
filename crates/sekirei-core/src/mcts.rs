@@ -11,9 +11,14 @@ use crate::eval::evaluate;
 use crate::movegen::{MoveBuffer, count_legal_moves, is_in_check};
 use crate::mv::Move;
 use crate::nnue::NnueWeights;
+use crate::sfen::PositionHistory;
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+mod solver;
+pub use solver::{MctsOutcome, SolverMcts, SolverMctsConfig, SolverMctsInfo};
+use solver::{ProofSearch, SolvedNode};
 
 /// Supplies a non-negative prior for a root move.
 pub trait MctsPolicy {
@@ -182,6 +187,7 @@ struct TreeNode {
     visits: u32,
     value_sum: f32,
     children: Vec<TreeChild>,
+    solved: Option<SolvedNode>,
 }
 
 struct TreeChild {
@@ -199,6 +205,7 @@ struct TreeSimulationContext<'a, P, V> {
     value_cache: &'a mut HashMap<(u64, u16), f32>,
     value_cache_hits: &'a mut u32,
     abort: &'a AtomicBool,
+    proof_search: Option<&'a mut ProofSearch>,
 }
 
 impl TreeNode {
@@ -207,6 +214,7 @@ impl TreeNode {
             visits: 0,
             value_sum: 0.0,
             children: Vec::new(),
+            solved: None,
         }
     }
 }
@@ -289,9 +297,18 @@ impl TreeMcts {
                 value_cache: &mut value_cache,
                 value_cache_hits: &mut value_cache_hits,
                 abort,
+                proof_search: None,
             };
             let mut current = board.clone();
-            if tree_simulate(&mut current, &mut root, config.max_depth, &mut context).is_none() {
+            if tree_simulate(
+                &mut current,
+                &mut root,
+                config.max_depth,
+                &mut context,
+                None,
+            )
+            .is_none()
+            {
                 break;
             }
             completed += 1;
@@ -685,19 +702,42 @@ fn tree_simulate<P: MctsPolicy, V: MctsValue>(
     node: &mut TreeNode,
     depth_left: u16,
     context: &mut TreeSimulationContext<'_, P, V>,
+    history: Option<&PositionHistory>,
 ) -> Option<f32> {
     board.materialize_hkp();
     if context.abort.load(Ordering::Relaxed) {
         return None;
     }
+    if let Some(history) = history {
+        if node.visits == 0 && node.solved.is_none() {
+            node.solved = SolvedNode::from_repetition(board, history).or_else(|| {
+                context
+                    .proof_search
+                    .as_deref_mut()?
+                    .probe_mate(board, history, context.abort)
+            });
+        }
+        if node.solved.is_none() && !node.children.is_empty() {
+            node.solved = SolvedNode::from_children(&node.children);
+        }
+        if context.abort.load(Ordering::Relaxed) {
+            return None;
+        }
+        if let Some(solved) = node.solved {
+            let result = solved.outcome.value();
+            node.visits += 1;
+            node.value_sum += result;
+            return Some(result);
+        }
+    }
     if node.children.is_empty() {
         if depth_left == 0 {
             if count_legal_moves(board) == 0 {
-                let result = if is_in_check(board, board.side_to_move) {
-                    -1.0
-                } else {
-                    0.0
-                };
+                let solved = SolvedNode::from_no_moves(board);
+                if history.is_some() {
+                    node.solved = solved;
+                }
+                let result = solved.map_or(0.0, |solved| solved.outcome.value());
                 node.visits += 1;
                 node.value_sum += result;
                 return Some(result);
@@ -724,11 +764,11 @@ fn tree_simulate<P: MctsPolicy, V: MctsValue>(
         }
         let moves = MoveBuffer::legal(board);
         if moves.is_empty() {
-            let result = if is_in_check(board, board.side_to_move) {
-                -1.0
-            } else {
-                0.0
-            };
+            let solved = SolvedNode::from_no_moves(board);
+            if history.is_some() {
+                node.solved = solved;
+            }
+            let result = solved.map_or(0.0, |solved| solved.outcome.value());
             if context.abort.load(Ordering::Relaxed) {
                 return None;
             }
@@ -762,9 +802,12 @@ fn tree_simulate<P: MctsPolicy, V: MctsValue>(
 
     let total_visits = node.visits;
     let exploration_scale = exploration_scale(total_visits);
-    let mut selected = 0;
+    let mut selected = None;
     let mut best_score = f32::NEG_INFINITY;
     for (index, child) in node.children.iter().enumerate() {
+        if history.is_some() && child.node.solved.is_some() {
+            continue;
+        }
         let score = ucb_score_cached(
             child.node.visits,
             -child.node.value_sum,
@@ -774,19 +817,32 @@ fn tree_simulate<P: MctsPolicy, V: MctsValue>(
         );
         // The old max_by tie-break preferred the later child. `>=` preserves
         // that deterministic rule while evaluating each score only once.
-        if index == 0 || score >= best_score {
-            selected = index;
+        if selected.is_none() || score >= best_score {
+            selected = Some(index);
             best_score = score;
         }
     }
-    let child = &mut node.children[selected];
+    let child = &mut node.children[selected?];
+    let mover = board.side_to_move;
     let token = board.do_move_for_search(child.mv);
-    let child_value = tree_simulate(board, &mut child.node, depth_left - 1, context);
+    let child_history = history
+        .map(|line| line.after_move(board.hash(), mover, is_in_check(board, board.side_to_move)));
+    let child_value = tree_simulate(
+        board,
+        &mut child.node,
+        depth_left - 1,
+        context,
+        child_history.as_ref(),
+    );
     board.undo_move_for_search(token);
     if context.abort.load(Ordering::Relaxed) {
         return None;
     }
     let result = -child_value?;
+    if history.is_some() {
+        node.solved = SolvedNode::from_children(&node.children);
+    }
+    let result = node.solved.map_or(result, |solved| solved.outcome.value());
     node.visits += 1;
     node.value_sum += result;
     Some(result)

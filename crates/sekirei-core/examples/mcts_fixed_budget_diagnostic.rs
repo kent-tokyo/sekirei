@@ -2,12 +2,21 @@
 
 use sekirei_core::board::Board;
 use sekirei_core::mcts::{
-    MaterialValue, SharedTreeMcts, SharedTreeMctsConfig, TreeMcts, TreeMctsConfig, UniformPolicy,
+    MaterialValue, SharedTreeMcts, SharedTreeMctsConfig, SolverMcts, SolverMctsConfig, TreeMcts,
+    TreeMctsConfig, UniformPolicy,
 };
+use sekirei_core::search::{SearchConfig, Searcher};
+use sekirei_core::sfen::PositionHistory;
+use sekirei_core::tt::Tt;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 fn main() {
     let mut simulations = 64;
     let mut max_depth = 4;
+    let mut compare_solver = false;
+    let mut alpha_beta_nodes = 10_000;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -25,6 +34,19 @@ fn main() {
                     .parse()
                     .expect("invalid max-depth")
             }
+            "--compare-solver" => compare_solver = true,
+            "--alpha-beta-nodes" => {
+                alpha_beta_nodes = args
+                    .next()
+                    .expect("missing node budget")
+                    .parse()
+                    .expect("nodes")
+            }
+            "--weights" => {
+                let path = args.next().expect("missing weight path");
+                sekirei_core::nnue::load_evaluator(Path::new(&path)).expect("load evaluator");
+                sekirei_core::halfkp::set_fv_scale(24).expect("set r6 scale");
+            }
             _ => panic!("unknown argument: {arg}"),
         }
     }
@@ -39,7 +61,7 @@ fn main() {
         share_transpositions: true,
     };
 
-    let boards = [
+    let mut boards = vec![
         ("startpos", Board::startpos()),
         (
             "commuted",
@@ -54,6 +76,12 @@ fn main() {
             .expect("developed diagnostic position must be legal"),
         ),
     ];
+    if compare_solver {
+        boards.push((
+            "mate-in-one",
+            Board::from_sfen("k8/2K6/9/9/4R4/9/9/9/9 b - 1").unwrap(),
+        ));
+    }
     for repeat in 1..=3 {
         for (position, board) in &boards {
             let tree =
@@ -82,6 +110,54 @@ fn main() {
                 shared.best_move,
                 shared.transposition_hits
             );
+            if compare_solver {
+                compare_with_solver(board, tree_config, alpha_beta_nodes, repeat, position);
+            }
         }
     }
+}
+
+fn compare_with_solver(
+    board: &Board,
+    tree: TreeMctsConfig,
+    alpha_beta_nodes: u64,
+    repeat: u32,
+    position: &str,
+) {
+    let history = PositionHistory::initial(board.hash());
+    let mut solver = SolverMcts::new(board.clone(), history.clone(), UniformPolicy, MaterialValue)
+        .expect("matching initial history");
+    let abort = AtomicBool::new(false);
+    let start = Instant::now();
+    let result = solver.search(
+        SolverMctsConfig {
+            tree,
+            ..SolverMctsConfig::default()
+        },
+        &abort,
+    );
+    let nanos = start.elapsed().as_nanos();
+    let tree = result.tree;
+    println!(
+        "repeat={repeat} position={position} mode=SolverMcts simulations={} tree_nodes={} dfpn_nodes={} outcome={:?} score={} best_move={:?} nanos={nanos}",
+        tree.simulations, tree.nodes, result.mate_nodes, result.outcome, tree.score, tree.best_move,
+    );
+    let mut board = board.clone();
+    let result = Searcher::new(Tt::new(64)).search_with_history(
+        &mut board,
+        SearchConfig {
+            max_depth: 32,
+            node_limit: Some(alpha_beta_nodes),
+            ..SearchConfig::default()
+        },
+        &history,
+    );
+    println!(
+        "repeat={repeat} position={position} mode=AlphaBeta nodes={} depth={} score={} best_move={:?} nanos={}",
+        result.nodes,
+        result.depth,
+        result.score,
+        result.best_move,
+        result.elapsed.as_nanos(),
+    );
 }

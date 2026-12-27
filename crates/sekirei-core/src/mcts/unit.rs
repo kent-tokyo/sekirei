@@ -191,19 +191,47 @@ fn direct_depth_zero_simulators_cover_expanded_nodes_and_value_cache_hits() {
         value_cache: &mut value_cache,
         value_cache_hits: &mut cache_hits,
         abort: &abort,
+        proof_search: None,
     };
-    assert!(tree_simulate(&mut first_board, &mut first_leaf, 0, &mut first_context).is_some());
+    assert!(
+        tree_simulate(
+            &mut first_board,
+            &mut first_leaf,
+            0,
+            &mut first_context,
+            None
+        )
+        .is_some()
+    );
 
     let mut cached_leaf = TreeNode::new();
     let mut cached_board = board.clone();
-    assert!(tree_simulate(&mut cached_board, &mut cached_leaf, 0, &mut first_context).is_some());
+    assert!(
+        tree_simulate(
+            &mut cached_board,
+            &mut cached_leaf,
+            0,
+            &mut first_context,
+            None
+        )
+        .is_some()
+    );
     assert_eq!(*first_context.value_cache_hits, 1);
 
     let legal = MoveBuffer::legal(&mut board.clone());
     let mut expanded = TreeNode::new();
     expand_node(&board, &mut expanded, &ZeroPolicy, legal.as_slice());
     let mut expanded_board = board.clone();
-    assert!(tree_simulate(&mut expanded_board, &mut expanded, 0, &mut first_context).is_some());
+    assert!(
+        tree_simulate(
+            &mut expanded_board,
+            &mut expanded,
+            0,
+            &mut first_context,
+            None
+        )
+        .is_some()
+    );
 
     let mut arena = vec![SharedTreeNode {
         visits: 0,
@@ -250,8 +278,18 @@ fn direct_depth_zero_simulators_cover_expanded_nodes_and_value_cache_hits() {
         value_cache: &mut uncached_values,
         value_cache_hits: &mut uncached_hits,
         abort: &abort,
+        proof_search: None,
     };
-    assert!(tree_simulate(&mut uncached_board, &mut uncached, 0, &mut uncached_context).is_some());
+    assert!(
+        tree_simulate(
+            &mut uncached_board,
+            &mut uncached,
+            0,
+            &mut uncached_context,
+            None
+        )
+        .is_some()
+    );
 }
 
 #[test]
@@ -490,9 +528,16 @@ fn recursive_tree_simulators_account_for_terminal_leaves() {
                 value_cache: &mut value_cache,
                 value_cache_hits: &mut value_cache_hits,
                 abort: &abort,
+                proof_search: None,
             };
             assert_eq!(
-                tree_simulate(&mut board.clone(), &mut root, depth_left, &mut context),
+                tree_simulate(
+                    &mut board.clone(),
+                    &mut root,
+                    depth_left,
+                    &mut context,
+                    None
+                ),
                 Some(expected)
             );
             assert_eq!((root.visits, root.value_sum), (1, expected));
