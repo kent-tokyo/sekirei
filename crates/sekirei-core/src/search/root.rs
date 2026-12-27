@@ -37,6 +37,7 @@ pub(super) fn root_search(
         root_hint,
         None,
         root_hint_context,
+        None,
     )
 }
 
@@ -56,7 +57,11 @@ pub(super) fn root_search_with_window(
     root_hint: Option<RootHintOrder>,
     initial_delta: Option<i32>,
     root_hint_context: Option<root_hint_retry::Context>,
+    mut leader_gap: Option<&mut Option<i32>>,
 ) -> (Option<Move>, i32, SearchBound) {
+    if let Some(gap) = leader_gap.as_deref_mut() {
+        *gap = None;
+    }
     if let Some(outcome) = history.outcome_at_current_position() {
         return (
             None,
@@ -241,6 +246,7 @@ pub(super) fn root_search_with_window(
             history,
             full_root_lmr,
             used_hint.filter(|_| attempt == 0),
+            leader_gap.as_deref_mut(),
         );
         if let Some(observer) = state.counters() {
             observer.aspiration.pass(
@@ -368,6 +374,7 @@ pub(super) fn root_search_inner(
         history,
         full_root_lmr,
         None,
+        None,
     )
 }
 
@@ -382,7 +389,11 @@ pub(super) fn root_search_inner_tracked(
     history: &SearchHistory<'_>,
     full_root_lmr: bool,
     hint: Option<&RootHintOrder>,
+    mut leader_gap: Option<&mut Option<i32>>,
 ) -> (Option<Move>, i32) {
+    if let Some(gap) = leader_gap.as_deref_mut() {
+        *gap = None;
+    }
     if root_split::enabled() {
         return root_split::search(state, board, depth, ordered, lo, hi, history);
     }
@@ -471,6 +482,11 @@ pub(super) fn root_search_inner_tracked(
             break;
         }
     }
+    if let Some(gap) = leader_gap
+        && !state.budget.should_abort()
+    {
+        *gap = exact_leader_gap(&raised, lo, hi);
+    }
     if v2_root
         && !state.budget.should_abort()
         && let Some(b) = best_move
@@ -515,6 +531,15 @@ pub(super) fn root_search_inner_tracked(
     (best_move, alpha)
 }
 
+/// The last two ascending leaders searched strictly inside this pass's
+/// window have exact scores. A scout that failed low did not raise alpha.
+fn exact_leader_gap(raised: &[(Move, i32)], lo: i32, hi: i32) -> Option<i32> {
+    let [.., (_, runner_up), (_, best)] = raised else {
+        return None;
+    };
+    (*runner_up > lo && *best < hi).then(|| best - runner_up)
+}
+
 // ============================================================
 // Core Alpha-Beta with YBW parallelism
 // ============================================================
@@ -530,5 +555,27 @@ pub(super) fn repetition_score(outcome: RepetitionOutcome, side_to_move: Color, 
             -(MATE_SCORE - ply as i32)
         }
         RepetitionOutcome::PerpetualCheck(_) => MATE_SCORE - ply as i32,
+    }
+}
+
+#[cfg(test)]
+mod leader_gap_tests {
+    use super::*;
+
+    #[test]
+    fn leader_gap_uses_two_inside_window_scores() {
+        let a = Move::drop(
+            crate::square::Square::from_index(12),
+            crate::piece::PieceKind::Kin,
+        );
+        let b = Move::drop(
+            crate::square::Square::from_index(13),
+            crate::piece::PieceKind::Kin,
+        );
+        let raised = [(a, 107), (b, 124)];
+        assert_eq!(exact_leader_gap(&raised, 80, 160), Some(17));
+        assert_eq!(exact_leader_gap(&raised[..1], 80, 160), None);
+        assert_eq!(exact_leader_gap(&raised, 80, 124), None);
+        assert_eq!(exact_leader_gap(&raised, 107, 160), None);
     }
 }

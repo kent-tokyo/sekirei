@@ -434,6 +434,12 @@ search_params! {
     TM_STAB_STEP = 10, 0, 50;
     /// Lowest soft limit percent for a long-stable best move.
     TM_STAB_MIN = 60, 10, 100;
+    /// Centipawn gap between exact root leaders that earns soft time.
+    /// Zero disables the root-score check.
+    TM_ROOT_GAP_CP = 24, 0, 100;
+    /// Add this many points to the stability percentage of the soft limit
+    /// after an iteration with two close exact root leaders.
+    TM_ROOT_GAP_BONUS = 15, 0, 50;
     /// A score fall of this many centipawns raises the limit by 100%
     /// (capped at +50%).
     TM_DROP_DIV = 200, 20, 2000;

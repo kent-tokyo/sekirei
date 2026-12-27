@@ -43,6 +43,7 @@ fn applied_hint_records_first_move_cut_and_saturating_retry_nodes() {
         &history,
         false,
         Some(&hint),
+        None,
     );
     assert!(score >= -200_000);
     let stats = channel.snapshot(generation);
@@ -1834,11 +1835,13 @@ fn diagnostic_search_wrappers_and_soft_limit_edges_are_bounded() {
         10,
         0,
         0,
+        0,
     ));
     assert!(!tm_scaled_soft_expired(
         std::time::Duration::from_secs(1),
         Some(soft),
         3,
+        0,
         0,
         0,
     ));
@@ -1848,6 +1851,7 @@ fn diagnostic_search_wrappers_and_soft_limit_edges_are_bounded() {
         8,
         64,
         100,
+        0,
     ));
     assert!(tm_scaled_soft_expired(
         std::time::Duration::from_secs(1),
@@ -1855,6 +1859,7 @@ fn diagnostic_search_wrappers_and_soft_limit_edges_are_bounded() {
         8,
         0,
         100,
+        0,
     ));
 
     let searcher = Searcher::with_pruning(
@@ -2474,4 +2479,20 @@ fn cached_evaluation_remembers_a_failed_mate_in_one_probe() {
     assert_eq!(evaluate_with_cached(&state, &mut board, known, true), score);
     assert_eq!(evaluate_for_search(&state, &mut board), score);
     assert_eq!(probe_eval_cache(&state, &board), Some(cached(score, true)));
+}
+
+#[test]
+fn close_root_scores_can_extend_the_soft_boundary() {
+    let soft = Some(std::time::Duration::from_millis(100));
+    let elapsed = std::time::Duration::from_millis(140);
+    assert!(tm_scaled_soft_expired(elapsed, soft, 4, 0, 0, 0));
+    assert!(!tm_scaled_soft_expired(elapsed, soft, 4, 0, 0, 15));
+    assert!(tm_scaled_soft_expired(
+        std::time::Duration::from_millis(145),
+        soft,
+        4,
+        0,
+        0,
+        15,
+    ));
 }
