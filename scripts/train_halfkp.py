@@ -43,6 +43,8 @@ copy only the records they use, and deterministic affine permutations generate
 their indices without allocating an all-position shuffle. Python heap use for
 input records and shuffle indices therefore scales with the batch size rather
 than the total dataset size; mapped pages remain reclaimable by the OS.
+Zstandard-compressed dataset shards instead decode into bounded in-memory
+parts. Set --compressed-data-limit-mib to cap their combined decoded size.
 
 Input datasets are never overwritten in place: data, validation and initial
 checkpoint paths are checked against every output by canonical path and inode,
@@ -57,9 +59,12 @@ not a substitute for a playing-strength gate.
 """
 import argparse, math, os, struct, sys, time
 import hashlib
+from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
+
+from split_gensfen_by_game import open_input
 
 N_KING = 81
 PIECE = 1548
@@ -79,6 +84,7 @@ PACKED_FINAL_BITS = SLOTS * FEATURE_BITS - 8 * (PACKED_PIECE_BYTES - 1)
 BITPACKED_REC = np.dtype([*REC.descr[:-2], ("bits", "u1", PACKED_PIECE_BYTES)])
 PACKED_OFFSETS, PACKED_SHIFTS = np.divmod(np.arange(SLOTS, dtype=np.uint32) * FEATURE_BITS, 8)
 COMPACT_LAYOUTS = {COMPACT_MAGIC: COMPACT_REC, BITPACKED_MAGIC: BITPACKED_REC}
+COMPRESSED_PART_BYTES = 16 * 1024**2
 
 # nn.bin structural hashes, as in sekirei_core::halfkp.
 VERSION = 0x7AF32F16
@@ -245,24 +251,70 @@ def unpack_features(packed):
     return ((words >> PACKED_SHIFTS) & ((1 << FEATURE_BITS) - 1)).astype("<u2")
 
 
-class MappedRecords:
-    """A logical record array backed by separate read-only mmap shards."""
+def dataset_layout(prefix, path):
+    layout = COMPACT_LAYOUTS.get(prefix, REC)
+    if layout == REC and prefix.startswith((COMPACT_MAGIC[:-1], BITPACKED_MAGIC[:-1])):
+        raise ValueError(f"invalid or unsupported compact dataset header: {path}")
+    return layout, 0 if layout == REC else len(prefix)
 
-    def __init__(self, paths, track_contents=False):
+
+def load_compressed_parts(path, max_bytes, track_contents):
+    if max_bytes is None:
+        raise ValueError("compressed datasets require --compressed-data-limit-mib")
+    parts = []
+    used = 0
+    digest = hashlib.sha256() if track_contents else None
+    with open_input(path) as source:
+        prefix = source.read(len(COMPACT_MAGIC))
+        layout, offset = dataset_layout(prefix, path)
+        chunk_size = layout.itemsize * (COMPRESSED_PART_BYTES // layout.itemsize)
+        if digest is not None:
+            digest.update(prefix[:offset])
+        pending = prefix[offset:]
+        while True:
+            limit = min(chunk_size, max_bytes - used + 1)
+            block = pending + source.read(max(0, limit - len(pending)))
+            pending = b""
+            if not block:
+                break
+            if used + len(block) > max_bytes:
+                raise ValueError(f"decoded datasets exceed the memory limit at {path}")
+            if len(block) % layout.itemsize:
+                raise ValueError(f"dataset payload size is not a multiple of {layout.itemsize} bytes: {path}")
+            parts.append(np.frombuffer(block, dtype=layout))
+            used += len(block)
+            if digest is not None:
+                digest.update(block)
+    return parts, used, digest.hexdigest() if digest is not None else None
+
+
+class MappedRecords:
+    """A logical array of read-only mapped or decoded record parts."""
+
+    def __init__(self, paths, track_contents=False, compressed_limit=None):
         if not paths:
             raise ValueError("at least one dataset path is required")
         self.parts = []
         self.digests = []
+        self.decoded_bytes = 0
         offsets = [0]
         for path in paths:
+            path = Path(path)
+            if path.suffix == ".zst":
+                limit = None if compressed_limit is None else compressed_limit - self.decoded_bytes
+                parts, size, digest = load_compressed_parts(path, limit, track_contents)
+                self.decoded_bytes += size
+                self.parts.extend(parts)
+                for part in parts:
+                    offsets.append(offsets[-1] + len(part))
+                if track_contents:
+                    self.digests.append(digest)
+                continue
             with open(path, "rb") as source:
                 magic = source.read(len(COMPACT_MAGIC))
                 initial = os.fstat(source.fileno())
                 size = initial.st_size
-                layout = COMPACT_LAYOUTS.get(magic, REC)
-                if layout == REC and magic.startswith((COMPACT_MAGIC[:-1], BITPACKED_MAGIC[:-1])):
-                    raise ValueError(f"invalid or unsupported compact dataset header: {path}")
-                offset = 0 if layout == REC else len(magic)
+                layout, offset = dataset_layout(magic, path)
                 count, remainder = divmod(size - offset, layout.itemsize)
                 if remainder:
                     raise ValueError(
@@ -635,6 +687,8 @@ def main():
     ap.add_argument("--max-train", type=int, default=0, help="use at most this many training positions")
     ap.add_argument("--ckpt-every", type=int, default=200, help="steps between checkpoints")
     ap.add_argument("--log-every", type=int, default=100)
+    ap.add_argument("--compressed-data-limit-mib", type=int,
+                    help="maximum combined decoded size of .zst training and validation inputs")
     ap.add_argument("--half", type=int, default=256, choices=(256, 512),
                     help="feature-transformer width; 512 needs an engine built with --features halfkp_l1_512")
     args = ap.parse_args()
@@ -657,10 +711,15 @@ def main():
         raise ValueError("--max-train must not be negative")
     torch.manual_seed(args.seed)
 
+    limit_mib = args.compressed_data_limit_mib
+    if limit_mib is not None and limit_mib <= 0:
+        ap.error("--compressed-data-limit-mib must be positive")
+    compressed_limit = None if limit_mib is None else limit_mib * 1024**2
     track_contents = args.ckpt is not None
-    train_data = MappedRecords(args.data, track_contents=track_contents)
+    train_data = MappedRecords(args.data, track_contents=track_contents, compressed_limit=compressed_limit)
     if args.val_data:
-        val_data = MappedRecords(args.val_data, track_contents=track_contents)
+        remaining = None if compressed_limit is None else compressed_limit - train_data.decoded_bytes
+        val_data = MappedRecords(args.val_data, track_contents=track_contents, compressed_limit=remaining)
         available_train = len(train_data)
         train_count = min(args.max_train or available_train, available_train)
         train_selection = RecordSelection(available_train, 0, train_count, args.seed)
@@ -682,9 +741,11 @@ def main():
         train_selection = RecordSelection(total_positions, n_val, train_count, args.seed)
     n_val = val_selection.count
     input_contract = data_input_contract(train_data, val_data, n_val) if track_contents else None
+    decoded = train_data.decoded_bytes + (val_data.decoded_bytes if args.val_data else 0)
+    input_mode = f"{decoded} decoded input bytes" if decoded else "mmap input"
     print(
         f"{total_positions} positions ({train_count} train, {n_val} held out), "
-        f"device {args.device}, mmap input",
+        f"device {args.device}, {input_mode}",
         flush=True,
     )
     order_contract = data_order_contract(args.seed, args.batch, train_count)
