@@ -1,0 +1,50 @@
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+@unittest.skipUnless(shutil.which('zstd'), 'requires the zstd executable')
+class CPUGenerationTest(unittest.TestCase):
+    def test_one_chunk_is_verified_and_resumes_without_repeating_games(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            generator = root / 'stub'
+            generator.write_text('''#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+path = Path(args[args.index('--out') + 1])
+seed = int(args[args.index('--seed') + 1])
+with path.open('w') as rows:
+    rows.write('position\\t0\\t0\\t9\\t7g7f\\tgame\\n')
+Path(f'{path}.diagnostics.jsonl').write_text(json.dumps({'source_game_id': f'{seed:016x}-0000000000000000'}) + '\\n')
+Path(f'{path}.args').write_text('test generation settings\\n')
+''')
+            generator.chmod(0o755)
+            weights = root / 'weights.bin'
+            weights.write_bytes(b'stub')
+            output = root / 'data'
+            script = Path(__file__).with_name('run_gensfen_cpu_budget.py')
+            cmd = [sys.executable, script, '--generator', generator, '--eval-file', weights,
+                   '--output', output, '--cpu-seconds', '0.001', '--seed', '123']
+
+            result = json.loads(subprocess.check_output(cmd, timeout=10, text=True))
+            self.assertEqual(result['games'], 1)
+            self.assertTrue(result['budget_reached'])
+            rows = output / 'chunk-000000' / 'rows.tsv.zst'
+            self.assertEqual(subprocess.check_output(['zstd', '-dc', rows]), b'position\t0\t0\t9\t7g7f\tgame\n')
+            resumed = json.loads(subprocess.check_output([*cmd, '--resume'], timeout=10, text=True))
+            self.assertEqual(resumed, result)
+
+            rows.write_bytes(b'modified after generation')
+            failed = subprocess.run([*cmd, '--resume'], capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn('contents changed', failed.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

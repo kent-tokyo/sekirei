@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Generate one gensfen arm in measured CPU-time chunks. Requires zstd."""
+
+import argparse
+import fcntl
+import json
+import math
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from sekirei_tools.artifacts import atomic_write_json, file_sha256
+from select_gensfen_restarts import process_cpu
+
+
+def settings(args):
+    files = {}
+    for name in ('generator', 'eval_file', 'restart_pool', 'focus_pool'):
+        path = getattr(args, name)
+        files[name] = file_sha256(path) if path is not None else None
+    upstream = []
+    for path in args.charge:
+        cpu = json.loads(path.read_text())['cpu_seconds']
+        if not isinstance(cpu, (int, float)) or not math.isfinite(cpu) or cpu < 0:
+            raise ValueError(f'{path}: expected nonnegative measured CPU seconds')
+        upstream.append({'sha256': file_sha256(path), 'cpu_seconds': cpu})
+    return {
+        **files, 'upstream': upstream, 'cpu_seconds': args.cpu_seconds,
+        'chunk_games': args.chunk_games, 'seed': args.seed, 'threads': args.threads,
+        'depth': args.depth, 'nodes': args.nodes, 'max_ply': args.max_ply,
+        'variable_nodes': args.variable_nodes, 'diagnostics_every': args.diagnostics_every,
+    }
+
+
+def input_snapshot(args):
+    snapshots = []
+    for path in (args.generator, args.eval_file, args.restart_pool, args.focus_pool):
+        if path is not None:
+            stat = path.stat()
+            snapshots.append((stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+    return snapshots
+
+
+def finished_chunks(output):
+    records = []
+    for number, folder in enumerate(sorted(output.glob('chunk-*'))):
+        if folder.name != f'chunk-{number:06d}' or not (folder / 'receipt.json').is_file():
+            raise ValueError(f'{folder}: incomplete chunk; its output was preserved')
+        receipt = json.loads((folder / 'receipt.json').read_text())
+        for name in ('rows.tsv.zst', 'games.jsonl.zst', 'rows.args'):
+            if file_sha256(folder / name) != receipt['sha256'][name]:
+                raise ValueError(f'{folder / name}: contents changed after generation')
+        records.append(receipt)
+    return records
+
+
+def choose_chunk(remaining, receipts, maximum):
+    games = sum(receipt['games'] for receipt in receipts)
+    if games == 0:
+        return 1
+    seconds_per_game = sum(receipt['cpu_seconds'] for receipt in receipts) / games
+    return min(maximum, max(1, math.floor(remaining / seconds_per_game)))
+
+
+def run_chunk(args, output, number, games, original_inputs):
+    seed = args.seed + number
+    if seed >= 2**64:
+        raise ValueError('chunk seed exceeds the gensfen seed range')
+    folder = output / f'chunk-{number:06d}'
+    folder.mkdir()
+    started = process_cpu()
+    scratch = Path(tempfile.mkdtemp(prefix='gensfen-chunk-'))
+    fifo = scratch / 'rows.tsv'
+    os.mkfifo(fifo)
+    command = [args.generator, '--out', fifo, '--games', str(games), '--seed', str(seed),
+               '--eval', args.eval_file, '--fv-scale', '24', '--hash-mb', '16',
+               '--random-plies', '8', '--threads', str(args.threads), '--record-games',
+               '--depth', str(args.depth), '--nodes', str(args.nodes), '--max-ply', str(args.max_ply)]
+    for flag, value in [('--restart-pool', args.restart_pool), ('--focus-pool', args.focus_pool),
+                        ('--diagnostics-every', args.diagnostics_every), ('--stop-file', args.stop_file)]:
+        if value is not None:
+            command.extend((flag, str(value)))
+    if args.variable_nodes:
+        command.append('--variable-nodes')
+    with (folder / 'generator.log').open('wb') as log, (folder / 'rows.tsv.zst.partial').open('wb') as rows:
+        log.write(f'scratch directory: {scratch}\n'.encode())
+        log.flush()
+        # Open the pipe in the compressor process so an early generator
+        # failure cannot block the controller on opening a FIFO.
+        encoder = subprocess.Popen(['/bin/sh', '-c', 'exec zstd -q -c < "$1"', 'zstd', fifo],
+                                   stdout=rows, stderr=log)
+        try:
+            subprocess.run(command, stdout=log, stderr=log, check=True,
+                           env=dict(os.environ, RAYON_NUM_THREADS='1'))
+            if encoder.wait(timeout=30) != 0:
+                raise RuntimeError(f'{folder}: training-row compression failed')
+        finally:
+            if encoder.poll() is None:
+                encoder.kill()
+                encoder.wait()
+    sidecar = Path(f'{fifo}.diagnostics.jsonl')
+    actual = 0
+    with sidecar.open('rb') as records:
+        for line in records:
+            game_id = f'{seed:016x}-{actual:016x}'
+            if not line.endswith(b'\n') or json.loads(line)['source_game_id'] != game_id:
+                raise ValueError(f'{folder}: invalid game record at index {actual}')
+            actual += 1
+    if actual != games and not (actual < games and args.stop_file and args.stop_file.exists()):
+        raise RuntimeError(f'{folder}: generated {actual} of {games} requested games')
+    with (folder / 'games.jsonl.zst.partial').open('wb') as sink:
+        subprocess.run(['zstd', '-q', '-c', '--', sidecar], stdout=sink, check=True)
+    shutil.copyfile(Path(f'{fifo}.args'), folder / 'rows.args')
+    spent = process_cpu() - started
+    if spent <= 0:
+        raise RuntimeError(f'{folder}: no CPU time recorded')
+    if input_snapshot(args) != original_inputs:
+        raise ValueError(f'{folder}: generation inputs changed during the chunk')
+    files = ('rows.tsv.zst', 'games.jsonl.zst', 'rows.args')
+    for name in files[:2]:
+        (folder / f'{name}.partial').rename(folder / name)
+    receipt = {'seed': seed, 'games': actual, 'cpu_seconds': spent,
+               'sha256': {name: file_sha256(folder / name) for name in files}}
+    atomic_write_json(folder / 'receipt.json', receipt)
+    shutil.rmtree(scratch, ignore_errors=True)
+    return receipt
+
+
+def run(args):
+    output = args.output.resolve()
+    original_inputs = input_snapshot(args)
+    config = settings(args)
+    if input_snapshot(args) != original_inputs:
+        raise ValueError('generation inputs changed during setup')
+    charged = sum(item['cpu_seconds'] for item in config['upstream'])
+    if charged >= args.cpu_seconds:
+        raise ValueError('upstream work used all of the requested CPU time')
+    if not args.resume:
+        output.mkdir()
+    with (output / 'run.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        recipe = output / 'settings.json'
+        if args.resume:
+            if json.loads(recipe.read_text()) != config:
+                raise ValueError('resume settings differ from the original run')
+            receipts = finished_chunks(output)
+        else:
+            atomic_write_json(recipe, config)
+            receipts = []
+        generation = sum(item['cpu_seconds'] for item in receipts)
+        while charged + generation < args.cpu_seconds:
+            if args.stop_file is not None and args.stop_file.exists():
+                break
+            if input_snapshot(args) != original_inputs:
+                raise ValueError('generation inputs changed during the run')
+            games = choose_chunk(args.cpu_seconds - charged - generation, receipts, args.chunk_games)
+            receipt = run_chunk(args, output, len(receipts), games, original_inputs)
+            receipts.append(receipt)
+            generation += receipt['cpu_seconds']
+        result = {'games': sum(item['games'] for item in receipts), 'chunks': len(receipts),
+                  'target_cpu_seconds': args.cpu_seconds, 'generation_cpu_seconds': generation,
+                  'upstream_cpu_seconds': charged, 'total_cpu_seconds': charged + generation,
+                  'budget_reached': charged + generation >= args.cpu_seconds}
+        atomic_write_json(output / 'summary.json', result)
+        return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--generator', type=lambda path: Path(path).resolve(), required=True)
+    parser.add_argument('--eval-file', type=lambda path: Path(path).resolve(), required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--cpu-seconds', type=float, required=True)
+    parser.add_argument('--charge', type=Path, action='append', default=[], help='Include CPU time from an upstream JSON measurement')
+    parser.add_argument('--chunk-games', type=int, default=200)
+    parser.add_argument('--seed', type=int, required=True)
+    parser.add_argument('--threads', type=int, default=3)
+    parser.add_argument('--depth', type=int, default=8)
+    parser.add_argument('--nodes', type=int, default=12_000)
+    parser.add_argument('--max-ply', type=int, default=256)
+    parser.add_argument('--restart-pool', type=Path)
+    parser.add_argument('--focus-pool', type=Path)
+    parser.add_argument('--variable-nodes', action='store_true')
+    parser.add_argument('--diagnostics-every', type=int)
+    parser.add_argument('--stop-file', type=Path)
+    parser.add_argument('--resume', action='store_true')
+    args = parser.parse_args()
+    if (not math.isfinite(args.cpu_seconds) or args.cpu_seconds <= 0
+            or min(args.chunk_games, args.threads, args.depth, args.nodes, args.max_ply) < 1
+            or not 0 <= args.seed < 2**64 or (args.focus_pool and not args.restart_pool)
+            or (args.diagnostics_every is not None and args.diagnostics_every < 1)):
+        parser.error('invalid CPU budget or generation settings')
+    try:
+        print(json.dumps(run(args), indent=2))
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        parser.exit(1, f'gensfen CPU budget: {error}\n')
+
+
+if __name__ == '__main__':
+    main()
