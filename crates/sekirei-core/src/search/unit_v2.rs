@@ -2,6 +2,58 @@ use super::*;
 use crate::movegen::{generate_legal_captures, generate_legal_moves};
 
 #[test]
+fn lmp_protection_selects_legal_non_losing_contact_drop_checks() {
+    use crate::square::Square;
+
+    for (sfen, safe) in [
+        ("4k4/5R3/9/9/9/9/9/9/4K4 b GNP 1", true),
+        ("4k4/9/9/9/9/9/9/9/4K4 b GNP 1", false),
+    ] {
+        let mut board = Board::from_sfen_rules_only(sfen).unwrap();
+        let before = crate::sfen::board_to_sfen(&board);
+        let checks = CheckSquares::new(&board);
+        let targets = checks.contact_drop_targets(&board);
+        let defended = Move::drop(Square::from_shogi(5, 2), PieceKind::Kin);
+        let distant = Move::drop(Square::from_shogi(4, 3), PieceKind::Kei);
+        let non_check = Move::drop(Square::from_shogi(6, 2), PieceKind::Fu);
+        assert!(checks.gives_direct_check(distant));
+        assert!(!checks.gives_direct_check(non_check));
+
+        for (m, expected) in [(defended, safe), (distant, false), (non_check, false)] {
+            assert_eq!(
+                protect_contact_drop(&board, &checks, targets, m, i32::MIN),
+                expected,
+                "{sfen} {m:?}",
+            );
+            if m == defended {
+                assert_eq!(
+                    protect_contact_drop(&board, &checks, targets, m, see2(&board, m)),
+                    expected,
+                    "{sfen} {m:?}",
+                );
+            }
+        }
+
+        // The targeted generator used when LMP starts before the quiet stage
+        // must return the same protected moves in the same generation order.
+        let protected = |moves: &[Move], board: &Board| {
+            moves
+                .iter()
+                .copied()
+                .filter(|&m| protect_contact_drop(board, &checks, targets, m, i32::MIN))
+                .collect::<Vec<_>>()
+        };
+        let all = MoveBuffer::v2_quiets_outside_check(&mut board, |_| true);
+        let limited = MoveBuffer::drops_outside_check(&mut board, targets);
+        assert_eq!(
+            protected(all.as_slice(), &board),
+            protected(limited.as_slice(), &board),
+        );
+        assert_eq!(crate::sfen::board_to_sfen(&board), before);
+    }
+}
+
+#[test]
 fn partial_sort_quiets_orders_the_good_moves_and_keeps_the_rest() {
     let m = generate_legal_moves(&mut Board::startpos())[0];
     let scores = [-9000, 5, -1, 700, -6000, 0, -2999, -3001];

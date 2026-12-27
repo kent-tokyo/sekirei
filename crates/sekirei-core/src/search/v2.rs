@@ -482,6 +482,24 @@ fn lmp_limit(depth: i32, improving: bool) -> u32 {
     ((p::V2_LMP_BASE() + depth * depth) / (2 - i32::from(improving))) as u32
 }
 
+#[inline]
+fn protect_contact_drop(
+    board: &Board,
+    checks: &CheckSquares,
+    targets: Bitboard,
+    m: Move,
+    see_cached: i32,
+) -> bool {
+    m.from.is_none()
+        && targets.contains(m.to)
+        && checks.gives_direct_check(m)
+        && if see_cached == i32::MIN {
+            see2_at_least(board, m, 0)
+        } else {
+            see_cached >= 0
+        }
+}
+
 /// Number of quiet entries whose first non-excluded move already reaches
 /// LMP. An empty/all-excluded list is eligible but must not set skip_quiets:
 /// no move would have executed the pruning gate in the ordinary loop.
@@ -2256,6 +2274,12 @@ fn node(
     let mut skip_quiets = false;
     let lmp_nodes = p::V2_LMP_NODES();
     let lmp_allowed = (!pv || lmp_nodes & 1 != 0) && (!in_check || lmp_nodes & 2 != 0);
+    let contact_targets =
+        if p::V2_LMP_CONTACT_DROP() != 0 && lmp_allowed && !board.hand(stm).is_empty() {
+            checks.contact_drop_targets(board)
+        } else {
+            Bitboard::EMPTY
+        };
 
     let mut stage = 0;
     let mut idx = 0;
@@ -2280,21 +2304,33 @@ fn node(
         }
         if idx < quiet_end {
             if skip_quiets {
-                // Every remaining quiet move would be counted and skipped.
-                let n = if excluded.is_some() {
+                // Skip the quiet prefix up to the next protected check.
+                let end = if contact_targets.is_empty() {
+                    quiet_end
+                } else {
                     list[idx..quiet_end]
                         .iter()
-                        .filter(|e| Some(e.1) != excluded)
-                        .count()
-                } else {
-                    quiet_end - idx
+                        .position(|&(_, m, _, se)| {
+                            Some(m) != excluded
+                                && protect_contact_drop(board, &checks, contact_targets, m, se)
+                        })
+                        .map_or(quiet_end, |offset| idx + offset)
                 };
-                move_count += n as u32;
-                d.ss[i].move_count = move_count;
-                idx = quiet_end;
-                continue;
-            }
-            if lazy_sort && idx >= quiet_start && !tail_sorted {
+                if idx < end {
+                    let n = if excluded.is_some() {
+                        list[idx..end]
+                            .iter()
+                            .filter(|e| Some(e.1) != excluded)
+                            .count()
+                    } else {
+                        end - idx
+                    };
+                    move_count += n as u32;
+                    d.ss[i].move_count = move_count;
+                    idx = end;
+                    continue;
+                }
+            } else if lazy_sort && idx >= quiet_start && !tail_sorted {
                 if picks < 4 {
                     let mut j = idx;
                     for k in idx + 1..quiet_end {
@@ -2317,12 +2353,16 @@ fn node(
                     if let Some(c) = state.counters() {
                         c.move_stages[0].fetch_add(1, Ordering::Relaxed);
                     }
-                    if !skip_quiets {
+                    if !skip_quiets || !contact_targets.is_empty() {
                         if staged_generation {
                             let skip = p::SKIP_NONPROMO() != 0;
-                            let quiet_buf = MoveBuffer::v2_quiets_outside_check(board, |m| {
-                                !(skip && useless_non_promotion(m, stm))
-                            });
+                            let quiet_buf = if skip_quiets {
+                                MoveBuffer::drops_outside_check(board, contact_targets)
+                            } else {
+                                MoveBuffer::v2_quiets_outside_check(board, |m| {
+                                    !(skip && useless_non_promotion(m, stm))
+                                })
+                            };
                             any_generated_move |= !quiet_buf.is_empty();
                             if quiet_tt.is_some() {
                                 quiet_list.extend(
@@ -2338,9 +2378,10 @@ fn node(
                         }
                         // Generate/filter legal quiets above even when none will
                         // be searched: terminal detection still needs them.
-                        // Their scores, check tags and SEE cannot be consumed
-                        // when the first non-excluded quiet already reaches LMP.
-                        if p::V2_QUIET_LMP_SKIP() != 0
+                        // The first non-excluded quiet reaches LMP here.
+                        // A protected drop still needs ordinary quiet scoring.
+                        if !skip_quiets
+                            && p::V2_QUIET_LMP_SKIP() != 0
                             && let Some(n) = dead_quiet_count(
                                 quiet_list,
                                 excluded,
@@ -2349,6 +2390,17 @@ fn node(
                                 lmp_allowed,
                                 lmp_limit(depth, improving),
                             )
+                            && (contact_targets.is_empty()
+                                || !quiet_list.iter().any(|&m| {
+                                    Some(m) != excluded
+                                        && protect_contact_drop(
+                                            board,
+                                            &checks,
+                                            contact_targets,
+                                            m,
+                                            i32::MIN,
+                                        )
+                                }))
                         {
                             if n != 0 {
                                 move_count += n;
@@ -2359,6 +2411,18 @@ fn node(
                                 }
                             }
                             continue;
+                        }
+                        if skip_quiets {
+                            quiet_list.retain(|&m| {
+                                Some(m) != excluded
+                                    && protect_contact_drop(
+                                        board,
+                                        &checks,
+                                        contact_targets,
+                                        m,
+                                        i32::MIN,
+                                    )
+                            });
                         }
                         // These references expire before searching a child or
                         // updating histories. Empty and dead batches prepare none.
@@ -2410,7 +2474,9 @@ fn node(
                             c.move_stages[2]
                                 .fetch_add((list.len() - start) as u64, Ordering::Relaxed);
                         }
-                        if !lazy_sort {
+                        if skip_quiets {
+                            list[start..].sort_by_key(|&(key, _, _, _)| std::cmp::Reverse(key));
+                        } else if !lazy_sort {
                             partial_sort_quiets(&mut list[start..], depth);
                         }
                         quiet_start = start;
@@ -2457,13 +2523,16 @@ fn node(
         move_count += 1;
         d.ss[i].move_count = move_count;
         let tactical = check_flag & 4 != 0;
-        // Move-count pruning first: skipped quiet moves (checks included)
-        // need nothing else.
+        // Move-count pruning first. Protected checks continue through the
+        // normal exchange, reduction and search gates.
         if best_value > -MATE_BOUND {
             if lmp_allowed && move_count >= lmp_limit(depth, improving) {
                 skip_quiets = true;
             }
-            if !tactical && skip_quiets {
+            if !tactical
+                && skip_quiets
+                && !protect_contact_drop(board, &checks, contact_targets, m, see_cached)
+            {
                 continue;
             }
         }

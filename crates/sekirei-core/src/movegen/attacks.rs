@@ -220,6 +220,19 @@ impl CheckSquares {
         .fold(Bitboard::EMPTY, |acc, kind| acc | self.0[kind.index()])
     }
 
+    /// Empty squares adjacent to the enemy king that can give a drop check.
+    pub(crate) fn contact_drop_targets(&self, board: &Board) -> Bitboard {
+        board
+            .king_square(board.side_to_move.flip())
+            .map_or(Bitboard::EMPTY, |king| {
+                let hand_checks = board
+                    .hand(board.side_to_move)
+                    .iter()
+                    .fold(Bitboard::EMPTY, |acc, kind| acc | self.0[kind.index()]);
+                (KING_ATTACKS[king.index() as usize] & hand_checks).and_not(board.occ())
+            })
+    }
+
     /// Whether `m` gives direct check (as [`move_gives_direct_check`]).
     #[inline]
     pub fn gives_direct_check(&self, m: Move) -> bool {

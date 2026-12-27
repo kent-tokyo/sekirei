@@ -113,6 +113,16 @@ impl MoveBuffer {
         Self { moves: Some(moves) }
     }
 
+    /// Generate legal drops on `targets` when the caller is outside check.
+    pub(crate) fn drops_outside_check(board: &mut Board, targets: Bitboard) -> Self {
+        let mut moves = take_fixed_move_buffer();
+        let us = board.side_to_move;
+        let them = us.flip();
+        let enemy_king = board.pieces(them, PieceKind::Ou);
+        generate_legal_drops(board, us, them, enemy_king, targets, &mut moves);
+        Self { moves: Some(moves) }
+    }
+
     /// Pseudo-legal moves with drops limited to `drop_mask`, for callers that
     /// filter a small subset (such as checks) and then confirm each survivor
     /// with [`is_legal_move`].

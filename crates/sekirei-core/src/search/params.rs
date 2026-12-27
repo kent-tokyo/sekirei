@@ -510,6 +510,8 @@ search_params! {
     /// SEARCH_V2 move-count pruning also at PV nodes (1) and at nodes in
     /// check (2).
     V2_LMP_NODES = 0, 0, 3;
+    /// SEARCH_V2: protect non-losing contact checking drops from move-count pruning.
+    V2_LMP_CONTACT_DROP = 1, 0, 1;
     /// SEARCH_V2: checks are exempt from the exchange pruning of tactical
     /// moves (1).
     V2_CHK = 0, 0, 1;
