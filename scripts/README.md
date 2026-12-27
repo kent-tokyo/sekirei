@@ -114,7 +114,7 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 | Parallel colour-reversed pairs, SPRT or fixed-count Elo | `run_parallel_sprt.py` |
 | One SPRT over several runners | `judge_sprt_shards.py` |
 | Offline self-play and replay audit | `run_local_selfplay.py`, `build_selfplay_ledger.py`, `profile_nnue_transcript.py` |
-| Search-parameter tuning (SPSA; `--baseline nnue --eval-file <r6>`, resumable through `--state`) | `spsa.py` |
+| Search-parameter tuning (SPSA or BSPSA; `--baseline nnue --eval-file <r6>`, resumable through `--state`) | `spsa.py` |
 | One-shot process observation | `run_observed_process.py` |
 | Host/capacity admission | `nnue_gate_host.py`, `gate_resource_preflight.py`, `guard_halfkp_capacity.py` |
 | Bounded Floodgate operation | `launch_floodgate_once.py`, `floodgate_supervisor.py` |
@@ -122,6 +122,31 @@ and [compression](../docs/experiments/positions_compression_v0.4.1/README.md) re
 | Offline CSA recovery rehearsal | `run_denryu_rehearsal.py`; [instructions](DENRYU_REHEARSAL.md) |
 | Play a tournament (WCSC) with automatic restart | `run_tournament_client.sh`; [WCSC readiness](../docs/wcsc_readiness.md) |
 | WCSC-style soak and resume test (10 min + 5 s, `--total 60` for the final) | `local_csa_server.py`; [WCSC readiness](../docs/wcsc_readiness.md) |
+
+### Compare SPSA and BSPSA
+
+Build `sekirei` with `--features tune,opening-book` and build the workspace
+`sekirei-match` binary. Run one command at a time with the same r6 weights,
+seed, openings, and worker count. Adjust `--workers` to the machine's allowed
+match concurrency. Use a separate state file for each method.
+
+```sh
+python3 scripts/spsa.py --method spsa --engine target/release/sekirei \
+  --match target/release/sekirei-match --baseline nnue --eval-file "$R6" \
+  --params scripts/tuning/v2_lmr.txt --openings docs/yardstick/sprt.sfen \
+  --games 20000 --byoyomi 100 --workers 3 --seed 1 --state spsa-lmr.json
+```
+
+Run the same command with `--method bspsa --state bspsa-lmr.json` for the
+second arm. The shared seed gives both methods the same opening at each pair
+number. With multiple workers, completed pairs update the estimate in
+completion order. The BSPSA state records the prior, estimate, and posterior
+covariance in parameter-file order. See `--help` for the optional prior
+settings and pair noise. To pause a run, create its stop file and let
+in-flight pairs finish. Remove the stop file before resuming with the same
+command. The optimizer's displayed W/D/L describes its perturbation pairs.
+Test the resulting settings using the [standard SPRT](../docs/strength_testing.md).
+
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain
 its manifest, status journal, CSA files, and terminal receipt. Pass the weight's
