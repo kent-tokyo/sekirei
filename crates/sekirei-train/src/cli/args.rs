@@ -990,12 +990,10 @@ pub(crate) fn parse_args() -> Result<Args, String> {
             return Err("--book-max-rating-gap requires --build-book".to_string());
         }
     }
-    if let Some(n) = book_min_outcomes {
-        if n == 0 || build_book.is_none() {
-            return Err(
-                "--book-min-outcomes requires --build-book and a positive count".to_string(),
-            );
-        }
+    if let Some(n) = book_min_outcomes
+        && (n == 0 || build_book.is_none())
+    {
+        return Err("--book-min-outcomes requires --build-book and a positive count".to_string());
     }
     if !min_rate.is_finite() {
         return Err("--min-rate must be finite".to_string());
