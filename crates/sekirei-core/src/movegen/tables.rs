@@ -273,6 +273,11 @@ pub(super) fn first_blocker_on_ray_index(
     direction_index: usize,
 ) -> Option<Square> {
     let blockers = RAY_ATTACKS[direction_index][from.index() as usize] & occupied;
+    first_blocker_on_ray(blockers, direction_index)
+}
+
+#[inline]
+pub(super) fn first_blocker_on_ray(blockers: Bitboard, direction_index: usize) -> Option<Square> {
     if blockers.is_empty() {
         return None;
     }

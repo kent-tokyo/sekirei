@@ -41,59 +41,37 @@ pub(super) fn is_attacked_with_occupancy(
         return false;
     }
 
-    // A king destination only needs the first occupied square on each ray.
-    // Inspecting that square avoids materializing a full sliding-attack mask
-    // for every candidate destination.
-    let lance_direction = match by {
-        Color::Black => 1,
-        Color::White => 0,
+    // On the file, a lance and a rook use the same nearest blocker.
+    // Lances only attack from the mover's side of the target.
+    let file_sliders = rook_sliders | lances;
+    let (north_sliders, south_sliders) = match by {
+        Color::Black => (rook_sliders, file_sliders),
+        Color::White => (file_sliders, rook_sliders),
     };
-    if !(RAY_ATTACKS[lance_direction][square_index] & lances).is_empty()
-        && first_slider_attacker(board, sq, by, occupied, lance_direction, true)
-    {
-        return true;
-    }
-
-    // Bishop / Uma: diagonal sliding
-    for (direction_index, _) in RAY_ATTACKS.iter().enumerate().skip(4) {
-        if !(RAY_ATTACKS[direction_index][square_index] & bishop_sliders).is_empty()
-            && first_slider_attacker(board, sq, by, occupied, direction_index, false)
-        {
-            return true;
-        }
-    }
-    // Rook / Ryu: orthogonal sliding
-    for (direction_index, _) in RAY_ATTACKS.iter().enumerate().take(4) {
-        if !(RAY_ATTACKS[direction_index][square_index] & rook_sliders).is_empty()
-            && first_slider_attacker(board, sq, by, occupied, direction_index, false)
-        {
-            return true;
-        }
-    }
-    false
+    let on_ray = |direction: usize, sliders: Bitboard| {
+        first_slider_attacker(
+            RAY_ATTACKS[direction][square_index],
+            occupied,
+            sliders,
+            direction,
+        )
+    };
+    on_ray(0, north_sliders)
+        || on_ray(1, south_sliders)
+        || (4..8).any(|direction| on_ray(direction, bishop_sliders))
+        || (2..4).any(|direction| on_ray(direction, rook_sliders))
 }
 
 #[inline(always)]
 pub(super) fn first_slider_attacker(
-    board: &Board,
-    sq: Square,
-    by: Color,
+    ray: Bitboard,
     occupied: Bitboard,
-    direction_index: usize,
-    lance_only: bool,
+    sliders: Bitboard,
+    direction: usize,
 ) -> bool {
-    let Some(first) = first_blocker_on_ray_index(sq, occupied, direction_index) else {
-        return false;
-    };
-    let blocker = Bitboard::from_square(first);
-    if lance_only {
-        return !(blocker & board.pieces(by, PieceKind::Kyou)).is_empty();
-    }
-    if direction_index >= 4 {
-        !(blocker & board.bishop_sliders(by)).is_empty()
-    } else {
-        !(blocker & board.rook_sliders(by)).is_empty()
-    }
+    !(ray & sliders).is_empty()
+        && first_blocker_on_ray(ray & occupied, direction)
+            .is_some_and(|first| sliders.contains(first))
 }
 
 /// Whether `m` (not yet played, `board.side_to_move` moving) attacks the

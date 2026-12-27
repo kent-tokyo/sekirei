@@ -108,3 +108,62 @@ fn slider_union_stops_at_the_first_blocker() {
     );
     assert!(!is_attacked(&board, target, Color::Black));
 }
+
+#[test]
+fn a_lance_and_rook_share_only_the_forward_file_ray() {
+    let target = Square::from_shogi(5, 5);
+    for (by, attacking_ray, opposite_ray) in [
+        (Color::Black, Direction::S, Direction::N),
+        (Color::White, Direction::N, Direction::S),
+    ] {
+        let blocker = target.step(attacking_ray).unwrap();
+        let lance = blocker.step(attacking_ray).unwrap();
+        let rook = lance.step(attacking_ray).unwrap();
+        let mut board = board_with_attacker(by, PieceKind::Kyou, lance);
+        board.setup_piece(rook, Piece::new(by, PieceKind::Hisha));
+        assert!(is_attacked(&board, target, by));
+        board.setup_piece(blocker, Piece::new(by.flip(), PieceKind::Fu));
+        assert!(!is_attacked(&board, target, by));
+        let virtual_occupied = board.occ().and_not(Bitboard::from_square(blocker));
+        assert!(is_attacked_with_occupancy(
+            &board,
+            target,
+            by,
+            virtual_occupied
+        ));
+
+        let behind = target.step(opposite_ray).unwrap();
+        let board = board_with_attacker(by, PieceKind::Kyou, behind);
+        assert!(!is_attacked(&board, target, by));
+        let board = board_with_attacker(by, PieceKind::Hisha, behind);
+        assert!(is_attacked(&board, target, by));
+    }
+}
+
+#[test]
+fn boolean_probe_agrees_with_full_attack_sets_on_legal_playouts() {
+    let mut seed = 0x92ad_a1ff_bab4_37b1u64;
+    for _ in 0..8 {
+        let mut board = Board::startpos();
+        for _ in 0..64 {
+            let occupied = board.occ();
+            for color in [Color::Black, Color::White] {
+                for index in 0..81 {
+                    let target = Square::from_index(index);
+                    assert_eq!(
+                        is_attacked(&board, target, color),
+                        !attackers_to_square(&board, target, color, occupied).is_empty(),
+                        "target {target:?}, attacker {color:?}, {}",
+                        crate::sfen::board_to_sfen(&board),
+                    );
+                }
+            }
+            let moves = MoveBuffer::legal(&mut board);
+            if moves.is_empty() {
+                break;
+            }
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            board.do_move(moves.as_slice()[(seed >> 32) as usize % moves.as_slice().len()]);
+        }
+    }
+}
