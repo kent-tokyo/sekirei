@@ -259,6 +259,14 @@ class DiskOwners:
         owner = self.db.execute("SELECT game FROM owners WHERE key = ?", (digest,)).fetchone()[0]
         return self.games[owner]
 
+    def add_position(self, key: bytes) -> None:
+        """Record a position without an owner when the index is only used for counting."""
+        digest = hashlib.sha256(key).digest()[:16]
+        self.db.execute("INSERT OR IGNORE INTO owners VALUES (?, NULL)", (digest,))
+
+    def unique_positions(self) -> int:
+        return self.db.execute("SELECT count(*) FROM owners").fetchone()[0]
+
 
 def component_key(component: set[str], seed: int) -> bytes:
     identity = "\n".join(sorted(component))
