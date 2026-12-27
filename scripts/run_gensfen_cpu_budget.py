@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Generate one gensfen arm in measured CPU-time chunks. Requires zstd."""
+"""Generate one gensfen arm in measured CPU-time chunks. Requires zstd.
+
+If the next shard does not fit, the summary reports ``storage_pause`` and
+``--resume`` can continue after space becomes available.
+"""
 
 import argparse
 import fcntl
@@ -62,6 +66,29 @@ def choose_chunk(remaining, receipts, maximum):
         return 1
     seconds_per_game = sum(receipt['cpu_seconds'] for receipt in receipts) / games
     return min(maximum, max(1, math.floor(remaining / seconds_per_game)))
+
+
+def storage_pause_for(args, output, games):
+    """Estimate peak space for the next shard before starting any games."""
+    plies = args.max_ply + 8  # Allow the randomized opening in the move history.
+    samples = 0
+    if period := args.diagnostics_every:
+        samples = (plies + period - 1) // period
+    sidecar = games * (2048 + 8 * plies + samples * (512 + 128 * args.depth))
+    rows = games * plies * 512
+    # Account for possible expansion of the two zstd streams as well as the
+    # uncompressed sidecar, which stays in the temporary directory until commit.
+    compressed = rows + sidecar + (rows + sidecar) // 16 + 65_536
+    scratch = Path(tempfile.gettempdir())
+    destinations = [(output, compressed), (scratch, sidecar)]
+    if output.stat().st_dev == scratch.stat().st_dev:
+        destinations = [(output, compressed + sidecar)]
+    for path, payload in destinations:
+        required = payload + 16 * os.statvfs(path).f_frsize
+        available = shutil.disk_usage(path).free
+        if available < required:
+            return {'path': str(path), 'estimated_required_bytes': required, 'available_bytes': available}
+    return None
 
 
 def run_chunk(args, output, number, games, original_inputs):
@@ -150,12 +177,16 @@ def run(args):
             atomic_write_json(recipe, config)
             receipts = []
         generation = sum(item['cpu_seconds'] for item in receipts)
+        storage_pause = None
         while charged + generation < args.cpu_seconds:
             if args.stop_file is not None and args.stop_file.exists():
                 break
             if input_snapshot(args) != original_inputs:
                 raise ValueError('generation inputs changed during the run')
             games = choose_chunk(args.cpu_seconds - charged - generation, receipts, args.chunk_games)
+            storage_pause = storage_pause_for(args, output, games)
+            if storage_pause is not None:
+                break
             receipt = run_chunk(args, output, len(receipts), games, original_inputs)
             receipts.append(receipt)
             generation += receipt['cpu_seconds']
@@ -163,6 +194,8 @@ def run(args):
                   'target_cpu_seconds': args.cpu_seconds, 'generation_cpu_seconds': generation,
                   'upstream_cpu_seconds': charged, 'total_cpu_seconds': charged + generation,
                   'budget_reached': charged + generation >= args.cpu_seconds}
+        if storage_pause is not None:
+            result['storage_pause'] = storage_pause
         atomic_write_json(output / 'summary.json', result)
         return result
 

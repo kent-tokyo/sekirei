@@ -1,10 +1,16 @@
+import io
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import run_gensfen_cpu_budget as budget
 
 
 @unittest.skipUnless(shutil.which('zstd'), 'requires the zstd executable')
@@ -32,7 +38,19 @@ Path(f'{path}.args').write_text('test generation settings\\n')
             cmd = [sys.executable, script, '--generator', generator, '--eval-file', weights,
                    '--output', output, '--cpu-seconds', '0.001', '--seed', '123']
 
-            result = json.loads(subprocess.check_output(cmd, timeout=10, text=True))
+            buffer = io.StringIO()
+            args = [str(arg) for arg in cmd[1:]]
+            with patch.object(sys, 'argv', args), redirect_stdout(buffer), \
+                    patch.object(shutil, 'disk_usage', return_value=SimpleNamespace(free=0)):
+                budget.main()
+            paused = json.loads(buffer.getvalue())
+            self.assertEqual(paused['games'], 0)
+            self.assertFalse(paused['budget_reached'])
+            self.assertEqual(paused['storage_pause']['available_bytes'], 0)
+            self.assertGreater(paused['storage_pause']['estimated_required_bytes'], 0)
+            self.assertFalse(list(output.glob('chunk-*')))
+
+            result = json.loads(subprocess.check_output([*cmd, '--resume'], timeout=10, text=True))
             self.assertEqual(result['games'], 1)
             self.assertTrue(result['budget_reached'])
             rows = output / 'chunk-000000' / 'rows.tsv.zst'
