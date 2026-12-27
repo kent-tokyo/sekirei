@@ -300,7 +300,7 @@ def denryu7_points(state: GameState) -> dict[str, float] | None:
         return {"black": 1.0, "white": 0.0}
     if state.result == "white":
         return {"black": 0.0, "white": 1.0}
-    if state.result == "draw" and state.reason == "#SENNICHITE":
+    if state.result == "draw":
         return {"black": 0.4, "white": 0.6}
     return None
 
