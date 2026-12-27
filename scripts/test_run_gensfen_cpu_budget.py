@@ -27,7 +27,9 @@ path = Path(args[args.index('--out') + 1])
 seed = int(args[args.index('--seed') + 1])
 with path.open('w') as rows:
     rows.write('position\\t0\\t0\\t9\\t7g7f\\tgame\\n')
-Path(f'{path}.diagnostics.jsonl').write_text(json.dumps({'source_game_id': f'{seed:016x}-0000000000000000'}) + '\\n')
+Path(f'{path}.diagnostics.jsonl').write_text(json.dumps({
+    'source_game_id': f'{seed:016x}-0000000000000000', 'budgets': {'fixed': {'retained': 1}},
+}) + '\\n')
 Path(f'{path}.args').write_text('test generation settings\\n')
 ''')
             generator.chmod(0o755)
@@ -45,6 +47,7 @@ Path(f'{path}.args').write_text('test generation settings\\n')
                 budget.main()
             paused = json.loads(buffer.getvalue())
             self.assertEqual(paused['games'], 0)
+            self.assertEqual(paused['positions'], 0)
             self.assertFalse(paused['budget_reached'])
             self.assertEqual(paused['storage_pause']['available_bytes'], 0)
             self.assertGreater(paused['storage_pause']['estimated_required_bytes'], 0)
@@ -52,11 +55,28 @@ Path(f'{path}.args').write_text('test generation settings\\n')
 
             result = json.loads(subprocess.check_output([*cmd, '--resume'], timeout=10, text=True))
             self.assertEqual(result['games'], 1)
+            self.assertEqual(result['positions'], 1)
             self.assertTrue(result['budget_reached'])
             rows = output / 'chunk-000000' / 'rows.tsv.zst'
             self.assertEqual(subprocess.check_output(['zstd', '-dc', rows]), b'position\t0\t0\t9\t7g7f\tgame\n')
             resumed = json.loads(subprocess.check_output([*cmd, '--resume'], timeout=10, text=True))
             self.assertEqual(resumed, result)
+
+            receipt_path = rows.with_name('receipt.json')
+            old_receipt = json.loads(receipt_path.read_text())
+            del old_receipt['positions']
+            receipt_path.write_text(json.dumps(old_receipt))
+            resumed = json.loads(subprocess.check_output([*cmd, '--resume'], timeout=10, text=True))
+            self.assertEqual(resumed, result)
+            self.assertNotIn('positions', json.loads(receipt_path.read_text()))
+
+            games = rows.with_name('games.jsonl.zst')
+            game = json.loads(subprocess.check_output(['zstd', '-dc', games]))
+            del game['budgets']
+            games.write_bytes(subprocess.check_output(['zstd', '-c'], input=(json.dumps(game) + '\n').encode()))
+            old_receipt['sha256'][games.name] = budget.file_sha256(games)
+            receipt_path.write_text(json.dumps(old_receipt))
+            self.assertEqual(json.loads(subprocess.check_output([*cmd, '--resume'], timeout=10, text=True)), result)
 
             rows.write_bytes(b'modified after generation')
             failed = subprocess.run([*cmd, '--resume'], capture_output=True, text=True, timeout=10)

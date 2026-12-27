@@ -3,6 +3,8 @@
 
 If the next shard does not fit, the summary reports ``storage_pause`` and
 ``--resume`` can continue after space becomes available.
+The summary's ``positions`` count is the number of training rows before any
+train/validation filtering, suitable for estimating the packed dataset size.
 """
 
 import argparse
@@ -17,6 +19,7 @@ from pathlib import Path
 
 from sekirei_tools.artifacts import atomic_write_json, file_sha256
 from select_gensfen_restarts import process_cpu
+from split_gensfen_by_game import open_input
 
 
 def settings(args):
@@ -47,6 +50,32 @@ def input_snapshot(args):
     return snapshots
 
 
+def count_game_records(path, seed):
+    games = 0
+    positions = 0
+    with open_input(path) as records:
+        for line in records:
+            record = json.loads(line)
+            game_id = f'{seed:016x}-{games:016x}'
+            if not line.endswith(b'\n') or record['source_game_id'] != game_id:
+                raise ValueError(f'{path}: invalid game record at index {games}')
+            budgets = record.get('budgets')
+            if budgets is None:
+                positions = None  # Older generators did not include retained-position counts.
+            elif positions is not None:
+                retained = [budget['retained'] for budget in budgets.values()]
+                if not retained or any(type(value) is not int or value < 0 for value in retained):
+                    raise ValueError(f'{path}: invalid retained-position counts in game {game_id}')
+                positions += sum(retained)
+            games += 1
+    return games, positions
+
+
+def count_training_rows(path):
+    with open_input(path) as source:
+        return sum(block.count(b'\n') for block in iter(lambda: source.read(1024 * 1024), b''))
+
+
 def finished_chunks(output):
     records = []
     for number, folder in enumerate(sorted(output.glob('chunk-*'))):
@@ -56,6 +85,11 @@ def finished_chunks(output):
         for name in ('rows.tsv.zst', 'games.jsonl.zst', 'rows.args'):
             if file_sha256(folder / name) != receipt['sha256'][name]:
                 raise ValueError(f'{folder / name}: contents changed after generation')
+        if 'positions' not in receipt:
+            games, positions = count_game_records(folder / 'games.jsonl.zst', receipt['seed'])
+            if games != receipt['games']:
+                raise ValueError(f'{folder}: recorded game count does not match its receipt')
+            receipt['positions'] = positions if positions is not None else count_training_rows(folder / 'rows.tsv.zst')
         records.append(receipt)
     return records
 
@@ -128,27 +162,23 @@ def run_chunk(args, output, number, games, original_inputs):
                 encoder.kill()
                 encoder.wait()
     sidecar = Path(f'{fifo}.diagnostics.jsonl')
-    actual = 0
-    with sidecar.open('rb') as records:
-        for line in records:
-            game_id = f'{seed:016x}-{actual:016x}'
-            if not line.endswith(b'\n') or json.loads(line)['source_game_id'] != game_id:
-                raise ValueError(f'{folder}: invalid game record at index {actual}')
-            actual += 1
+    actual, positions = count_game_records(sidecar, seed)
     if actual != games and not (actual < games and args.stop_file and args.stop_file.exists()):
         raise RuntimeError(f'{folder}: generated {actual} of {games} requested games')
     with (folder / 'games.jsonl.zst.partial').open('wb') as sink:
         subprocess.run(['zstd', '-q', '-c', '--', sidecar], stdout=sink, check=True)
     shutil.copyfile(Path(f'{fifo}.args'), folder / 'rows.args')
+    files = ('rows.tsv.zst', 'games.jsonl.zst', 'rows.args')
+    for name in files[:2]:
+        (folder / f'{name}.partial').rename(folder / name)
+    if positions is None:
+        positions = count_training_rows(folder / 'rows.tsv.zst')
     spent = process_cpu() - started
     if spent <= 0:
         raise RuntimeError(f'{folder}: no CPU time recorded')
     if input_snapshot(args) != original_inputs:
         raise ValueError(f'{folder}: generation inputs changed during the chunk')
-    files = ('rows.tsv.zst', 'games.jsonl.zst', 'rows.args')
-    for name in files[:2]:
-        (folder / f'{name}.partial').rename(folder / name)
-    receipt = {'seed': seed, 'games': actual, 'cpu_seconds': spent,
+    receipt = {'seed': seed, 'games': actual, 'positions': positions, 'cpu_seconds': spent,
                'sha256': {name: file_sha256(folder / name) for name in files}}
     atomic_write_json(folder / 'receipt.json', receipt)
     shutil.rmtree(scratch, ignore_errors=True)
@@ -190,7 +220,8 @@ def run(args):
             receipt = run_chunk(args, output, len(receipts), games, original_inputs)
             receipts.append(receipt)
             generation += receipt['cpu_seconds']
-        result = {'games': sum(item['games'] for item in receipts), 'chunks': len(receipts),
+        result = {'games': sum(item['games'] for item in receipts),
+                  'positions': sum(item['positions'] for item in receipts), 'chunks': len(receipts),
                   'target_cpu_seconds': args.cpu_seconds, 'generation_cpu_seconds': generation,
                   'upstream_cpu_seconds': charged, 'total_cpu_seconds': charged + generation,
                   'budget_reached': charged + generation >= args.cpu_seconds}
