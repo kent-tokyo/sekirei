@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Timed CSA declarations against the local referee and cshogi 1.3.3."""
 
+from importlib.util import find_spec
 import socket
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+if find_spec("cshogi") is None:
+    raise unittest.SkipTest("the local CSA referee requires cshogi==1.3.3")
 
 import local_csa_server as referee
 
