@@ -40,6 +40,16 @@ except ImportError:  # pragma: no cover - exercised only without the oracle
     raise SystemExit("cshogi is required: pip install cshogi==1.3.3")
 
 
+# Official Denryu 7 games start with four timed king moves. The board
+# returns to its starting arrangement, but all four plies count.
+DENRYU7_CLOCK_ADJUSTMENT = (
+    ("+5958OU", 422),
+    ("-5152OU", 2),
+    ("+5859OU", 2),
+    ("-5251OU", 2),
+)
+
+
 @dataclass
 class Client:
     sock: socket.socket
@@ -93,6 +103,12 @@ class GameState:
         # The last SFEN field is the move number, independent of repetition.
         return self.board.sfen().rsplit(" ", 1)[0]
 
+    def push_move(self, move: int, token: str, used: int, increment: int) -> tuple[int | None, str] | None:
+        self.remaining[self.board.turn] += increment - used
+        self.board.push(move)
+        self.moves.append(f"{token},T{used}")
+        return self.record_position()
+
     def record_position(self) -> tuple[int | None, str] | None:
         """Record one legal move and adjudicate the fourth occurrence."""
         self.checks.append(self.board.is_check())
@@ -140,10 +156,11 @@ def game_summary(state: GameState, your_turn: str, args, with_history: bool) -> 
         "To_Move:+" if not with_history or len(state.moves) % 2 == 0 else "To_Move:-",
         f"Max_Moves:{args.max_moves}",
     ]
-    if args.black_total == args.white_total:
-        time_blocks = [("Time", args.black_total)]
+    initial_black, initial_white = args.initial_time
+    if initial_black == initial_white:
+        time_blocks = [("Time", initial_black)]
     else:
-        time_blocks = [("Time+", args.black_total), ("Time-", args.white_total)]
+        time_blocks = [("Time+", initial_black), ("Time-", initial_white)]
     for block, total in time_blocks:
         lines.extend([
             f"BEGIN {block}",
@@ -257,13 +274,9 @@ def play(clients: dict[str, Client], state: GameState, args, stop_after_ply: int
         if used >= budget:
             finish(clients, state, mover, "#TIME_UP")
             return True
-        state.remaining[mover] = budget - used
-        board.push(move)
-        record = f"{token},T{used}"
-        state.moves.append(record)
-        broadcast(clients, record + "\n")
+        repetition = state.push_move(move, token, used, args.increment)
+        broadcast(clients, state.moves[-1] + "\n")
         # A mated side is expected to resign, as on the CSA reference server.
-        repetition = state.record_position()
         if repetition is not None:
             loser, reason = repetition
             finish(clients, state, loser, reason)
@@ -280,12 +293,13 @@ def write_record(path: Path, state: GameState, args) -> None:
         f"N-{state.white}",
         f"$EVENT:{state.game_id}",
     ]
-    if args.black_total == args.white_total:
-        lines.append(f"$TIME:{args.black_total}+{args.increment}")
+    initial_black, initial_white = args.initial_time
+    if initial_black == initial_white:
+        lines.append(f"$TIME:{initial_black}+{args.increment}")
     else:
         lines.extend([
-            f"'Time+:{args.black_total}+{args.increment}",
-            f"'Time-:{args.white_total}+{args.increment}",
+            f"'Time+:{initial_black}+{args.increment}",
+            f"'Time-:{initial_white}+{args.increment}",
         ])
     lines.extend(["PI", "+"])
     for record in state.moves:
@@ -319,6 +333,11 @@ def main() -> int:
     parser.add_argument("--resume-ply", type=int, default=40)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    custom_game = any(
+        value is not None
+        for value in (args.total, args.black_total, args.white_total, args.increment, args.max_moves)
+    )
+    clock_adjustment = DENRYU7_CLOCK_ADJUSTMENT if args.denryu7 and not custom_game else ()
     default_black, default_white = (180, 600) if args.denryu7 else (600, 600)
     if args.total is not None:
         default_black = default_white = args.total
@@ -332,6 +351,9 @@ def main() -> int:
         args.max_moves = 512 if args.denryu7 else 320
     if min(args.black_total, args.white_total, args.increment) < 0:
         parser.error("main time and increment must be nonnegative")
+
+    initial_black = args.white_total if clock_adjustment else args.black_total
+    args.initial_time = (initial_black, args.white_total)
 
     args.output.mkdir(parents=True, exist_ok=False)
     server = socket.create_server(("127.0.0.1", args.port))
@@ -350,6 +372,7 @@ def main() -> int:
                      "cshogi_version": cshogi_version, "games": []}
     if args.denryu7:
         summary["preset"] = "denryu7"
+        summary["clock_adjustment_plies"] = len(clock_adjustment)
     started = time.time()
     clients: dict[str, Client] = {}
 
@@ -373,12 +396,15 @@ def main() -> int:
         names = sorted(clients)
         black, white = (names[0], names[1]) if index % 2 else (names[1], names[0])
         state = GameState(game_id=f"soak-{index:03d}", black=black, white=white)
-        state.remaining = {cshogi.BLACK: args.black_total, cshogi.WHITE: args.white_total}
+        state.remaining = {cshogi.BLACK: initial_black, cshogi.WHITE: args.white_total}
+        for token, used in clock_adjustment:
+            move = state.board.move_from_csa(token[1:])
+            state.push_move(move, token, used, args.increment)
         resume = args.resume_game == index
         game_started = time.time()
         for attempt in range(3):
             try:
-                start_game(clients, state, args, with_history=False)
+                start_game(clients, state, args, with_history=bool(clock_adjustment))
                 break
             except (ConnectionError, OSError):
                 # A client that exited after the previous game logs in again.
