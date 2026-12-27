@@ -359,11 +359,21 @@ pub(super) fn gen_pawn_attacks<const RESTRICTED: bool>(
         Color::White => Bitboard::STUCK_FU_KYOU_WHITE,
     };
     while let Some(from) = pieces.pop_lsb() {
-        let mut targets = restrictions.targets::<RESTRICTED>(
+        let targets = restrictions.targets::<RESTRICTED>(
             from,
             PAWN_ATTACKS[color.index()][from.index() as usize].and_not(context.own),
         );
-        push_promotable_targets_fast(from, PieceKind::Fu, zone, stuck, &mut targets, moves);
+        // An unpromoted pawn has at most one destination.
+        let Some(to) = targets.lsb() else {
+            continue;
+        };
+        if zone.contains(from) || zone.contains(to) {
+            moves.push_normal(from, to, PieceKind::Fu, true);
+            if stuck.contains(to) {
+                continue;
+            }
+        }
+        moves.push_normal(from, to, PieceKind::Fu, false);
     }
 }
 
