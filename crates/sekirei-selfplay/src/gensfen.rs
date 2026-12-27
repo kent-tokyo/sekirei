@@ -4,7 +4,7 @@
 //! gensfen --out FILE --games N [--depth D] [--nodes N] [--random-plies R]
 //!         [--seed S] [--eval PATH] [--fv-scale F] [--max-ply P] [--hash-mb M]
 //!         [--stop-file PATH] [--threads T] [--diagnostics-every PLY] [--resume]
-//!         [--record-games] [--restart-pool FILE]
+//!         [--record-games] [--restart-pool FILE] [--focus-pool FILE]
 //! ```
 //!
 //! Each game starts from the initial position, plays `--random-plies` uniformly
@@ -47,6 +47,8 @@
 //! sidecar with recorded moves to `--restart-pool` to start 30% of games in the
 //! middle (plies 40–99) and 20% from ply 100 onward. The other games use the
 //! usual opening. A restarted game also records its parent's game ID.
+//! `--focus-pool` supplies positions with an explicit `selected_ply`.
+//! It replaces 6 percentage points of middle starts and 4 of late starts.
 use sekirei_core::board::Board;
 use sekirei_core::movegen::{generate_legal_moves, is_in_check};
 use sekirei_core::search::{RECURSIVE_SEARCH_STACK_BYTES, SearchConfig, SearchIteration, Searcher};
@@ -110,6 +112,7 @@ struct Args {
     diagnostics_every: Option<u32>,
     record_games: bool,
     restart_pool: Option<String>,
+    focus_pool: Option<String>,
 }
 
 fn parse_args(argv: &[String]) -> Args {
@@ -130,6 +133,7 @@ fn parse_args(argv: &[String]) -> Args {
         diagnostics_every: None,
         record_games: false,
         restart_pool: None,
+        focus_pool: None,
     };
     let mut i = 0;
     while i < argv.len() {
@@ -162,6 +166,7 @@ fn parse_args(argv: &[String]) -> Args {
                 a.diagnostics_every = Some(period);
             }
             "--restart-pool" => a.restart_pool = Some(v),
+            "--focus-pool" => a.focus_pool = Some(v),
             "--threads" => a.threads = v.parse().expect("--threads"),
             other => panic!("unknown argument {other}"),
         }
@@ -169,6 +174,10 @@ fn parse_args(argv: &[String]) -> Args {
     }
     assert!(!a.out.is_empty(), "--out is required");
     assert!(a.threads > 0, "--threads must be at least 1");
+    assert!(
+        a.focus_pool.is_none() || a.restart_pool.is_some(),
+        "--focus-pool needs --restart-pool"
+    );
     a.record_games |= a.restart_pool.is_some();
     a
 }
@@ -234,6 +243,8 @@ struct GameDiagnostic {
     parent_source_game_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     restart_ply: Option<u32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    focused_restart: bool,
 }
 
 /// Plays a game and reports its Black-relative result and termination reason.
@@ -358,7 +369,7 @@ fn play_game(
 
 /// The options that decide what the games look like, as noted beside the
 /// output.
-fn game_options(args: &Args, pool: Option<&RestartPool>) -> String {
+fn game_options(args: &Args, pool: Option<&RestartPool>, focus: Option<&RestartPool>) -> String {
     let mut options = format!(
         "depth={} nodes={:?} random_plies={} seed={} eval={:?} fv_scale={} max_ply={} hash_mb={}\n",
         args.depth,
@@ -378,6 +389,9 @@ fn game_options(args: &Args, pool: Option<&RestartPool>) -> String {
     }
     if let Some(pool) = pool {
         options.push_str(&format!("restart_pool_sha256={}\n", pool.sha256));
+    }
+    if let Some(pool) = focus {
+        options.push_str(&format!("focus_pool_sha256={}\n", pool.sha256));
     }
     options
 }
@@ -419,6 +433,7 @@ fn resume_point(path: &str, seed: u64) -> std::io::Result<(u64, u64)> {
 fn open_output(
     args: &Args,
     pool: Option<&RestartPool>,
+    focus: Option<&RestartPool>,
 ) -> (std::fs::File, Option<std::fs::File>, u64) {
     let note = format!("{}.args", args.out);
     let size = std::fs::metadata(&args.out).map_or(0, |m| m.len());
@@ -432,12 +447,12 @@ fn open_output(
             .unwrap_or_else(|error| panic!("cannot resume without {note}: {error}"));
         assert_eq!(
             noted,
-            game_options(args, pool),
+            game_options(args, pool, focus),
             "cannot resume: the options differ from {note}"
         );
         resume = Some(resume_point(&args.out, args.seed).expect("resume"));
     } else if size == 0 {
-        std::fs::write(&note, game_options(args, pool)).expect("options note");
+        std::fs::write(&note, game_options(args, pool, focus)).expect("options note");
     } else {
         // Appending another run: the note would no longer describe the file.
         let _ = std::fs::remove_file(&note);
@@ -506,11 +521,16 @@ pub fn run(argv: &[String]) {
     } else {
         eprintln!("eval material");
     }
-    let pool = args.restart_pool.as_ref().map(|path| {
-        RestartPool::read(path, args.max_ply, args.random_plies, args.seed)
+    let read_pool = |path: &String, selected| {
+        RestartPool::read(path, args.max_ply, args.random_plies, args.seed, selected)
             .unwrap_or_else(|err| panic!("restart pool {path}: {err}"))
-    });
-    let (mut out, mut diagnostics, first) = open_output(&args, pool.as_ref());
+    };
+    let pool = args
+        .restart_pool
+        .as_ref()
+        .map(|path| read_pool(path, false));
+    let focus = args.focus_pool.as_ref().map(|path| read_pool(path, true));
+    let (mut out, mut diagnostics, first) = open_output(&args, pool.as_ref(), focus.as_ref());
     if first > 0 {
         eprintln!("resuming at game {first}");
     }
@@ -523,7 +543,7 @@ pub fn run(argv: &[String]) {
         let (send, receive) = mpsc::sync_channel(args.threads);
         for _ in 0..args.threads {
             let send = send.clone();
-            let (args, next, pool) = (&args, &next, pool.as_ref());
+            let (args, next, pool, focus) = (&args, &next, pool.as_ref(), focus.as_ref());
             // Every game taken is finished, so the games written are a prefix.
             let worker = move || {
                 while !args
@@ -539,7 +559,7 @@ pub fn run(argv: &[String]) {
                     let mut samples = Vec::new();
                     let mut moves = Vec::new();
                     let mut restart_rng = Rng::for_game(args.seed ^ 0xAF9C_99B7_186D_54D4, game);
-                    let restart = pool.and_then(|pool| pool.choose(&mut restart_rng));
+                    let restart = pool.and_then(|pool| pool.choose(focus, &mut restart_rng));
                     let (result, reason) = play_game(
                         args,
                         &mut Rng::for_game(args.seed, game),
@@ -578,6 +598,7 @@ pub fn run(argv: &[String]) {
                         moves: args.record_games.then_some(moves),
                         parent_source_game_id: restart.map(|s| s.parent_id().to_owned()),
                         restart_ply: restart.map(|s| s.ply as u32),
+                        focused_restart: restart.is_some_and(|s| s.focused),
                     };
                     let mut json = serde_json::to_vec(&diagnostic).expect("serialize diagnostics");
                     json.push(b'\n');

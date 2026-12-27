@@ -110,6 +110,22 @@ limit. A probe that stops at the limit yields a null score. The summary
 uses exact completed iterations for score and best-move comparisons.
 It counts duplicate positions ignoring the move number in SFEN.
 
+For the restart experiment, add `--record-games` to the pilot. This saves the
+legal move prefix for each sampled position. Supply the resulting sidecar
+through `gensfen --restart-pool` to generate the randomized restart arm.
+To prepare the regret-ranked and matched random pools, run
+
+```sh
+python3 scripts/select_gensfen_restarts.py /path/to/pilot.tsv.diagnostics.jsonl \
+  --engine target/release/sekirei --eval-file "$R9" --out-dir /path/to/restart-pools
+```
+
+Use the same `--restart-pool` in both arms. Pass the corresponding
+`priority.jsonl` or `control.jsonl` to `--focus-pool`. The selected pool
+supplies 6% middle-game and 4% late-game starts in each arm. Pass the child
+sidecars to the split script through repeated `--lineage` options.
+
+
 
 For JSONL ingestion without training:
 
