@@ -1,0 +1,136 @@
+-- Model of the incremental updates of the Zobrist hash (`board.rs`) and of the
+-- NNUE accumulators (`halfkp.rs`, `nnue.rs`): updating in place gives the same
+-- value as recomputing from the new position, and undoing restores it.
+--
+-- Both are a fold over the features of a position. Which features a position
+-- has, the weight columns and the hash keys are arbitrary, so the theorems hold
+-- for any network and any key table.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use bit_xor
+from native.Bits use bit_xor-zero, bit_xor_assoc, bit_xor_comm, bit_xor_self
+from std.Bool use cond
+from native.Bool use ltb
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- One `i16` lane of a HalfKP accumulator, as its bit pattern (`wrapping_add`
+-- and `wrapping_sub`).
+pub wadd : ℕ → ℕ → ℕ
+wadd a w = (a + w) % 65536
+
+pub wsub : ℕ → ℕ → ℕ
+wsub a w = (a + (65536 - w % 65536)) % 65536
+
+-- The full recomputation of a lane: the bias plus the column of each active
+-- feature.
+pub refresh : ℕ → List ℕ → ℕ
+refresh bias [] = bias % 65536
+refresh bias (w ∷ ws) = wadd (refresh bias ws) w
+
+refresh_range : (bias : ℕ) (ws : List ℕ) → refresh bias ws < 65536
+unfolding refresh wadd
+refresh_range bias [] = omega
+refresh_range bias (w ∷ ws) = omega
+
+wsub_wadd : (a w : ℕ) → a < 65536 → wsub (wadd a w) w ≡ a
+unfolding wadd wsub
+wsub_wadd a w h = omega
+
+wadd_comm : (a v w : ℕ) → wadd (wadd a v) w ≡ wadd (wadd a w) v
+unfolding wadd
+wadd_comm a v w = omega
+
+-- Removing a feature's column gives the recomputation without it.
+pub remove_feature : (bias w : ℕ) (ws : List ℕ) → wsub (refresh bias (w ∷ ws)) w ≡ refresh bias ws
+unfolding refresh
+remove_feature bias w ws = wsub_wadd (refresh bias ws) w (refresh_range bias ws)
+
+-- The order of the features does not matter, so a changed piece may be
+-- anywhere in the list.
+pub swap_features : (bias v w : ℕ) (ws : List ℕ) → refresh bias (v ∷ w ∷ ws) ≡ refresh bias (w ∷ v ∷ ws)
+unfolding refresh
+swap_features bias v w ws = wadd_comm (refresh bias ws) w v
+
+-- A quiet move, a promotion or a drop switches one feature off and one on.
+pub move_feature : (bias old new : ℕ) (ws : List ℕ) →
+  wadd (wsub (refresh bias (old ∷ ws)) old) new ≡ refresh bias (new ∷ ws)
+unfolding refresh
+move_feature bias old new ws = ap (λ a. wadd a new) (remove_feature bias old ws)
+
+-- A capture in one pass (`capture_piece`): the mover leaves `old`, the captured
+-- piece leaves `cap`, the hand gains `held` and the mover arrives at `new`.
+pub capture : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+capture a old cap held new = wadd (wadd (wsub (wsub a old) cap) held) new
+
+-- `undo_capture_piece`, in the order of the source.
+pub undo_capture : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+undo_capture a old new cap held = wsub (wadd (wadd (wsub a old) new) cap) held
+
+pub capture_recomputes : (bias old cap held new : ℕ) (ws : List ℕ) →
+  capture (refresh bias (old ∷ cap ∷ ws)) old cap held new ≡ refresh bias (new ∷ held ∷ ws)
+unfolding capture refresh
+capture_recomputes bias old cap held new ws =
+  ap (λ a. wadd (wadd a held) new)
+    (ap (λ a. wsub a cap) (remove_feature bias old (cap ∷ ws)) ∙ remove_feature bias cap ws)
+
+lane_undo : (a old new cap held : ℕ) → a < 65536 →
+  undo_capture (capture (wadd (wadd a cap) old) old cap held new) new old cap held ≡ wadd (wadd a cap) old
+unfolding capture undo_capture wadd wsub
+lane_undo a old new cap held h = omega
+
+-- Undoing the capture gives back the parent's accumulator.
+pub capture_restores : (bias old cap held new : ℕ) (ws : List ℕ) →
+  undo_capture (capture (refresh bias (old ∷ cap ∷ ws)) old cap held new) new old cap held
+    ≡ refresh bias (old ∷ cap ∷ ws)
+unfolding refresh
+capture_restores bias old cap held new ws = lane_undo (refresh bias ws) old new cap held (refresh_range bias ws)
+
+-- The flat evaluator saturates instead. A lane is shifted by 32768 here, so
+-- that the limits of `i16` are 0 and 65535.
+pub sadd : ℕ → ℕ → ℕ
+sadd a w = cond (ltb 65535 (a + w)) 65535 (a + w)
+
+pub ssub : ℕ → ℕ → ℕ
+ssub a w = a - w
+
+-- Without reaching the limit, adding and removing a column is exact.
+pub saturating_exact : (a w : ℕ) → a + w ≤ 65535 → ssub (sadd a w) w ≡ a
+unfolding sadd ssub
+saturating_exact a w h = grind
+
+-- At the limit it is not: the incremental value drifts from the recomputed one.
+-- `flat_nnue.rs` checks that the repository's weights cannot reach it.
+pub saturating_drifts : ssub (sadd 65535 1) 1 ≡ 65534
+unfolding sadd ssub
+saturating_drifts = refl
+
+-- The Zobrist hash: the XOR of the keys of the position.
+pub hash : List ℕ → ℕ
+hash [] = 0
+hash (k ∷ ks) = bit_xor k (hash ks)
+
+cancel : (k h : ℕ) → bit_xor (bit_xor k h) k ≡ h
+cancel k h =
+  ap (λ x. bit_xor x k) (bit_xor_comm k h) ∙ bit_xor_assoc h k k ∙ ap (bit_xor h) (bit_xor_self k)
+    ∙ bit_xor-zero h
+
+pub hash_remove : (k : ℕ) (ks : List ℕ) → bit_xor (hash (k ∷ ks)) k ≡ hash ks
+unfolding hash
+hash_remove k ks = cancel k (hash ks)
+
+pub hash_swap : (j k : ℕ) (ks : List ℕ) → hash (j ∷ k ∷ ks) ≡ hash (k ∷ j ∷ ks)
+unfolding hash
+hash_swap j k ks =
+  sym (bit_xor_assoc j k (hash ks)) ∙ ap (λ x. bit_xor x (hash ks)) (bit_xor_comm j k)
+    ∙ bit_xor_assoc k j (hash ks)
+
+pub hash_move : (old new : ℕ) (ks : List ℕ) →
+  bit_xor (bit_xor (hash (old ∷ ks)) old) new ≡ hash (new ∷ ks)
+unfolding hash
+hash_move old new ks = ap (λ h. bit_xor h new) (cancel old (hash ks)) ∙ bit_xor_comm (hash ks) new
+
+-- XOR-ing the same key twice is the identity, which undoes any one toggle (the
+-- side to move in a null move, for instance).
+pub hash_toggle_twice : (h k : ℕ) → bit_xor (bit_xor h k) k ≡ h
+hash_toggle_twice h k = bit_xor_assoc h k k ∙ ap (bit_xor h) (bit_xor_self k) ∙ bit_xor-zero h
