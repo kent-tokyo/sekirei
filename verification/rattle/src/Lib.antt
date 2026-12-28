@@ -3,4 +3,5 @@
 pub mod Hand
 pub mod Types
 pub mod Bitboard
+pub mod Board
 pub mod Vectors

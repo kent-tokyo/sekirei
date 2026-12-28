@@ -1,0 +1,157 @@
+-- Model of `Board::do_move` and `Board::undo_move` in
+-- `crates/sekirei-core/src/board.rs`: making a move and undoing it with the
+-- recorded token gives back the same position.
+--
+-- A position is the mailbox (piece code per square, 0 for empty), the hand
+-- counts, the side to move and the ply. How a piece promotes (`promote`) and
+-- which hand count a captured piece goes to (`key`) are arbitrary functions,
+-- so the theorems hold for any piece encoding.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Path use ap, fun_ext, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub update : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ
+update f i v = λ j. cond (eqb j i) v (f j)
+
+pub record Position : Type 0 where
+  cells : ℕ → ℕ
+  hands : ℕ → ℕ
+  side : Bool
+  ply : ℕ
+
+eqb_self : (i : ℕ) → eqb i i ≡ true
+eqb_self i = (eqb-eq-true_iff i i).1 refl
+
+pick : (f : ℕ → ℕ) (i j : ℕ) → eqb j i ≡ true → f i ≡ f j
+pick f i j e = ap f (sym ((eqb-eq-true_iff j i).0 e))
+
+-- A capture adds one to the hand; the undo takes it away again.
+hand_after : (Bool → ℕ → ℕ) → Bool → ℕ → (ℕ → ℕ) → ℕ → ℕ
+hand_after key side captured h =
+  cond (eqb captured 0) h (update h (key side captured) (h (key side captured) + 1))
+
+hand_before : (Bool → ℕ → ℕ) → Bool → ℕ → (ℕ → ℕ) → ℕ → ℕ
+hand_before key side captured h =
+  cond (eqb captured 0) h (update h (key side captured) (h (key side captured) - 1))
+
+restore_count : (a : Bool) (x new v : ℕ) → new - 1 ≡ x → (a ≡ true → x ≡ v) → cond a (new - 1) (cond a new v) ≡ v
+restore_count true x new v p q = p ∙ q refl
+restore_count false x new v p q = refl
+
+hands_restored : (key : Bool → ℕ → ℕ) (side : Bool) (captured : ℕ) (h : ℕ → ℕ) →
+  hand_before key side captured (hand_after key side captured h) ≡ h
+unfolding hand_after hand_before
+hands_restored key side captured h = go (eqb captured 0) refl
+  where
+    k : ℕ
+    k = key side captured
+    go : (none : Bool) → eqb captured 0 ≡ none →
+      cond none (cond none h (update h k (h k + 1)))
+        (update (cond none h (update h k (h k + 1))) k (cond none h (update h k (h k + 1)) k - 1)) ≡ h
+    go true e = refl
+    go false e = fun_ext (λ j.
+      rw (eqb_self k) (restore_count (eqb j k) (h k) (cond true (h k + 1) (h k)) (h j) omega (pick h k j)))
+
+-- The two squares of a board move: `from` gets the moved piece back, `to`
+-- gets what it held, and every other square was never touched.
+restore_cell : (a b : Bool) (p c x v : ℕ) → (a ≡ true → p ≡ v) → (b ≡ true → c ≡ v) → (a && b) ≡ false →
+  cond a p (cond b c (cond b x (cond a 0 v))) ≡ v
+restore_cell true true p c x v pa pb d = grind d
+restore_cell true false p c x v pa pb d = pa refl
+restore_cell false true p c x v pa pb d = pb refl
+restore_cell false false p c x v pa pb d = refl
+
+disjoint : (from to j : ℕ) (a b : Bool) → eqb j from ≡ a → eqb j to ≡ b → eqb from to ≡ false → (a && b) ≡ false
+disjoint from to j a b p q d = grind (p, q, d, eqb-eq-true_iff j from, eqb-eq-true_iff j to, eqb-eq-true_iff from to)
+
+pub do_move : (Bool → ℕ → ℕ) → Position → ℕ → ℕ → ℕ → Position
+do_move key s from to arrived = record
+  { cells = update (update s.cells from 0) to arrived
+  ; hands = hand_after key s.side (s.cells to) s.hands
+  ; side = not s.side
+  ; ply = s.ply + 1
+  }
+
+-- The token is `moved` (the piece before promotion) and `captured`.
+pub undo_move : (Bool → ℕ → ℕ) → Position → ℕ → ℕ → ℕ → ℕ → Position
+undo_move key s from to moved captured = record
+  { cells = update (update s.cells to captured) from moved
+  ; hands = hand_before key (not s.side) captured s.hands
+  ; side = not s.side
+  ; ply = s.ply - 1
+  }
+
+ply_back : (n : ℕ) → n + 1 - 1 ≡ n
+ply_back n = omega
+
+not_not : (b : Bool) → not (not b) ≡ b
+not_not true = refl
+not_not false = refl
+
+cells_restored : (f : ℕ → ℕ) (from to arrived : ℕ) → eqb from to ≡ false →
+  update (update (update (update f from 0) to arrived) to (f to)) from (f from) ≡ f
+cells_restored f from to arrived d = fun_ext (λ j.
+  restore_cell (eqb j from) (eqb j to) (f from) (f to) arrived (f j) (pick f from j) (pick f to j)
+    (disjoint from to j (eqb j from) (eqb j to) refl refl d))
+
+capture_hands : (key : Bool → ℕ → ℕ) (side : Bool) (captured : ℕ) (h : ℕ → ℕ) →
+  hand_before key (not (not side)) captured (hand_after key side captured h) ≡ h
+capture_hands key side captured h = rw (not_not side) (hands_restored key side captured h)
+
+-- Quiet moves, captures and promotions: `arrived` is the piece that lands,
+-- promoted or not.
+pub undo_do_move : (key : Bool → ℕ → ℕ) (s : Position) (from to arrived : ℕ) → eqb from to ≡ false →
+  undo_move key (do_move key s from to arrived) from to (s.cells from) (s.cells to) ≡ s
+unfolding do_move undo_move
+undo_do_move key s from to arrived d = λ i. record
+  { cells = cells_restored s.cells from to arrived d i
+  ; hands = capture_hands key s.side (s.cells to) s.hands i
+  ; side = not_not s.side i
+  ; ply = ply_back s.ply i
+  }
+
+pub do_drop : (Bool → ℕ → ℕ) → Position → ℕ → ℕ → Position
+do_drop key s to piece = record
+  { cells = update s.cells to piece
+  ; hands = update s.hands (key s.side piece) (s.hands (key s.side piece) - 1)
+  ; side = not s.side
+  ; ply = s.ply + 1
+  }
+
+pub undo_drop : (Bool → ℕ → ℕ) → Position → ℕ → ℕ → Position
+undo_drop key s to piece = record
+  { cells = update s.cells to 0
+  ; hands = update s.hands (key (not s.side) piece) (s.hands (key (not s.side) piece) + 1)
+  ; side = not s.side
+  ; ply = s.ply - 1
+  }
+
+restore_empty : (a : Bool) (p v : ℕ) → (a ≡ true → 0 ≡ v) → cond a 0 (cond a p v) ≡ v
+restore_empty true p v q = q refl
+restore_empty false p v q = refl
+
+restore_held : (a : Bool) (new v k : ℕ) → new + 1 ≡ k → (a ≡ true → k ≡ v) → cond a (new + 1) (cond a new v) ≡ v
+restore_held true new v k p q = p ∙ q refl
+restore_held false new v k p q = refl
+
+drop_hands : (key : Bool → ℕ → ℕ) (side : Bool) (piece : ℕ) (h : ℕ → ℕ) → 0 < h (key side piece) →
+  update (update h (key side piece) (h (key side piece) - 1)) (key (not (not side)) piece)
+    (update h (key side piece) (h (key side piece) - 1) (key (not (not side)) piece) + 1) ≡ h
+drop_hands key side piece h held =
+  rw (not_not side, eqb_self (key side piece)) (fun_ext (λ j.
+      restore_held (eqb j (key side piece)) (h (key side piece) - 1) (h j) (h (key side piece))
+    (omega held) (pick h (key side piece) j)))
+
+-- A drop onto an empty square of a piece that is held.
+pub undo_do_drop : (key : Bool → ℕ → ℕ) (s : Position) (to piece : ℕ) →
+  s.cells to ≡ 0 → 0 < s.hands (key s.side piece) →
+  undo_drop key (do_drop key s to piece) to piece ≡ s
+unfolding do_drop undo_drop
+undo_do_drop key s to piece empty held = λ i. record
+  { cells = fun_ext (λ j. restore_empty (eqb j to) piece (s.cells j) (λ e. sym empty ∙ pick s.cells to j e)) i
+  ; hands = drop_hands key s.side piece s.hands held i
+  ; side = not_not s.side i
+  ; ply = ply_back s.ply i
+  }
