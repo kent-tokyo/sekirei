@@ -44,9 +44,10 @@ def read_candidates(paths):
                 if game_id in seen:
                     raise ValueError(f"duplicate source game {game_id}")
                 seen.add(game_id)
-                # Ply-limit draws and eval-based adjudication are separate
-                # from actually observed mate or repetition.
-                if game["end"] not in ("mate", "perpetual_check", "repetition"):
+                # A ply-limit draw says nothing about who was winning. Score
+                # adjudication ends about 99% of self-play games, so skipping it
+                # would leave almost no candidates.
+                if game["end"] == "ply_limit":
                     continue
                 moves = game["moves"]
                 for sample in game["positions"]:
@@ -106,8 +107,13 @@ def recheck_lines(engine, moves, ply, depth=10, nodes=36_000):
     return engine.read_until("bestmove")
 
 
-def recheck(engine, sample):
-    return deep_scores(recheck_lines(engine, sample.moves, sample.ply))
+def recheck(engine, sample, depth=10):
+    # The engine reports only its last completed iteration, so stability needs
+    # one fresh search per depth.
+    lines = []
+    for limit in (depth - 1, depth):
+        lines.extend(recheck_lines(engine, sample.moves, sample.ply, limit))
+    return deep_scores(lines)
 
 
 def verified_engine(binary, eval_file):
