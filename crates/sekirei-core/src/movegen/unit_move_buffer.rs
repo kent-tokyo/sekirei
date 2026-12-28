@@ -336,3 +336,32 @@ fn kingless_diagnostic_positions_fail_closed_without_inventing_checks() {
     ));
     assert_eq!(diagnostic_king_safety_scan(&board), 0);
 }
+
+#[test]
+fn contact_check_limits_king_mobility_only_when_the_king_is_constrained() {
+    let contact = Square::from_shogi(5, 2);
+    let distant = Square::from_shogi(5, 3);
+    for (sfen, checker, expected) in [
+        ("3gkg3/4G4/4R4/9/9/9/9/9/K8 w - 1", contact, true),
+        ("3gk4/4R4/4R4/9/9/9/9/9/K8 w - 1", contact, true),
+        ("4k4/4P4/4R4/9/9/9/9/9/K8 w - 1", contact, false),
+        ("3gkg3/9/4R4/9/9/9/9/9/K8 w - 1", distant, false),
+    ] {
+        let mut board = Board::from_sfen(sfen).unwrap();
+        assert!(is_in_check(&board, board.side_to_move));
+        let legal_king_moves = generate_legal_moves(&mut board)
+            .iter()
+            .filter(|m| m.piece_kind == PieceKind::Ou && m.from.is_some())
+            .count();
+        let king = board.king_square(board.side_to_move).unwrap();
+        let neighbors = KING_ATTACKS[king.index() as usize];
+        assert_eq!(
+            neighbors.contains(checker) && legal_king_moves <= 1,
+            expected
+        );
+        assert_eq!(
+            contact_check_limits_king_mobility(&board, checker),
+            expected
+        );
+    }
+}
