@@ -11,7 +11,8 @@
 //! circuit them.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, mpsc};
+use std::thread::JoinHandle;
 use std::time::Duration;
 use web_time::Instant;
 
@@ -358,6 +359,80 @@ pub(crate) mod batch_test_observer {
     }
 }
 
+/// Signal a reusable search abort flag at the caller's hard deadline.
+/// Cancels and joins the timer before its owner can reuse that flag.
+#[must_use]
+pub struct AbortDeadline {
+    cancel: mpsc::Sender<()>,
+    thread: Option<JoinHandle<bool>>,
+    stopped_at_start: bool,
+}
+
+impl AbortDeadline {
+    /// Start the countdown immediately.
+    pub fn new(abort: &Arc<AtomicBool>, limit: Duration) -> Self {
+        Self::starting_at(abort, limit, std::time::Instant::now())
+    }
+
+    /// Start the countdown at an earlier turn boundary.
+    pub fn starting_at(
+        abort: &Arc<AtomicBool>,
+        limit: Duration,
+        armed_at: std::time::Instant,
+    ) -> Self {
+        let (cancel, wait) = mpsc::channel();
+        let thread = if armed_at.elapsed() >= limit {
+            None
+        } else {
+            let worker_abort = Arc::clone(abort);
+            std::thread::Builder::new()
+                .name("search-deadline".into())
+                .spawn(move || {
+                    let remaining = limit.saturating_sub(armed_at.elapsed());
+                    let expired = matches!(
+                        wait.recv_timeout(remaining),
+                        Err(mpsc::RecvTimeoutError::Timeout)
+                    );
+                    if expired {
+                        worker_abort.store(true, Ordering::Relaxed);
+                    }
+                    expired
+                })
+                .map_err(|error| crate::elog!("could not start search deadline: {error}"))
+                .ok()
+        };
+        let stopped_at_start = thread.is_none();
+        if stopped_at_start {
+            abort.store(true, Ordering::Relaxed);
+        }
+        Self {
+            cancel,
+            thread,
+            stopped_at_start,
+        }
+    }
+
+    /// Join the watchdog and report whether it requested a stop.
+    pub fn finish(mut self) -> bool {
+        self.cancel_and_join()
+    }
+
+    fn cancel_and_join(&mut self) -> bool {
+        if let Some(thread) = self.thread.take() {
+            let _ = self.cancel.send(());
+            thread.join().unwrap_or(false)
+        } else {
+            self.stopped_at_start
+        }
+    }
+}
+
+impl Drop for AbortDeadline {
+    fn drop(&mut self) {
+        self.cancel_and_join();
+    }
+}
+
 /// Search-local clock that begins when a ponder prediction is confirmed.
 #[derive(Default)]
 pub struct DeferredSoftLimit {
@@ -400,6 +475,20 @@ pub(crate) fn soft_limit_expired(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hard_watchdog_accounts_for_the_original_start_and_stops_only_its_search() {
+        let abort = Arc::new(AtomicBool::new(false));
+        let old_start = std::time::Instant::now() - Duration::from_secs(1);
+        let expired = AbortDeadline::starting_at(&abort, Duration::from_millis(500), old_start);
+        assert!(abort.load(Ordering::Relaxed));
+        assert!(expired.finish());
+
+        abort.store(false, Ordering::Relaxed);
+        let pending = AbortDeadline::new(&abort, Duration::from_secs(60));
+        assert!(!pending.finish());
+        assert!(!abort.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn should_abort_reflects_external_abort_before_any_tick() {

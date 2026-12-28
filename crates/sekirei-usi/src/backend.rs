@@ -1,4 +1,4 @@
-use sekirei_core::search::DeferredSoftLimit;
+use sekirei_core::search::{AbortDeadline, DeferredSoftLimit};
 
 use super::*;
 
@@ -120,7 +120,7 @@ pub(crate) fn run_with_abort_deadline<T>(
     limit: Option<Duration>,
     task: impl FnOnce() -> T,
 ) -> T {
-    let _deadline = limit.map(|limit| session::AbortDeadline::new(abort, limit));
+    let _deadline = limit.map(|limit| AbortDeadline::new(abort, limit));
     task()
 }
 
