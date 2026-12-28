@@ -748,6 +748,13 @@ name = "sekirei-types"
 version = "0.5.9"
 
 [[package]]
+name = "sekirei-verify"
+version = "0.5.9"
+dependencies = [
+ "sekirei-core",
+]
+
+[[package]]
 name = "sekirei-wasm"
 version = "0.5.9"
 dependencies = [

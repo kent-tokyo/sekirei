@@ -1,0 +1,14 @@
+[package]
+name = "sekirei-verify"
+version = "0.5.9"
+edition = "2024"
+description = "Exhaustive and differential checks of the Sekirei board primitives"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kent-tokyo/sekirei"
+publish = false
+
+[dependencies]
+sekirei-core = { version = "0.5.9", path = "../sekirei-core" }
+
+[lints.rust]
+missing_docs = "warn"
