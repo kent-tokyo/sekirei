@@ -12,6 +12,7 @@
 //!   --args2 <str>        extra args for engine2
 //!   --games <n>          number of games (default: 100; colors alternate)
 //!   --byoyomi <ms>       byoyomi per move in ms (default: 10000)
+//!   --nodes <n>          fixed node limit per move, without a game clock
 //!   --output <dir>       directory to write USI game records (optional)
 //!   --max-moves <n>      max moves before draw declaration (default: 512)
 //!   --positions <file>   one startpos/raw SFEN per line, with optional legal moves prefix

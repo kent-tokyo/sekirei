@@ -3,8 +3,10 @@
 import importlib.util
 import io
 import os
+import shutil
 import struct
-from contextlib import contextmanager, redirect_stderr
+import subprocess
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import sys
 import tempfile
 import unittest
@@ -153,6 +155,93 @@ class MappedDatasetTest(unittest.TestCase):
             self.assertTrue(all(isinstance(part, np.memmap) for part in records.parts))
             self.assertEqual(batch["score"].tolist(), [22, 10, 20, 11])
 
+    @unittest.skipUnless(shutil.which("zstd"), "requires the zstd executable")
+    def test_compressed_shard_preserves_packed_records_and_checksum(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = os.path.join(tmp, "training.bin")
+            compressed = plain + ".zst"
+            rows = np.zeros(2, dtype=th.REC)
+            rows["score"] = [70, -91]
+            rows["fus"][:] = rows["fthem"][:] = th.PIECE
+            packed = sum(th.PIECE << (slot * 11) for slot in range(th.SLOTS)).to_bytes(53, "little")
+            with open(plain, "wb") as output:
+                output.write(th.BITPACKED_MAGIC + b"".join(row.tobytes()[:6] + packed for row in rows))
+            with open(compressed, "wb") as output:
+                subprocess.run(["zstd", "-q", "-c", plain], check=True, stdout=output)
+            reference = th.MappedRecords([plain], track_contents=True)
+            with patch.object(th, "COMPRESSED_PART_BYTES", 59):
+                loaded = th.MappedRecords([compressed], track_contents=True, compressed_limit=118)
+            self.assertEqual(len(loaded.parts), 2)
+            self.assertEqual(loaded.digests, reference.digests)
+            self.assertEqual(loaded.decoded_bytes, 118)
+            self.assertEqual(loaded.take([1, 0]).tobytes(), reference.take([1, 0]).tobytes())
+            with self.assertRaisesRegex(ValueError, "exceed the memory limit"):
+                th.MappedRecords([compressed], compressed_limit=117)
+            with self.assertRaisesRegex(ValueError, "require --compressed-data-limit-mib"):
+                th.MappedRecords([compressed])
+
+    @unittest.skipUnless(shutil.which("zstd"), "requires the zstd executable")
+    def test_trainer_applies_one_limit_to_train_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shard = os.path.join(tmp, "records.bin.zst")
+            out = os.path.join(tmp, "nn.bin")
+            packed = th.BITPACKED_MAGIC + bytes(9000 * 59)
+            with open(shard, "wb") as output:
+                subprocess.run(["zstd", "-q", "-c"], input=packed, check=True, stdout=output)
+            argv = ["train_halfkp.py", "--data", shard, "--val-data", shard,
+                    "--out", out, "--device", "cpu", "--compressed-data-limit-mib", "1"]
+            with patch.object(sys, "argv", argv), patch.object(th, "Net", side_effect=AssertionError("model allocated")):
+                with self.assertRaisesRegex(ValueError, "exceed the memory limit"):
+                    th.main()
+            self.assertFalse(os.path.exists(out))
+
+    def test_checkpoint_resume_checks_shard_bytes_order_and_validation_split(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second, moved, val = [os.path.join(tmp, name) for name in ("first", "second", "moved", "val")]
+            self.write_records(first, [10, 11])
+            self.write_records(second, [20, 21])
+            self.write_records(moved, [10, 11])
+            self.write_records(val, [33, 34])
+
+            def contract(paths, validation_count=2):
+                train = th.MappedRecords(paths, track_contents=True)
+                validation = th.MappedRecords([val], track_contents=True)
+                return th.data_input_contract(train, validation, validation_count)
+
+            current = contract([first, second])
+            saved = {"data_inputs": current}
+            th.validate_checkpoint_inputs(saved, contract([moved, second]))
+            th.validate_checkpoint_inputs({}, current)  # Existing checkpoints remain readable.
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                th.validate_checkpoint_inputs(saved, contract([second, first]))
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                th.validate_checkpoint_inputs(saved, contract([first, second], validation_count=1))
+            self.write_records(val, [33, 35])
+            with self.assertRaisesRegex(ValueError, "inputs changed"):
+                th.validate_checkpoint_inputs(saved, contract([first, second]))
+
+    def test_trainer_rejects_altered_data_before_allocating_the_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            train, val, checkpoint, out = [os.path.join(tmp, name) for name in ("train", "val", "ckpt", "nn")]
+            self.write_records(train, [10, 11])
+            self.write_records(val, [33, 34])
+            with open(checkpoint, "wb"):
+                pass
+            before = th.data_input_contract(
+                th.MappedRecords([train], track_contents=True),
+                th.MappedRecords([val], track_contents=True),
+                validation_count=2,
+            )
+            self.write_records(train, [10, 12])
+            argv = ["train_halfkp.py", "--data", train, "--val-data", val,
+                    "--ckpt", checkpoint, "--out", out, "--device", "cpu"]
+            with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()), \
+                    patch.object(torch, "load", return_value={"data_inputs": before}), \
+                    patch.object(th, "Net", side_effect=AssertionError("model allocated before input validation")):
+                with self.assertRaisesRegex(ValueError, "inputs changed"):
+                    th.main()
+            self.assertFalse(os.path.exists(out))
+
     def test_rejects_truncated_and_empty_datasets(self):
         with tempfile.TemporaryDirectory() as tmp:
             truncated = os.path.join(tmp, "truncated.bin")
@@ -165,6 +254,62 @@ class MappedDatasetTest(unittest.TestCase):
                 th.MappedRecords([truncated])
             with self.assertRaisesRegex(ValueError, "no records"):
                 th.MappedRecords([empty])
+
+    def test_compact_shard_reconstructs_both_perspectives(self):
+        first = np.zeros(2, dtype=th.REC)
+        first["stm"] = [0, 1]
+        first["score"] = [343, -127]
+        first["res"] = [1, -1]
+        first["kus"] = [76, 12]
+        first["kthem"] = [73, 17]
+        first["fus"][:] = th.PIECE
+        first["fthem"][:] = th.PIECE
+        first["fus"][:, :8] = [[1, 18, 20, 89, 90, 170, 171, 1547],
+                               [39, 47, 49, 88, 172, 569, 1359, 1467]]
+        first["fthem"][:, :8] = [[20, 37, 1, 86, 251, 171, 170, 1386],
+                                 [44, 42, 54, 85, 169, 420, 1250, 1466]]
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy = os.path.join(tmp, "legacy.bin")
+            compact = os.path.join(tmp, "compact.bin")
+            bitpacked = os.path.join(tmp, "bitpacked.bin")
+            first.tofile(legacy)
+            with open(compact, "wb") as stream:
+                stream.write(th.COMPACT_MAGIC)
+                for record in first:
+                    stream.write(record.tobytes()[:82])
+            with open(bitpacked, "wb") as stream:
+                stream.write(th.BITPACKED_MAGIC)
+                for record in first:
+                    packed = sum(int(piece) << (slot * 11) for slot, piece in enumerate(record["fus"]))
+                    stream.write(record.tobytes()[:6] + packed.to_bytes(53, "little"))
+            records = th.MappedRecords([legacy, compact, bitpacked])
+            self.assertEqual(os.path.getsize(compact), 8 + 2 * 82)
+            self.assertEqual(os.path.getsize(bitpacked), 8 + 2 * 59)
+            self.assertEqual(records.take([[5, 0, 3], [2, 1, 4]]).tobytes(), first[[1, 0, 1, 0, 1, 0]].tobytes())
+
+    def test_rejects_truncated_compact_and_invalid_piece(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            compact = os.path.join(tmp, "compact.bin")
+            with open(compact, "wb") as stream:
+                stream.write(th.COMPACT_MAGIC + b"\x00")
+            with self.assertRaisesRegex(ValueError, "multiple of 82"):
+                th.MappedRecords([compact])
+            records = np.zeros(1, dtype=th.COMPACT_REC)
+            records["fus"] = th.PIECE
+            records["fus"][0, 0] = 19
+            with open(compact, "wb") as stream:
+                stream.write(th.COMPACT_MAGIC)
+                records.tofile(stream)
+            with self.assertRaisesRegex(ValueError, "unused piece feature"):
+                th.MappedRecords([compact]).take([0])
+            with open(compact, "wb") as stream:
+                stream.write(th.BITPACKED_MAGIC + b"\x00")
+            with self.assertRaisesRegex(ValueError, "multiple of 59"):
+                th.MappedRecords([compact])
+            with open(compact, "wb") as stream:
+                stream.write(th.BITPACKED_MAGIC + bytes(58) + b"\x04")
+            with self.assertRaisesRegex(ValueError, "padding bits"):
+                th.MappedRecords([compact]).take([0])
 
     def test_affine_permutation_is_deterministic_and_bijective(self):
         ranks = np.arange(997, dtype=np.int64)

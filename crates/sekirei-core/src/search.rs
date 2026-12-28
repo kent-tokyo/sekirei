@@ -76,10 +76,18 @@ pub(crate) fn on_search_stack(test: impl FnOnce() + Send + 'static) {
 mod aspiration;
 mod child_search;
 mod eval_samples;
+#[cfg(feature = "tune")]
+mod probcut_study;
+#[cfg(feature = "tune")]
+mod v2_research;
 pub use eval_samples::{
     MAX_QUIESCENCE_EVAL_SAMPLES, MAX_ROOT_CHILD_EVAL_SAMPLES, QuiescenceEvalSample,
     RootChildEvalSample,
 };
+#[cfg(feature = "tune")]
+pub use probcut_study::{ProbCutOutcome, ProbCutSample};
+#[cfg(feature = "tune")]
+pub use v2_research::V2ResearchSnapshot;
 mod helper_retirement;
 mod heuristics;
 mod late_move;
@@ -146,8 +154,9 @@ pub struct SearchConfig {
     pub max_depth: u32,
     /// Hard time budget; the search aborts as soon as this elapses.
     pub time_limit: Option<Duration>,
-    /// Hard node budget; unlike a wall-clock limit, this is reproducible for
-    /// deterministic single-thread searches.
+    /// Hard node budget for the search. Lazy SMP shares it among workers.
+    /// Unlike a wall-clock limit, this is reproducible for deterministic
+    /// single-thread searches.
     pub node_limit: Option<u64>,
     /// Soft limit: exit after completing a depth if elapsed >= soft_limit and bestmove is stable.
     pub soft_limit: Option<Duration>,
@@ -254,9 +263,10 @@ pub struct MultiPvIteration {
 }
 
 #[derive(Default)]
-struct SearchTraces<'a> {
+struct SearchInvocation<'a> {
     iterations: Option<&'a mut Vec<SearchIteration>>,
     multi_pv: Option<&'a mut Vec<MultiPvIteration>>,
+    budget: Option<Arc<Budget>>,
 }
 
 /// Result for one explicitly requested root move in a diagnostic comparison.

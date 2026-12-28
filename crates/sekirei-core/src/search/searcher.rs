@@ -251,7 +251,14 @@ impl Searcher {
     /// Call [`Self::reset_abort_flag`] before reusing a searcher after an abort.
     pub fn search(&self, board: &mut Board, config: SearchConfig) -> SearchInfo {
         let history = PositionHistory::initial(board.hash());
-        self.search_impl(board, config, None, true, &history, SearchTraces::default())
+        self.search_impl(
+            board,
+            config,
+            None,
+            true,
+            &history,
+            SearchInvocation::default(),
+        )
     }
 
     /// Search a position together with its already-played game history.
@@ -269,7 +276,39 @@ impl Searcher {
             history.entries().last().map(|entry| entry.hash),
             Some(board.hash())
         );
-        self.search_impl(board, config, None, true, history, SearchTraces::default())
+        self.search_impl(
+            board,
+            config,
+            None,
+            true,
+            history,
+            SearchInvocation::default(),
+        )
+    }
+
+    /// A Lazy SMP worker counts its own nodes inside the invocation's cap.
+    pub(crate) fn search_with_history_and_shared_budget(
+        &self,
+        board: &mut Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        parent: &Arc<Budget>,
+    ) -> SearchInfo {
+        let budget = Arc::new(Budget::cooperative_child(
+            parent.clone(),
+            self.external_abort.clone(),
+        ));
+        self.search_impl(
+            board,
+            config,
+            None,
+            true,
+            history,
+            SearchInvocation {
+                budget: Some(budget),
+                ..SearchInvocation::default()
+            },
+        )
     }
 
     /// Run a normal history-aware search and retain each completed iteration.
@@ -294,9 +333,9 @@ impl Searcher {
             None,
             true,
             history,
-            SearchTraces {
+            SearchInvocation {
                 iterations: Some(&mut trace),
-                multi_pv: None,
+                ..SearchInvocation::default()
             },
         );
         (info, trace)
@@ -321,9 +360,9 @@ impl Searcher {
             None,
             true,
             history,
-            SearchTraces {
-                iterations: None,
+            SearchInvocation {
                 multi_pv: Some(&mut trace),
+                ..SearchInvocation::default()
             },
         );
         (info, trace)
@@ -342,7 +381,14 @@ impl Searcher {
             history.entries().last().map(|entry| entry.hash),
             Some(board.hash())
         );
-        self.search_impl(board, config, None, false, history, SearchTraces::default())
+        self.search_impl(
+            board,
+            config,
+            None,
+            false,
+            history,
+            SearchInvocation::default(),
+        )
     }
 
     /// Diagnostic counterpart to [`Self::search_with_history_trace`] with the
@@ -364,9 +410,9 @@ impl Searcher {
             None,
             false,
             history,
-            SearchTraces {
+            SearchInvocation {
                 iterations: Some(&mut trace),
-                multi_pv: None,
+                ..SearchInvocation::default()
             },
         );
         (info, trace)
@@ -387,7 +433,7 @@ impl Searcher {
             None,
             false,
             &history,
-            SearchTraces::default(),
+            SearchInvocation::default(),
         )
     }
 
@@ -442,7 +488,7 @@ impl Searcher {
             Some(root_move),
             true,
             history,
-            SearchTraces::default(),
+            SearchInvocation::default(),
         )
     }
 
@@ -493,6 +539,54 @@ impl Searcher {
             .collect()
     }
 
+    fn search_state(&self, config: SearchConfig) -> Arc<SearchState> {
+        Arc::new(SearchState {
+            tt: self.tt.clone(),
+            budget: Arc::new(Budget::new(
+                config.time_limit,
+                config.node_limit,
+                self.external_abort.clone(),
+            )),
+            killers: KillerTable::new(),
+            history: self.history.clone(),
+            countermoves: self.countermoves.clone(),
+            diagnostics: self.diagnostics.clone(),
+            eval_cache: self.eval_cache.clone(),
+            pruning: self.pruning,
+            retirement: self.retirement.clone(),
+        })
+    }
+
+    /// Measure static evaluation and full-window quiescence from the same
+    /// side to move. Use a dedicated searcher because this clears its tables.
+    /// The return values are static score, completed quiescence score (absent
+    /// on abort), and the nodes spent in quiescence.
+    pub fn probe_quiescence_with_history(
+        &self,
+        board: &mut Board,
+        history: &PositionHistory,
+        nodes: u64,
+    ) -> (i32, Option<i32>, u64) {
+        debug_assert_eq!(
+            history.entries().last().map(|entry| entry.hash),
+            Some(board.hash())
+        );
+        self.clear_tt();
+        let state = self.search_state(SearchConfig {
+            node_limit: Some(nodes),
+            ..SearchConfig::default()
+        });
+        let static_score = evaluate_for_search(&state, board);
+        let history = SearchHistory::root(history);
+        let score = if p::SEARCH_V2() != 0 && p::V2_QS() != 0 {
+            v2::probe_root_quiescence(&state, board, &history)
+        } else {
+            quiescence(&state, board, NEG_INF, POS_INF, 0, 0, None, &history)
+        };
+        let completed = (!state.budget.should_abort()).then_some(score);
+        (static_score, completed, state.budget.nodes())
+    }
+
     pub(super) fn search_impl(
         &self,
         board: &mut Board,
@@ -500,7 +594,7 @@ impl Searcher {
         root_move: Option<Move>,
         root_mate_safety: bool,
         history: &PositionHistory,
-        mut traces: SearchTraces<'_>,
+        mut invocation: SearchInvocation<'_>,
     ) -> SearchInfo {
         // Root ordering belongs to one iterative-deepening invocation. The
         // state is thread-local for a cheap hot path, but Rayon may schedule a
@@ -516,11 +610,13 @@ impl Searcher {
         }
         let state = Arc::new(SearchState {
             tt: self.tt.clone(),
-            budget: Arc::new(Budget::new(
-                config.time_limit,
-                config.node_limit,
-                self.external_abort.clone(),
-            )),
+            budget: invocation.budget.take().unwrap_or_else(|| {
+                Arc::new(Budget::new(
+                    config.time_limit,
+                    config.node_limit,
+                    self.external_abort.clone(),
+                ))
+            }),
             killers: KillerTable::new(),
             history: self.history.clone(),
             countermoves: self.countermoves.clone(),
@@ -561,7 +657,7 @@ impl Searcher {
             if depth > config.max_depth {
                 break;
             }
-            let requested_lines = if root_move.is_some() || traces.multi_pv.is_none() {
+            let requested_lines = if root_move.is_some() || invocation.multi_pv.is_none() {
                 1
             } else {
                 config.multi_pv.max(1)
@@ -649,7 +745,7 @@ impl Searcher {
             let Some((m, score, root_bound)) = primary else {
                 break;
             };
-            if let Some(trace) = traces.multi_pv.as_deref_mut()
+            if let Some(trace) = invocation.multi_pv.as_deref_mut()
                 && !candidates.is_empty()
             {
                 trace.push(MultiPvIteration {
@@ -698,7 +794,7 @@ impl Searcher {
                 false
             };
 
-            if let Some(trace) = traces.iterations.as_deref_mut() {
+            if let Some(trace) = invocation.iterations.as_deref_mut() {
                 let diagnostics = state
                     .diagnostics
                     .as_ref()

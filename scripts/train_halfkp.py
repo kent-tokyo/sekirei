@@ -2,8 +2,10 @@
 """Train a HalfKP 256x2-32-32 network for Sekirei and write it as nn.bin.
 
 PyTorch implementation of the in-house trainer. Training data: records written
-by `halfkp_pack pack` (158 bytes each, features computed by the engine's own
-HalfKP mapping). The exported file is read by Sekirei's `EvalFile` with
+by `halfkp_pack pack` (158 bytes each), `pack-compact` (82 bytes each), or
+`pack-bitpacked` (59 bytes each). Both compact formats have an 8-byte
+file header. All formats use the engine's HalfKP feature mapping.
+The exported file is read by Sekirei's `EvalFile` with
 `FV_SCALE` equal to --fv-scale.
 
 usage:
@@ -41,11 +43,14 @@ copy only the records they use, and deterministic affine permutations generate
 their indices without allocating an all-position shuffle. Python heap use for
 input records and shuffle indices therefore scales with the batch size rather
 than the total dataset size; mapped pages remain reclaimable by the OS.
+Zstandard-compressed dataset shards instead decode into bounded in-memory
+parts. Set --compressed-data-limit-mib to cap their combined decoded size.
 
 Input datasets are never overwritten in place: data, validation and initial
 checkpoint paths are checked against every output by canonical path and inode,
 including symlinks and hardlinks. Network, float-state and resume-checkpoint
-writes use a temporary sibling followed by atomic replacement.
+writes use a temporary sibling followed by atomic replacement. A new resume
+checkpoint records the ordered checksums of the training and validation shards.
 
 When continuing from the previous network on new self-play data, one epoch
 avoids memorising the new games; several epochs lowered the training loss
@@ -53,9 +58,13 @@ while the by-game validation loss rose. The validation loss is a diagnostic,
 not a substitute for a playing-strength gate.
 """
 import argparse, math, os, struct, sys, time
+import hashlib
+from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
+
+from split_gensfen_by_game import open_input
 
 N_KING = 81
 PIECE = 1548
@@ -66,6 +75,16 @@ SLOTS = 38
 
 REC = np.dtype([("stm", "u1"), ("res", "i1"), ("score", "<i2"), ("kus", "u1"),
                 ("kthem", "u1"), ("fus", "<u2", SLOTS), ("fthem", "<u2", SLOTS)])
+COMPACT_MAGIC = b"SKHKP82\x01"
+COMPACT_REC = np.dtype(REC.descr[:-1])
+BITPACKED_MAGIC = b"SKHKP59\x01"
+FEATURE_BITS = 11
+PACKED_PIECE_BYTES = (SLOTS * FEATURE_BITS + 7) // 8
+PACKED_FINAL_BITS = SLOTS * FEATURE_BITS - 8 * (PACKED_PIECE_BYTES - 1)
+BITPACKED_REC = np.dtype([*REC.descr[:-2], ("bits", "u1", PACKED_PIECE_BYTES)])
+PACKED_OFFSETS, PACKED_SHIFTS = np.divmod(np.arange(SLOTS, dtype=np.uint32) * FEATURE_BITS, 8)
+COMPACT_LAYOUTS = {COMPACT_MAGIC: COMPACT_REC, BITPACKED_MAGIC: BITPACKED_REC}
+COMPRESSED_PART_BYTES = 16 * 1024**2
 
 # nn.bin structural hashes, as in sekirei_core::halfkp.
 VERSION = 0x7AF32F16
@@ -182,6 +201,24 @@ def indices(rec):
 HAND_FEATURES = 90             # king-relative indices below this are hand pieces
 
 
+def opposite_piece_indices():
+    """Map a piece feature to the opposing view using halfkp.rs's file numbering."""
+    opposite = np.full(PIECE + 1, -1, dtype=np.int16)
+    opposite[PIECE] = PIECE
+    # Hand count is unchanged, but friend and enemy ranges are exchanged.
+    for friend, enemy in [(1, 20), (39, 44), (49, 54), (59, 64),
+                          (69, 74), (79, 82), (85, 88)]:
+        count = np.arange(enemy - friend - 1)
+        opposite[friend + count] = enemy + count
+        opposite[enemy + count] = friend + count
+    group, square = np.divmod(np.arange(PIECE - HAND_FEATURES), 81)
+    opposite[HAND_FEATURES:PIECE] = HAND_FEATURES + (group ^ 1) * 81 + (80 - square)
+    return opposite
+
+
+OPPOSITE_PIECE = opposite_piece_indices()
+
+
 def _mirror_square(sq):
     """Left-right mirror of a square index (file * 9 + rank), either perspective."""
     return (8 - sq // 9) * 9 + sq % 9
@@ -205,25 +242,99 @@ def mirror_records(rec, flags):
     return out
 
 
-class MappedRecords:
-    """A logical record array backed by separate read-only mmap shards."""
+def unpack_features(packed):
+    if np.any(packed[:, -1] >> PACKED_FINAL_BITS):
+        raise ValueError("nonzero padding bits in bitpacked dataset")
+    data = packed.astype(np.uint32)
+    words = (data[:, PACKED_OFFSETS] | (data[:, PACKED_OFFSETS + 1] << 8)
+             | (data[:, PACKED_OFFSETS + 2] << 16))
+    return ((words >> PACKED_SHIFTS) & ((1 << FEATURE_BITS) - 1)).astype("<u2")
 
-    def __init__(self, paths):
+
+def dataset_layout(prefix, path):
+    layout = COMPACT_LAYOUTS.get(prefix, REC)
+    if layout == REC and prefix.startswith((COMPACT_MAGIC[:-1], BITPACKED_MAGIC[:-1])):
+        raise ValueError(f"invalid or unsupported compact dataset header: {path}")
+    return layout, 0 if layout == REC else len(prefix)
+
+
+def load_compressed_parts(path, max_bytes, track_contents):
+    if max_bytes is None:
+        raise ValueError("compressed datasets require --compressed-data-limit-mib")
+    parts = []
+    used = 0
+    digest = hashlib.sha256() if track_contents else None
+    with open_input(path) as source:
+        prefix = source.read(len(COMPACT_MAGIC))
+        layout, offset = dataset_layout(prefix, path)
+        chunk_size = layout.itemsize * (COMPRESSED_PART_BYTES // layout.itemsize)
+        if digest is not None:
+            digest.update(prefix[:offset])
+        pending = prefix[offset:]
+        while True:
+            limit = min(chunk_size, max_bytes - used + 1)
+            block = pending + source.read(max(0, limit - len(pending)))
+            pending = b""
+            if not block:
+                break
+            if used + len(block) > max_bytes:
+                raise ValueError(f"decoded datasets exceed the memory limit at {path}")
+            if len(block) % layout.itemsize:
+                raise ValueError(f"dataset payload size is not a multiple of {layout.itemsize} bytes: {path}")
+            parts.append(np.frombuffer(block, dtype=layout))
+            used += len(block)
+            if digest is not None:
+                digest.update(block)
+    return parts, used, digest.hexdigest() if digest is not None else None
+
+
+class MappedRecords:
+    """A logical array of read-only mapped or decoded record parts."""
+
+    def __init__(self, paths, track_contents=False, compressed_limit=None):
         if not paths:
             raise ValueError("at least one dataset path is required")
         self.parts = []
+        self.digests = []
+        self.decoded_bytes = 0
         offsets = [0]
         for path in paths:
-            size = os.path.getsize(path)
-            if size % REC.itemsize:
-                raise ValueError(
-                    f"dataset size is not a multiple of {REC.itemsize} bytes: {path}"
-                )
-            count = size // REC.itemsize
-            if count:
-                part = np.memmap(path, dtype=REC, mode="r", shape=(count,))
-                self.parts.append(part)
-                offsets.append(offsets[-1] + count)
+            path = Path(path)
+            if path.suffix == ".zst":
+                limit = None if compressed_limit is None else compressed_limit - self.decoded_bytes
+                parts, size, digest = load_compressed_parts(path, limit, track_contents)
+                self.decoded_bytes += size
+                self.parts.extend(parts)
+                for part in parts:
+                    offsets.append(offsets[-1] + len(part))
+                if track_contents:
+                    self.digests.append(digest)
+                continue
+            with open(path, "rb") as source:
+                magic = source.read(len(COMPACT_MAGIC))
+                initial = os.fstat(source.fileno())
+                size = initial.st_size
+                layout, offset = dataset_layout(magic, path)
+                count, remainder = divmod(size - offset, layout.itemsize)
+                if remainder:
+                    raise ValueError(
+                        f"dataset payload size is not a multiple of {layout.itemsize} bytes: {path}"
+                    )
+                if track_contents:
+                    source.seek(0)
+                    digest = hashlib.sha256()
+                    for block in iter(lambda: source.read(1024 * 1024), b""):
+                        digest.update(block)
+                    current = os.fstat(source.fileno())
+                    if (current.st_size, current.st_mtime_ns, current.st_ctime_ns) != (
+                        size, initial.st_mtime_ns, initial.st_ctime_ns
+                    ):
+                        raise ValueError(f"dataset changed while computing its checksum: {path}")
+                    self.digests.append(digest.hexdigest())
+                if count:
+                    part = np.memmap(source, dtype=layout, offset=offset, mode="r", shape=(count,))
+                    self.parts.append(part)
+                    offsets.append(offsets[-1] + count)
         if offsets[-1] == 0:
             raise ValueError("dataset contains no records")
         self.offsets = np.asarray(offsets, dtype=np.int64)
@@ -245,7 +356,20 @@ class MappedRecords:
         for shard_id in np.unique(shard_ids):
             mask = shard_ids == shard_id
             local = flat[mask] - self.offsets[shard_id]
-            result[mask] = self.parts[int(shard_id)][local]
+            records = self.parts[int(shard_id)][local]
+            if records.dtype == REC:
+                result[mask] = records
+                continue
+            pieces = records["fus"] if records.dtype == COMPACT_REC else unpack_features(records["bits"])
+            if np.any(pieces > PIECE):
+                raise ValueError("piece feature out of range in compact dataset")
+            opposing = OPPOSITE_PIECE[pieces]
+            if np.any(opposing < 0):
+                raise ValueError("unused piece feature in compact dataset")
+            for name in REC.names[:-2]:
+                result[name][mask] = records[name]
+            result["fus"][mask] = pieces
+            result["fthem"][mask] = opposing
         return result.reshape(requested.shape)
 
 
@@ -324,6 +448,19 @@ def validate_checkpoint_order(state, expected):
         return
     if actual != expected:
         raise ValueError(f"checkpoint data-order mismatch: {actual!r} != {expected!r}")
+
+
+def data_input_contract(train, validation, validation_count):
+    return {
+        "train": train.digests,
+        "validation": validation.digests if validation is not train else None,
+        "validation_count": validation_count,
+    }
+
+
+def validate_checkpoint_inputs(state, expected):
+    if "data_inputs" in state and state["data_inputs"] != expected:
+        raise ValueError("checkpoint training or validation inputs changed")
 
 
 def _temporary_sibling(path):
@@ -550,6 +687,8 @@ def main():
     ap.add_argument("--max-train", type=int, default=0, help="use at most this many training positions")
     ap.add_argument("--ckpt-every", type=int, default=200, help="steps between checkpoints")
     ap.add_argument("--log-every", type=int, default=100)
+    ap.add_argument("--compressed-data-limit-mib", type=int,
+                    help="maximum combined decoded size of .zst training and validation inputs")
     ap.add_argument("--half", type=int, default=256, choices=(256, 512),
                     help="feature-transformer width; 512 needs an engine built with --features halfkp_l1_512")
     args = ap.parse_args()
@@ -572,9 +711,15 @@ def main():
         raise ValueError("--max-train must not be negative")
     torch.manual_seed(args.seed)
 
-    train_data = MappedRecords(args.data)
+    limit_mib = args.compressed_data_limit_mib
+    if limit_mib is not None and limit_mib <= 0:
+        ap.error("--compressed-data-limit-mib must be positive")
+    compressed_limit = None if limit_mib is None else limit_mib * 1024**2
+    track_contents = args.ckpt is not None
+    train_data = MappedRecords(args.data, track_contents=track_contents, compressed_limit=compressed_limit)
     if args.val_data:
-        val_data = MappedRecords(args.val_data)
+        remaining = None if compressed_limit is None else compressed_limit - train_data.decoded_bytes
+        val_data = MappedRecords(args.val_data, track_contents=track_contents, compressed_limit=remaining)
         available_train = len(train_data)
         train_count = min(args.max_train or available_train, available_train)
         train_selection = RecordSelection(available_train, 0, train_count, args.seed)
@@ -595,11 +740,22 @@ def main():
         val_selection = RecordSelection(total_positions, 0, n_val, args.seed)
         train_selection = RecordSelection(total_positions, n_val, train_count, args.seed)
     n_val = val_selection.count
+    input_contract = data_input_contract(train_data, val_data, n_val) if track_contents else None
+    decoded = train_data.decoded_bytes + (val_data.decoded_bytes if args.val_data else 0)
+    input_mode = f"{decoded} decoded input bytes" if decoded else "mmap input"
     print(
         f"{total_positions} positions ({train_count} train, {n_val} held out), "
-        f"device {args.device}, mmap input",
+        f"device {args.device}, {input_mode}",
         flush=True,
     )
+    order_contract = data_order_contract(args.seed, args.batch, train_count)
+    if args.mirror:
+        order_contract["mirror"] = True
+    resume_state = None
+    if args.ckpt and os.path.exists(args.ckpt):
+        resume_state = torch.load(args.ckpt, map_location="cpu", weights_only=True)
+        validate_checkpoint_order(resume_state, order_contract)
+        validate_checkpoint_inputs(resume_state, input_contract)
 
     dev = torch.device(args.device)
     net = Net(args.fv_scale, args.fact)
@@ -612,9 +768,6 @@ def main():
     opt = torch.optim.Adam(net.parameters(), lr=args.lr)
     steps_per_epoch = max(1, train_count // args.batch)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch, eta_min=args.lr * 0.05)
-    order_contract = data_order_contract(args.seed, args.batch, train_count)
-    if args.mirror:
-        order_contract["mirror"] = True
 
     def batch_tensors(dataset, selection, ranks, mirror_seed=None):
         idx = np.sort(selection.take(ranks))
@@ -643,13 +796,12 @@ def main():
         return total / count
 
     start_epoch, start_step = 1, 0
-    if args.ckpt and os.path.exists(args.ckpt):
-        state = torch.load(args.ckpt, map_location="cpu", weights_only=True)
-        validate_checkpoint_order(state, order_contract)
-        net.load_state_dict(state["model"])
-        opt.load_state_dict(state["opt"])
-        sched.load_state_dict(state["sched"])
-        start_epoch, start_step = state["epoch"], state["step"]
+    if resume_state is not None:
+        net.load_state_dict(resume_state["model"])
+        opt.load_state_dict(resume_state["opt"])
+        sched.load_state_dict(resume_state["sched"])
+        start_epoch, start_step = resume_state["epoch"], resume_state["step"]
+        del resume_state
         print(f"resumed at epoch {start_epoch} step {start_step}", flush=True)
     else:
         print(f"epoch 0 val_loss {evaluate():.6f}", flush=True)
@@ -658,7 +810,7 @@ def main():
         if args.ckpt:
             atomic_torch_save({"model": net.state_dict(), "opt": opt.state_dict(),
                                "sched": sched.state_dict(), "epoch": epoch, "step": step,
-                               "data_order": order_contract},
+                               "data_order": order_contract, "data_inputs": input_contract},
                               args.ckpt)
 
     t0 = time.time()

@@ -120,6 +120,305 @@ fn threads_and_resume_give_the_same_file() {
 }
 
 #[test]
+fn diagnostics_keep_rows_and_resume_the_sidecar() {
+    let dir = scratch("diagnostics");
+    let options = [
+        "--games",
+        "3",
+        "--depth",
+        "3",
+        "--nodes",
+        "3000",
+        "--max-ply",
+        "50",
+        "--hash-mb",
+        "1",
+    ];
+    let (plain, _) = gensfen(&dir.join("plain.tsv"), &options);
+    let mut diagnostic_options = options.to_vec();
+    diagnostic_options.extend(["--diagnostics-every", "2", "--threads", "2"]);
+    let full = dir.join("full.tsv");
+    let (rows, _) = gensfen(&full, &diagnostic_options);
+    assert!(!plain.is_empty());
+    assert_eq!(plain, rows);
+    let sidecar = dir.join("full.tsv.diagnostics.jsonl");
+    let expected = std::fs::read_to_string(&sidecar).unwrap();
+    assert_eq!(expected.lines().count(), 3);
+    assert!(expected.lines().any(|line| {
+        let game: serde_json::Value = serde_json::from_str(line).unwrap();
+        game["positions"].as_array().unwrap().iter().any(|sample| {
+            sample["quiescence_score"].is_i64()
+                && sample["iterations"].as_array().unwrap().len() >= 2
+        })
+    }));
+
+    // The sidecar is written first and may extend beyond the training rows.
+    std::fs::write(&full, &rows[..rows.len() / 2]).unwrap();
+    diagnostic_options.push("--resume");
+    let (resumed, _) = gensfen(&full, &diagnostic_options);
+    assert_eq!(resumed, rows);
+    assert_eq!(std::fs::read_to_string(sidecar).unwrap(), expected);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn restarts_replay_parent_moves_and_keep_their_identity() {
+    use sekirei_core::sfen::{board_to_sfen, parse_position_cmd_with_history};
+
+    let dir = scratch("restarts");
+    let parent = dir.join("parent.tsv");
+    gensfen(
+        &parent,
+        &[
+            "--games",
+            "4",
+            "--random-plies",
+            "108",
+            "--max-ply",
+            "108",
+            "--hash-mb",
+            "1",
+            "--record-games",
+        ],
+    );
+    let pool = dir.join("parent.tsv.diagnostics.jsonl");
+    let parents: Vec<serde_json::Value> = std::fs::read_to_string(&pool)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let out = dir.join("child.tsv");
+    let options = [
+        "--games",
+        "12",
+        "--depth",
+        "1",
+        "--nodes",
+        "1000",
+        "--seed",
+        "2",
+        "--max-ply",
+        "108",
+        "--hash-mb",
+        "1",
+        "--restart-pool",
+        pool.to_str().unwrap(),
+    ];
+    let (rows, _) = gensfen(&out, &options);
+    let sidecar = dir.join("child.tsv.diagnostics.jsonl");
+    let text = std::fs::read_to_string(&sidecar).unwrap();
+    let mut restarted = 0;
+    for line in text.lines() {
+        let game: serde_json::Value = serde_json::from_str(line).unwrap();
+        let Some(parent_id) = game["parent_source_game_id"].as_str() else {
+            continue;
+        };
+        let parent = parents
+            .iter()
+            .find(|parent| parent["source_game_id"] == parent_id)
+            .unwrap();
+        let ply = game["restart_ply"].as_u64().unwrap() as usize;
+        let parent_moves = parent["moves"].as_array().unwrap();
+        let played = game["moves"].as_array().unwrap();
+        assert!((40..108).contains(&ply));
+        assert_eq!(&parent_moves[..ply], &played[..ply]);
+        let prefix = played[..ply]
+            .iter()
+            .map(|m| m.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let (board, history) =
+            parse_position_cmd_with_history(&format!("startpos moves {prefix}")).unwrap();
+        assert_eq!(history.entries().len(), ply + 1);
+        if let Some(row) = rows.lines().find(|row| {
+            let parts: Vec<_> = row.split('\t').collect();
+            parts[5] == game["source_game_id"].as_str().unwrap()
+                && parts[3].parse::<usize>().unwrap() == ply
+        }) {
+            assert_eq!(board_to_sfen(&board), row.split('\t').next().unwrap());
+        }
+        restarted += 1;
+    }
+    assert!(restarted > 0);
+    let mut resume = options.to_vec();
+    resume.extend(["--threads", "2", "--resume"]);
+    let (resumed, _) = gensfen(&out, &resume);
+    assert_eq!(rows, resumed);
+    assert_eq!(text, std::fs::read_to_string(sidecar).unwrap());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn variable_budget_reports_each_tier_and_excludes_light_rows() {
+    let dir = scratch("variable-budget");
+    let out = dir.join("variable.tsv");
+    let options = [
+        "--games",
+        "4",
+        "--seed",
+        "2",
+        "--depth",
+        "2",
+        "--nodes",
+        "1200",
+        "--max-ply",
+        "40",
+        "--hash-mb",
+        "1",
+        "--variable-nodes",
+    ];
+    let (rows, _) = gensfen(&out, &options);
+    let sidecar = dir.join("variable.tsv.diagnostics.jsonl");
+    let text = std::fs::read_to_string(&sidecar).unwrap();
+    let mut searched = [0; 3];
+    let mut retained = 0;
+    for line in text.lines() {
+        let game: serde_json::Value = serde_json::from_str(line).unwrap();
+        for (i, (name, limit)) in [("light", 200), ("normal", 1200), ("deep", 3600)]
+            .into_iter()
+            .enumerate()
+        {
+            let totals = &game["budgets"][name];
+            let samples = totals["searched"].as_u64().unwrap();
+            searched[i] += samples;
+            assert_eq!(totals["requested_nodes"], samples * limit);
+            assert!(totals["depth_completed"].as_u64().unwrap() <= samples);
+            retained += totals["retained"].as_u64().unwrap();
+        }
+        assert_eq!(game["budgets"]["light"]["retained"], 0);
+        assert_eq!(game["budgets"]["fixed"]["searched"], 0);
+    }
+    assert!(searched.into_iter().all(|count| count > 0));
+    assert_eq!(retained as usize, rows.lines().count());
+    let mut resume = options.to_vec();
+    resume.extend(["--resume", "--threads", "2"]);
+    assert_eq!(gensfen(&out, &resume).0, rows);
+    assert_eq!(std::fs::read_to_string(sidecar).unwrap(), text);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn requested_node_totals_support_the_full_per_position_limit() {
+    let dir = scratch("large-node-cap");
+    let out = dir.join("large.tsv");
+    let limit = u64::MAX.to_string();
+    let options = [
+        "--games",
+        "1",
+        "--depth",
+        "1",
+        "--nodes",
+        &limit,
+        "--max-ply",
+        "12",
+        "--seed",
+        "1",
+        "--hash-mb",
+        "1",
+        "--record-games",
+    ];
+    gensfen(&out, &options);
+    let sidecar = std::fs::read_to_string(dir.join("large.tsv.diagnostics.jsonl")).unwrap();
+    let game: serde_json::Value = serde_json::from_str(sidecar.trim()).unwrap();
+    assert_eq!(game["budgets"]["fixed"]["searched"], 4);
+    let total = 4 * u128::from(u64::MAX);
+    assert!(sidecar.contains(&format!("\"requested_nodes\":{total},")));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn packs_stdin_identically_to_a_file() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let dir = scratch("pack-stdin");
+    let input = dir.join("positions.tsv");
+    let file_output = dir.join("file.bin");
+    let stream_output = dir.join("stream.bin");
+    let (rows, _) = gensfen(
+        &input,
+        &[
+            "--games",
+            "1",
+            "--depth",
+            "1",
+            "--max-ply",
+            "25",
+            "--hash-mb",
+            "1",
+        ],
+    );
+    assert!(!rows.is_empty());
+    run(
+        PACK,
+        &[
+            "pack",
+            file_output.to_str().unwrap(),
+            input.to_str().unwrap(),
+        ],
+    );
+    let mut pack = Command::new(PACK)
+        .args(["pack", stream_output.to_str().unwrap(), "-"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    pack.stdin
+        .take()
+        .unwrap()
+        .write_all(rows.as_bytes())
+        .unwrap();
+    assert!(pack.wait().unwrap().success());
+    assert_eq!(
+        std::fs::read(file_output).unwrap(),
+        std::fs::read(stream_output).unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn empty_training_rows_do_not_erase_an_existing_run_identity() {
+    let dir = scratch("empty-diagnostic-resume");
+    let out = dir.join("games.tsv");
+    let note = dir.join("games.tsv.args");
+    let diagnostics = dir.join("games.tsv.diagnostics.jsonl");
+    let options = ["--games", "2", "--max-ply", "4", "--diagnostics-every", "1"];
+    let (rows, _) = gensfen(&out, &options);
+    assert!(rows.is_empty());
+    let original_options = std::fs::read(&note).unwrap();
+    let original_games = std::fs::read_to_string(&diagnostics).unwrap();
+    assert_eq!(original_games.lines().count(), 2);
+
+    for (extra, reason) in [
+        (vec!["--resume", "--depth", "3"], "options differ"),
+        (vec![], "new training file"),
+    ] {
+        let output = Command::new(GENSFEN)
+            .args(["--out", out.to_str().unwrap()])
+            .args(options)
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8(output.stderr).unwrap().contains(reason));
+        assert_eq!(std::fs::read(&note).unwrap(), original_options);
+        assert_eq!(
+            std::fs::read_to_string(&diagnostics).unwrap(),
+            original_games
+        );
+    }
+
+    let mut resume = options.to_vec();
+    resume.extend(["--resume", "--games", "3"]);
+    let (rows, _) = gensfen(&out, &resume);
+    assert!(rows.is_empty());
+    let games = std::fs::read_to_string(diagnostics).unwrap();
+    assert_eq!(games.lines().count(), 3);
+    assert!(games.starts_with(&original_games));
+    assert_eq!(std::fs::read(note).unwrap(), original_options);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn packs_and_checks_with_a_network() {
     let dir = scratch("pack");
     let weights = dir.join("nn.bin");

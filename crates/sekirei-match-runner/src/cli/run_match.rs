@@ -425,12 +425,17 @@ pub(crate) fn run_match(args: &Args) {
     if !positions.is_empty() {
         println!("Opening positions: {} SFENs", positions.len());
     }
+    if let Some(nodes) = args.nodes_per_move {
+        println!("Node limit per move: {nodes}");
+    }
     if let Some(gpp) = args.games_per_position {
         println!(
             "Mode: cover-all  ({} positions × {gpp} games = {} total)",
             positions.len().max(1),
             positions.len().max(1) * gpp
         );
+    } else if args.nodes_per_move.is_some() {
+        println!("Games: {}", args.games);
     } else {
         let clock = match args.fischer {
             Some((time, inc)) if args.byoyomi_ms > 0 => {
@@ -464,6 +469,7 @@ pub(crate) fn run_match(args: &Args) {
             e1_is_black,
             args.byoyomi_ms,
             args.fischer,
+            args.nodes_per_move,
             args.max_moves,
             args.entering_king_rule,
             start_pos,

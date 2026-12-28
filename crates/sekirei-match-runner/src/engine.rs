@@ -32,6 +32,8 @@ pub struct SearchInfo {
     pub multipv: Option<u32>,
     pub depth: Option<u32>,
     pub nodes: Option<u64>,
+    /// Largest cumulative node count reported in any structured info line.
+    pub max_reported_nodes: Option<u64>,
     pub time_ms: Option<u64>,
     pub nps: Option<u64>,
     pub score_cp: Option<i32>,
@@ -59,6 +61,21 @@ pub struct RootMateSafetyMetrics {
 pub struct GoResult {
     pub bestmove: String,
     pub info: SearchInfo,
+    book_move: bool,
+}
+
+impl GoResult {
+    pub(crate) fn check_node_limit(&self, limit: u64) -> Result<(), String> {
+        match self.info.max_reported_nodes {
+            Some(nodes) if nodes > limit => Err(format!(
+                "engine reported {nodes} nodes, above the requested limit of {limit}"
+            )),
+            None if !self.book_move && !matches!(self.bestmove.as_str(), "win" | "resign") => {
+                Err("engine returned a move without a node count in fixed-node mode".to_string())
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 impl SearchInfo {
@@ -397,6 +414,8 @@ fn wait_for_bestmove(rx: &Receiver<String>, timeout: Duration) -> io::Result<GoR
 
     let mut completed_primary: Option<SearchInfo> = None;
     let mut root_mate_safety = None;
+    let mut max_reported_nodes = None;
+    let mut book_move = false;
     loop {
         let line = recv_line_until(rx, deadline)?;
         if line.starts_with("bestmove") {
@@ -407,10 +426,17 @@ fn wait_for_bestmove(rx: &Receiver<String>, timeout: Duration) -> io::Result<GoR
                 .to_string();
             let mut info = completed_primary.unwrap_or_default();
             info.root_mate_safety = root_mate_safety;
-            return Ok(GoResult { bestmove: mv, info });
+            info.max_reported_nodes = max_reported_nodes;
+            return Ok(GoResult {
+                bestmove: mv,
+                info,
+                book_move,
+            });
         }
         if line.starts_with("info ") {
-            retain_completed_primary(&mut completed_primary, &line);
+            max_reported_nodes =
+                max_reported_nodes.max(retain_completed_primary(&mut completed_primary, &line));
+            book_move |= line == "info string book move";
             if let Some(metrics) = parse_root_mate_safety_metrics(&line) {
                 root_mate_safety = Some(metrics);
             }
@@ -454,12 +480,13 @@ fn parse_root_mate_safety_metrics(line: &str) -> Option<RootMateSafetyMetrics> {
     })
 }
 
-fn retain_completed_primary(slot: &mut Option<SearchInfo>, line: &str) {
-    if let Some(info) = parse_search_info(line)
-        && info.is_completed_primary()
-    {
+fn retain_completed_primary(slot: &mut Option<SearchInfo>, line: &str) -> Option<u64> {
+    let info = parse_search_info(line)?;
+    let nodes = info.nodes;
+    if info.is_completed_primary() {
         *slot = Some(info);
     }
+    nodes
 }
 
 fn parse_search_info(line: &str) -> Option<SearchInfo> {
@@ -1001,6 +1028,40 @@ done
             !info.is_completed_primary(),
             "a bound is not a completed score and must not survive a stop"
         );
+    }
+
+    #[test]
+    fn fixed_node_check_uses_partial_search_totals_without_changing_the_pv() {
+        let (tx, rx) = mpsc::channel();
+        for line in [
+            "info depth 6 score cp 12 nodes 700 pv 7g7f",
+            "info depth 7 score cp 24 lowerbound nodes 900 pv 7g7f",
+            "info string nodes 2000",
+            "bestmove 7g7f",
+        ] {
+            tx.send(line.to_string()).unwrap();
+        }
+        let result = wait_for_bestmove(&rx, Duration::from_secs(1)).unwrap();
+        assert_eq!(result.info.nodes, Some(700));
+        assert_eq!(result.info.max_reported_nodes, Some(900));
+        assert!(result.check_node_limit(900).is_ok());
+        assert!(result.check_node_limit(899).is_err());
+    }
+
+    #[test]
+    fn fixed_node_check_requires_reporting_for_searched_moves() {
+        for (lines, valid) in [
+            (&["bestmove 7g7f"][..], false),
+            (&["info string book move", "bestmove 7g7f"][..], true),
+            (&["bestmove resign"][..], true),
+        ] {
+            let (tx, rx) = mpsc::channel();
+            for line in lines {
+                tx.send(line.to_string()).unwrap();
+            }
+            let result = wait_for_bestmove(&rx, Duration::from_secs(1)).unwrap();
+            assert_eq!(result.check_node_limit(100).is_ok(), valid);
+        }
     }
 
     #[test]

@@ -1071,3 +1071,47 @@ fn tuned_prestart_cap_activation_preserves_fallbacks_and_census() {
         }
     }
 }
+
+#[test]
+fn one_node_limit_covers_every_lazy_smp_worker() {
+    for workers in [1, 2, 4, 8] {
+        on_search_pool(workers, move || {
+            let mut board = Board::startpos();
+            for flags in [LAZY_DEFAULT_FLAGS, LAZY_DEFAULT_FLAGS & !LAZY_PERSISTENT] {
+                let searcher = LazySmpSearcher::with_flags(Tt::new(1), workers, flags);
+                for limit in [0, 1, 7, 1024] {
+                    searcher.reset_abort_flag();
+                    searcher.new_search();
+                    let result = searcher.search(
+                        &board,
+                        SearchConfig {
+                            max_depth: 15,
+                            node_limit: Some(limit),
+                            ..SearchConfig::default()
+                        },
+                    );
+                    assert_eq!(
+                        result.total_nodes, limit,
+                        "{workers} workers, flags {flags}"
+                    );
+                    assert_eq!(result.worker_results.len(), workers);
+                    assert_eq!(
+                        result
+                            .worker_results
+                            .iter()
+                            .map(|worker| worker.nodes)
+                            .sum::<u64>(),
+                        limit,
+                    );
+                    assert_eq!(result.result.abort_reason, "budget");
+                    assert!(
+                        result
+                            .result
+                            .best_move
+                            .is_some_and(|mv| crate::movegen::is_legal_move(&mut board, mv))
+                    );
+                }
+            }
+        });
+    }
+}

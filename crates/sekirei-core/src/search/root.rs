@@ -389,6 +389,10 @@ pub(super) fn root_search_inner_tracked(
     let mut searched_len = 0;
 
     for (i, &m) in ordered.iter().enumerate() {
+        #[cfg(feature = "tune")]
+        let measured_move = state
+            .counters()
+            .map(|observer| (&observer.v2_research, state.budget.nodes()));
         let mover = board.side_to_move;
         // Late quiet root moves get a reduced null-window probe first
         // (ROOT_LMR 1: every late move).
@@ -442,6 +446,10 @@ pub(super) fn root_search_inner_tracked(
         };
         board.undo_move(tok);
 
+        #[cfg(feature = "tune")]
+        if let Some((observer, before)) = measured_move {
+            observer.record_root_move(depth, m, state.budget.nodes().saturating_sub(before));
+        }
         if state.budget.should_abort() {
             break;
         }

@@ -47,7 +47,7 @@ impl Budget {
     ) -> Self {
         Budget {
             nodes: AtomicU64::new(0),
-            abort: AtomicBool::new(false),
+            abort: AtomicBool::new(node_limit == Some(0)),
             external_abort,
             start: Instant::now(),
             time_limit,
@@ -159,34 +159,75 @@ impl Budget {
     }
 
     /// Call once per search node (top of alpha_beta / quiescence / spec_alpha_beta).
-    /// Increments the node count; every 4096 nodes, latches `abort` if the
-    /// deadline has passed. Timed tune-only cooperative batching polls the
+    /// Counts the node without passing the configured node limit. Every 4096
+    /// nodes it checks the deadline. Timed tune-only cooperative batching polls the
     /// shared invocation clock every 512 local nodes and at job completion.
     /// Returns what `should_abort()` would return right after.
     #[inline]
     pub(crate) fn tick(&self) -> bool {
-        let nodes = self.nodes.fetch_add(1, Ordering::Relaxed) + 1;
+        self.tick_reserved().unwrap_or(true)
+    }
+
+    /// `None` means the shared cap rejected this node, so no descendant
+    /// may count it. A reserved node can still request that search stop.
+    #[inline]
+    fn tick_reserved(&self) -> Option<bool> {
+        if let Some(limit) = self.node_limit {
+            return self.tick_limited(limit);
+        }
         if let Some(parent) = &self.parent {
             #[cfg(feature = "tune")]
             if self.batch.is_some() {
+                let nodes = self.nodes.fetch_add(1, Ordering::Relaxed) + 1;
                 if nodes & (COOPERATIVE_BATCH_NODES - 1) == 0 {
                     self.report_batch_prefix(nodes);
                     self.poll_parent_deadline();
                 }
-                return self.should_abort();
+                return Some(self.should_abort());
             }
-            return parent.tick() || self.should_abort();
+            let stopped = parent.tick_reserved()?;
+            self.nodes.fetch_add(1, Ordering::Relaxed);
+            return Some(stopped || self.should_abort());
         }
-        if self.node_limit.is_some_and(|limit| nodes >= limit) {
-            self.abort.store(true, Ordering::Relaxed);
+        let nodes = self.nodes.fetch_add(1, Ordering::Relaxed) + 1;
+        self.poll_deadline(nodes);
+        Some(self.should_abort())
+    }
+
+    #[inline]
+    fn tick_limited(&self, limit: u64) -> Option<bool> {
+        let mut count = self.nodes.load(Ordering::Relaxed);
+        while count < limit {
+            let next = count + 1;
+            match self.nodes.compare_exchange_weak(
+                count,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    if next == limit {
+                        self.abort.store(true, Ordering::Relaxed);
+                        return Some(true);
+                    }
+                    self.poll_deadline(next);
+                    return Some(self.should_abort());
+                }
+                Err(actual) => count = actual,
+            }
         }
+        self.abort.store(true, Ordering::Relaxed);
+        None
+    }
+
+    #[inline]
+    fn poll_deadline(&self, nodes: u64) {
         if nodes & 0xFFF == 0
             && let Some(lim) = self.time_limit
             && self.start.elapsed() >= lim
         {
             self.abort.store(true, Ordering::Relaxed);
         }
-        self.should_abort()
     }
 
     /// Side-effect-free check for loop/re-entry points that must not double-count
@@ -209,6 +250,8 @@ impl Budget {
             "external_stop"
         } else if self.abort.load(Ordering::Relaxed) {
             "budget"
+        } else if let Some(parent) = &self.parent {
+            parent.abort_reason()
         } else {
             "none"
         }
@@ -376,7 +419,48 @@ mod tests {
         assert!(!budget.tick());
         assert!(!budget.tick());
         assert!(budget.tick());
+        assert!(budget.tick());
         assert_eq!(budget.nodes(), 3);
+    }
+
+    #[test]
+    fn zero_node_limit_aborts_before_the_first_node() {
+        let budget = Budget::new(None, Some(0), Arc::new(AtomicBool::new(false)));
+        assert!(budget.should_abort());
+        assert!(budget.tick());
+        assert_eq!(budget.nodes(), 0);
+    }
+
+    #[test]
+    fn concurrent_ticks_stop_counting_at_the_same_node_limit() {
+        const WORKERS: usize = 4;
+        let budget = Budget::new(None, Some(257), Arc::new(AtomicBool::new(false)));
+        let barrier = std::sync::Barrier::new(WORKERS);
+        std::thread::scope(|scope| {
+            for _ in 0..WORKERS {
+                scope.spawn(|| {
+                    barrier.wait();
+                    while !budget.tick() {}
+                });
+            }
+        });
+        assert!(budget.should_abort());
+        assert_eq!(budget.nodes(), 257);
+    }
+
+    #[test]
+    fn only_reserved_nodes_count_in_nested_workers() {
+        let stop = || Arc::new(AtomicBool::new(false));
+        let root = Arc::new(Budget::new(None, Some(1), stop()));
+        let worker = Arc::new(Budget::cooperative_child(root.clone(), stop()));
+        let helper = Budget::cooperative_child(worker.clone(), stop());
+        let sibling = Budget::cooperative_child(root.clone(), stop());
+
+        assert!(helper.tick());
+        assert!(helper.tick());
+        assert!(sibling.tick());
+        assert_eq!((root.nodes(), worker.nodes(), helper.nodes()), (1, 1, 1));
+        assert_eq!(sibling.nodes(), 0);
     }
 
     #[test]

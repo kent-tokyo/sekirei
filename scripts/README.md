@@ -56,6 +56,7 @@ move quality, and playing strength require different evidence.
 | How do selected NNUE moves compare? | `compare_selected_nnue_moves.py`, `classify_selected_move_outcomes.py`, `nnue_screen_robustness.py` |
 | What happens along a tactical line? | `run_tactical_line_diagnostic.py` |
 | Where does search spend work? | `run_q26_search_profile.py`, `q21_same_time_profile.py`, `q21_residual_ablation.py` |
+| Do LMR parameters change reduced searches at equal node budgets? | `cut_profile` example with `--nodes=N`, an r6 evaluator and a `tune` build |
 | Can a source-identical PGO build help? | `build_pgo_lane.py` |
 | Build faster engines for match play (PGO + fat LTO) | `build_pgo.py` |
 
@@ -84,6 +85,7 @@ Lower validation loss alone does not qualify a weight.
 |---|---|
 | New diagnostic positions | `generate_search_diagnostic.py` |
 | Whole-game dataset split | `split_gensfen_by_game.py` |
+| Self-play diagnostics by ply, check and move type | `summarize_gensfen_diagnostics.py` |
 | Frozen opening corpora | `freeze_yardstick_openings.py` (standard test), `freeze_material_gate_openings.py`, `freeze_balanced_gate_openings.py` |
 | Reserved-root exclusions | `export_opening_identity_exclusions.py`, `stream_opening_exclusions.py` |
 | Training and bounded pilot | `train_halfkp.py`, `run_halfkp_pilot.py` |
@@ -91,6 +93,121 @@ Lower validation loss alone does not qualify a weight.
 | Integer parameters and reference scores | `compare_halfkp_parameters.py`, `check_halfkp_oracle.py` |
 | Raw gate evidence | `export_nnue_gate_evidence.py` |
 | Completed paired-match analysis | `analyze_paired_openings.py` |
+
+For an r9 diagnostic pilot, provide the weight explicitly, use a new output
+file, and choose a sampling interval. The six-column training rows retain
+their usual format.
+
+```sh
+target/release/gensfen --out /path/to/pilot.tsv --games 1000 \
+  --eval "$R9" --fv-scale 24 --depth 8 --nodes 12000 --random-plies 8 \
+  --max-ply 256 --hash-mb 16 --diagnostics-every 4
+python3 scripts/summarize_gensfen_diagnostics.py /path/to/pilot.tsv.diagnostics.jsonl
+```
+
+The sidecar reports scores from the current player's perspective. The
+quiescence probe starts with fresh search tables and has its own 12,000-node
+limit. A probe that stops at the limit yields a null score. The summary
+uses exact completed iterations for score and best-move comparisons.
+It counts duplicate positions ignoring the move number in SFEN.
+
+Run the pilot with `--record-games` to replay sampled positions with history.
+Compare the top tenth of the static-to-search or static-to-quiescence gaps
+with a random control matched by phase, check, drop and retention. Each
+report counts only pairs in which both searches complete a deeper iteration.
+
+```sh
+python3 scripts/recheck_gensfen_diagnostics.py /path/to/pilot.tsv.diagnostics.jsonl \
+  --metric search --engine target/release/sekirei --eval-file "$R9" > search-gaps.json
+python3 scripts/recheck_gensfen_diagnostics.py /path/to/pilot.tsv.diagnostics.jsonl \
+  --metric quiescence --engine target/release/sekirei --eval-file "$R9" > quiescence-gaps.json
+```
+
+
+For the restart experiment, add `--record-games` to the pilot. This saves the
+legal move prefix for each sampled position. Supply the resulting sidecar
+through `gensfen --restart-pool` to generate the randomized restart arm.
+To prepare the regret-ranked and matched random pools, pass plain or
+`.zst` sidecars to the selection script:
+
+```sh
+python3 scripts/select_gensfen_restarts.py /path/to/pilot.tsv.diagnostics.jsonl \
+  --engine target/release/sekirei --eval-file "$R9" --out-dir /path/to/restart-pools
+```
+
+Use the same `--restart-pool` in both arms. Pass the corresponding
+`priority.jsonl` or `control.jsonl` to `--focus-pool`. The selected pool
+supplies 6% middle-game and 4% late-game starts in each arm. Pass the child
+sidecars to the split script through repeated `--lineage` options. For large
+inputs, pass `--spill-dir /path/to/scratch` to store the shared-position index
+in SQLite. The splitter streams rows in both modes and preserves whole
+game and parent groups.
+
+For large runs, the splitter reads and writes `.zst` files if `zstd` is on
+`PATH`. This keeps the split files compressed on disk. Stream a partition
+into the HalfKP packer and publish its packed file only once both programs
+finish successfully:
+
+```sh
+set -o pipefail
+(zstd -dc train.tsv.zst | target/release/halfkp_pack pack train.bin.partial -) &&
+  mv train.bin.partial train.bin
+```
+
+For a space-constrained HalfKP training run, use `pack-compact` in place of
+`pack`. The 82-byte records use 48% less space than the 158-byte records.
+`train_halfkp.py` recognizes both formats and reconstructs the same two
+perspectives per batch. Existing packed data can be used in the same run.
+
+
+For the variable-budget comparison, run the same generator and teacher twice
+with `--nodes 12000`. Use `--record-games` in the fixed arm and
+`--variable-nodes` in the other. Both write the per-game budget totals. The
+variable arm requests 2,000, 12,000 or 36,000 nodes with probabilities 70%,
+20% and 10%, respectively, and emits labels from the two deeper tiers.
+The report's node counts cover the primary move search.
+
+Record user plus system CPU time for each arm, then run
+`summarize_gensfen_diagnostics.py DATA.diagnostics.jsonl --training-rows DATA --cpu-seconds SECONDS`.
+The report includes actual and requested nodes, depth cap completion, starts
+by phase and selection method, distinct restart parents, and distinct
+training rows per CPU second. Include the cost of generating the restart
+pool and rechecking candidates when calculating CPU seconds for a restart
+arm. For large training inputs, pass `--spill-dir /path/to/scratch` to keep
+the position index on disk. It uses the same 128-bit position digests as the
+game splitter. When running on a disk with little free space, pass the total
+number of input rows as `--training-row-count N` instead. This uses NumPy to
+sort the same digests in 16 bytes of RAM per row plus a bounded comparison
+buffer. It checks the supplied row count and requires no scratch database.
+Compare weights trained using equal
+generation CPU budgets and the same training recipe before adopting the
+schedule.
+
+`run_gensfen_cpu_budget.py` makes one arm of a CPU-matched comparison. Use
+the same `--cpu-seconds` budget, evaluator, seed and search settings for each
+arm. Pass the earlier source-generation or recheck measurement JSON through
+`--charge` whenever its `cpu_seconds` belongs to that arm. The script uses a
+bounded number of games per chunk and records the actual CPU spent, including
+compression. The last chunk can exceed the requested budget. Compare actual
+`total_cpu_seconds` from `summary.json` along with the training outcomes.
+
+```sh
+python3 scripts/run_gensfen_cpu_budget.py --generator target/release/gensfen \
+  --eval-file "$R9" --seed 1200001 --cpu-seconds "$CPU_SECONDS" --output fixed
+```
+
+Add `--restart-pool` and `--focus-pool` for restart arms, or
+`--variable-nodes` for the variable-budget arm. Each completed `chunk-*`
+directory supplies compressed `rows.tsv.zst` and `games.jsonl.zst` files
+for the splitter. With the same settings, `--resume` continues after a
+completed chunk and verifies its saved files. Use `--stop-file` for a
+cooperative stop. If generation stops after a chunk's receipt was written,
+resume verifies and commits that chunk without playing its games again.
+When an observed failure leaves a CPU receipt, resume preserves the attempt
+and charges the spent CPU time before continuing. A pending chunk without
+either receipt requires inspection because its CPU cost is unknown.
+
+
 
 For JSONL ingestion without training:
 
@@ -146,6 +263,22 @@ settings and pair noise. To pause a run, create its stop file and let
 in-flight pairs finish. Remove the stop file before resuming with the same
 command. The optimizer's displayed W/D/L describes its perturbation pairs.
 Test the resulting settings using the [standard SPRT](../docs/strength_testing.md).
+
+After both tuning runs finish, the comparison driver runs that standard
+SPRT for each distinct proposal against the engine defaults. If both distinct
+proposals pass, it runs a third standard test with BSPSA against SPSA. It
+writes the decision to `comparison.json` and leaves all defaults untouched.
+
+```sh
+python3 scripts/judge_spsa_candidates.py --bspsa bspsa-lmr.json --spsa spsa-lmr.json \
+  --engine target/release/sekirei --match target/release/sekirei-match \
+  --eval-file "$R6" --concurrency 3 --out-dir /path/to/lmr-sprt
+```
+
+Restart with the same command for a cut-off run. The driver reuses completed
+verdicts under unchanged conditions and resumes interrupted stages through
+the existing SPRT runner.
+
 
 
 Set the CSA client's cumulative limit with `--loop --max-games N` and retain

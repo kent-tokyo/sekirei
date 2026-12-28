@@ -1,0 +1,197 @@
+name: Denryu 7 rehearsal
+
+on:
+  workflow_dispatch:
+    inputs:
+      ponder:
+        description: Exercise search reuse after a matched reply
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - .github/workflows/denryu7-rehearsal.yml
+
+permissions:
+  contents: read
+
+jobs:
+  match:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      RUSTFLAGS: ""
+      WEIGHTS_SHA256: 634bdf527e7306045c8278df1d5311777561dfb09c1ebe6829ff3f4d883cc469
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # This revision can continue pondering after a matched reply. The ref is
+          # fixed: a dispatch input would run arbitrary code with main's cache.
+          ref: 3016b0537dd7c963079ec612d429d2058607c476
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # Referee with the official four-ply opening and draw scoring.
+          ref: 5cf6b2040c3c4ecd5b28250d6e9493b8a17e51e6
+          path: referee
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Prepare the CSA client and referee
+        run: |
+          python3 -m venv "$RUNNER_TEMP/csa-venv"
+          "$RUNNER_TEMP/csa-venv/bin/pip" install cshogi==1.3.3
+          echo "$RUNNER_TEMP/csa-venv/bin" >> "$GITHUB_PATH"
+          (
+            cd candidate
+            GIT_COMMIT="$(git rev-parse HEAD)" cargo build --release --locked -p sekirei-csa
+          )
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/r6.bin.xz" \
+            https://github.com/kent-tokyo/sekirei/releases/download/v0.5.0/sekirei-halfkp-r6-v0.5.0.bin.xz
+          xz --decompress "$RUNNER_TEMP/r6.bin.xz"
+          echo "$WEIGHTS_SHA256  $RUNNER_TEMP/r6.bin" | sha256sum --check
+
+      - name: Play and verify a pair at full clocks
+        timeout-minutes: 85
+        env:
+          CSA_PASSWORD: local
+          PONDER: ${{ github.event_name == 'pull_request' || inputs.ponder }}
+        run: |
+          out="$RUNNER_TEMP/denryu7"
+          mkdir -p "$out"
+          git -C referee rev-parse HEAD > "$out/referee-commit.txt"
+          git -C candidate rev-parse HEAD > "$out/client-commit.txt"
+          export SEKIREI_CSA="$PWD/candidate/target/release/sekirei-csa"
+          sha256sum "$SEKIREI_CSA" "$RUNNER_TEMP/r6.bin" > "$out/sha256.txt"
+          uname -sm > "$out/runner.txt"
+
+          cleanup() {
+            local pid
+            for pid in $(jobs -pr); do
+              kill "$pid" 2>/dev/null || true
+            done
+          }
+          trap cleanup EXIT
+          port=4081
+          python referee/scripts/local_csa_server.py --port "$port" --games 2 --denryu7 \
+            --output "$out/referee" > "$out/referee.log" 2>&1 &
+          referee=$!
+
+          ponder_args=()
+          if [[ "$PONDER" == true ]]; then
+            ponder_args+=(--ponder)
+          fi
+
+          clients=()
+          for user in sekirei-a sekirei-b; do
+            scripts/run_tournament_client.sh "$out/$user" \
+              --server 127.0.0.1 --port "$port" --user "$user" \
+              --weights "$RUNNER_TEMP/r6.bin" --threads 1 --hash 64 --max-games 2 "${ponder_args[@]}" \
+              --status-file "$out/$user-status.json" > "$out/$user-console.log" 2>&1 &
+            clients+=("$!")
+          done
+          wait "$referee"
+          for client in "${clients[@]}"; do
+            for _ in {1..150}; do
+              if ! kill -0 "$client" 2>/dev/null; then
+                break
+              fi
+              sleep 0.1
+            done
+            if kill -0 "$client" 2>/dev/null; then
+              echo "Client $client did not exit after the referee ended the game" >&2
+              exit 1
+            fi
+            wait "$client"
+          done
+
+          python - "$out" "$PONDER" <<'PY'
+          import json
+          import re
+          from pathlib import Path
+          import sys
+
+          out = Path(sys.argv[1])
+          ponder = sys.argv[2] == "true"
+          referee = out / "referee"
+          summary = json.loads((referee / "summary.json").read_text())
+          assert summary["preset"] == "denryu7", summary
+          assert (summary["black_total"], summary["white_total"]) == (180, 600), summary
+          assert (summary["increment"], summary["max_moves"]) == (2, 512), summary
+          assert summary["cshogi_version"] == "1.3.3", summary
+          assert summary["failures"] == 0, summary
+          assert summary["clock_adjustment_plies"] == 4, summary
+          first, second = summary["games"]
+          assert (first["black"], first["white"]) == ("sekirei-a", "sekirei-b"), first
+          assert (second["black"], second["white"]) == ("sekirei-b", "sekirei-a"), second
+          move_pattern = re.compile(r"^([+-]\d{4}[A-Z]{2})(?:,|\n)T(\d+)$", re.MULTILINE)
+          opening = [("+5958OU", "422"), ("-5152OU", "2"), ("+5859OU", "2"), ("-5251OU", "2")]
+          scores = {
+              "draw": {"black": 0.4, "white": 0.6},
+              "black": {"black": 1.0, "white": 0.0},
+              "white": {"black": 0.0, "white": 1.0},
+          }
+
+          referee_records = {}
+          black_by_game = {}
+          for game in (first, second):
+              game_id = game["game_id"]
+              assert 4 < game["plies"] <= summary["max_moves"], game
+              assert not game["protocol_violations"], game
+              assert game["reason"] in {
+                  "#RESIGN", "#JISHOGI", "#SENNICHITE", "#OUTE_SENNICHITE", "#MAX_MOVES",
+              }, game
+              assert game["points"] == scores[game["result"]], game
+              moves = move_pattern.findall((referee / f"{game_id}.csa").read_text())
+              assert len(moves) == game["plies"] and moves[:4] == opening, game
+              referee_records[game_id] = moves
+              black_by_game[game_id] = game["black"]
+          assert len(referee_records) == 2
+
+          ponder_reuse = {}
+          for name in ("sekirei-a", "sekirei-b"):
+              client = out / name
+              status = json.loads((out / f"{name}-status.json").read_text())
+              assert status["completed_attempts"] == 2, status
+              assert status["terminal_stop_reason"] == "max_games_reached", status
+              manifest_path, = client.glob("run-manifest-*.json")
+              manifest = json.loads(manifest_path.read_text())
+              assert manifest["evaluation"] == "nnue" and manifest["weights"]["active"], manifest
+              assert (manifest["threads"], manifest["hash_mb"], manifest["fv_scale"]) == (1, 64, 24)
+              assert manifest["ponder"] == ("enabled" if ponder else "disabled"), manifest
+              records = {}
+              for record in (client / "records").glob("game_*.csa"):
+                  text = record.read_text()
+                  game_id, = re.findall(r"^\$EVENT:(.+)$", text, re.MULTILINE)
+                  assert game_id not in records, record
+                  color = "+" if black_by_game[game_id] == name else "-"
+                  assert f"N{color}{name}" in text.splitlines(), record
+                  records[game_id] = move_pattern.findall(text)
+              assert records == referee_records, name
+              log = (client / "client.log").read_text()
+              _, *games = re.split(r"^\[csa\] << START:(.+)$", log, flags=re.MULTILINE)
+              assert games[::2] == [first["game_id"], second["game_id"]], name
+              reuse = "[csa] used the ponder search for the matched reply"
+              ponder_reuse[name] = {
+                  game_id: {
+                      "color": "black" if black_by_game[game_id] == name else "white",
+                      "reused_searches": lines.splitlines().count(reuse),
+                  }
+                  for game_id, lines in zip(games[::2], games[1::2], strict=True)
+              }
+          (out / "ponder-reuse.json").write_text(json.dumps(ponder_reuse, indent=2) + "\n")
+          for games in ponder_reuse.values():
+              assert all((game["reused_searches"] > 0) == ponder for game in games.values()), ponder_reuse
+          print(json.dumps(summary["games"], ensure_ascii=False))
+          PY
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: denryu7-rehearsal
+          path: ${{ runner.temp }}/denryu7/
+          retention-days: 30

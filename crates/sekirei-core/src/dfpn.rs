@@ -13,6 +13,7 @@ use crate::color::Color;
 use crate::movegen::generate_legal_moves;
 use crate::movegen::{MoveBuffer, is_in_check};
 use crate::mv::Move;
+use crate::sfen::PositionHistory;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -97,7 +98,7 @@ struct SearchState<'a> {
 impl DfpnSolver {
     /// Search whether the side to move can force checkmate.
     pub fn solve(&self, board: &Board, config: DfpnConfig) -> DfpnResult {
-        self.solve_internal(board, config, None)
+        self.solve_internal(board, config, None, None)
     }
 
     /// Search with cooperative cancellation for an owning controller thread.
@@ -110,7 +111,31 @@ impl DfpnSolver {
         config: DfpnConfig,
         abort_signal: &AtomicBool,
     ) -> DfpnResult {
-        self.solve_internal(board, config, Some(abort_signal))
+        self.solve_internal(board, config, Some(abort_signal), None)
+    }
+
+    /// Prove checkmate while respecting the game and search-path history.
+    ///
+    /// A fourfold repetition ends that branch before it can prove checkmate.
+    /// A disproof describes checkmate within the requested search boundary.
+    /// Use the history from the supplied position, including its last hash.
+    pub fn solve_with_history_and_abort(
+        &self,
+        board: &Board,
+        config: DfpnConfig,
+        history: &PositionHistory,
+        abort_signal: &AtomicBool,
+    ) -> DfpnResult {
+        if history.entries().last().map(|entry| entry.hash) != Some(board.hash()) {
+            return DfpnResult {
+                outcome: DfpnOutcome::Unknown,
+                nodes: 0,
+                aborted: abort_signal.load(Ordering::Relaxed),
+                best_move: None,
+                cache_hits: 0,
+            };
+        }
+        self.solve_internal(board, config, Some(abort_signal), Some(history))
     }
 
     fn solve_internal(
@@ -118,6 +143,7 @@ impl DfpnSolver {
         board: &Board,
         config: DfpnConfig,
         abort_signal: Option<&AtomicBool>,
+        history: Option<&PositionHistory>,
     ) -> DfpnResult {
         let attacker = board.side_to_move;
         let mut state = SearchState {
@@ -130,7 +156,7 @@ impl DfpnSolver {
             thresholded: false,
             abort_signal,
         };
-        let mut numbers = solve_node(board, config.max_depth, &mut state);
+        let mut numbers = solve_node(board, config.max_depth, &mut state, history);
         if config.re_search_on_threshold && state.thresholded && !state.aborted {
             let mut retry_config = config;
             retry_config.proof_threshold = INF;
@@ -146,7 +172,7 @@ impl DfpnSolver {
                 thresholded: false,
                 abort_signal,
             };
-            numbers = solve_node(board, retry_config.max_depth, &mut retry_state);
+            numbers = solve_node(board, retry_config.max_depth, &mut retry_state, history);
             state.nodes = state.nodes.saturating_add(retry_state.nodes);
             state.aborted = retry_state.aborted;
             state.cache_hits = state.cache_hits.saturating_add(retry_state.cache_hits);
@@ -171,7 +197,12 @@ impl DfpnSolver {
     }
 }
 
-fn solve_node(board: &Board, depth_left: u16, state: &mut SearchState<'_>) -> Numbers {
+fn solve_node(
+    board: &Board,
+    depth_left: u16,
+    state: &mut SearchState<'_>,
+    history: Option<&PositionHistory>,
+) -> Numbers {
     if state
         .abort_signal
         .is_some_and(|signal| signal.load(Ordering::Relaxed))
@@ -194,11 +225,23 @@ fn solve_node(board: &Board, depth_left: u16, state: &mut SearchState<'_>) -> Nu
         };
     }
     let cache_key = (board.hash(), depth_left);
-    if let Some(&numbers) = state.cache.get(&cache_key) {
+    // A board/depth key has no repetition context. It is usable only in
+    // the existing standalone search that was called without game history.
+    if history.is_none()
+        && let Some(&numbers) = state.cache.get(&cache_key)
+    {
         state.cache_hits += 1;
         return numbers;
     }
     state.nodes += 1;
+    if history.is_some_and(|line| line.outcome_at_current_position().is_some()) {
+        return Numbers {
+            proof: INF,
+            disproof: 0,
+            first_move: None,
+            complete: true,
+        };
+    }
 
     let mut probe = board.clone();
     let moves = MoveBuffer::legal(&mut probe);
@@ -220,7 +263,9 @@ fn solve_node(board: &Board, depth_left: u16, state: &mut SearchState<'_>) -> Nu
                 complete: true,
             }
         };
-        state.cache.insert(cache_key, numbers);
+        if history.is_none() {
+            state.cache.insert(cache_key, numbers);
+        }
         return numbers;
     }
     if depth_left == 0 {
@@ -230,7 +275,9 @@ fn solve_node(board: &Board, depth_left: u16, state: &mut SearchState<'_>) -> Nu
             first_move: None,
             complete: false,
         };
-        state.cache.insert(cache_key, numbers);
+        if history.is_none() {
+            state.cache.insert(cache_key, numbers);
+        }
         return numbers;
     }
 
@@ -252,10 +299,19 @@ fn solve_node(board: &Board, depth_left: u16, state: &mut SearchState<'_>) -> Nu
     };
 
     let mut complete = true;
+    let mut searched = 0;
     for &mv in moves.as_slice() {
         let mut child = board.clone();
         child.do_move_for_search(mv);
-        let numbers = solve_node(&child, depth_left - 1, state);
+        let child_history = history.map(|line| {
+            line.after_move(
+                child.hash(),
+                board.side_to_move,
+                is_in_check(&child, child.side_to_move),
+            )
+        });
+        let numbers = solve_node(&child, depth_left - 1, state, child_history.as_ref());
+        searched += 1;
         if is_or {
             if numbers.proof < aggregate.proof {
                 aggregate.proof = numbers.proof;
@@ -274,6 +330,11 @@ fn solve_node(board: &Board, depth_left: u16, state: &mut SearchState<'_>) -> Nu
             complete = false;
             break;
         }
+        if history.is_some()
+            && ((is_or && aggregate.proof == 0) || (!is_or && aggregate.disproof == 0))
+        {
+            break;
+        }
         if threshold_reached(aggregate.proof, state.config.proof_threshold)
             || threshold_reached(aggregate.disproof, state.config.disproof_threshold)
         {
@@ -282,8 +343,18 @@ fn solve_node(board: &Board, depth_left: u16, state: &mut SearchState<'_>) -> Nu
             break;
         }
     }
+    // The empty sum is zero initially. A partial sum over defensive moves
+    // cannot prove mate, and a partial sum over attacking moves cannot
+    // disprove it. An already decisive minimum remains valid.
+    if searched < moves.len() {
+        if is_or {
+            aggregate.disproof = aggregate.disproof.max(1);
+        } else {
+            aggregate.proof = aggregate.proof.max(1);
+        }
+    }
     aggregate.complete = complete || aggregate.proof == 0 || aggregate.disproof == 0;
-    if aggregate.complete {
+    if aggregate.complete && history.is_none() {
         state.cache.insert(cache_key, aggregate);
     }
     aggregate
@@ -322,6 +393,86 @@ mod tests {
         assert!(generate_legal_moves(&mut after).is_empty());
         assert!(is_in_check(&after, after.side_to_move));
         assert_eq!(result.cache_hits, 0);
+    }
+
+    #[test]
+    fn history_search_still_proves_mate_outside_repetition() {
+        let board = Board::from_sfen(MATE_IN_1).unwrap();
+        let history = PositionHistory::initial(board.hash());
+        let abort = AtomicBool::new(false);
+        let result = DfpnSolver.solve_with_history_and_abort(
+            &board,
+            DfpnConfig {
+                max_depth: 1,
+                node_limit: 1_000,
+                ..DfpnConfig::default()
+            },
+            &history,
+            &abort,
+        );
+        assert_eq!(result.outcome, DfpnOutcome::Proven);
+        let mut after = board.clone();
+        after.do_move_for_search(result.best_move.unwrap());
+        assert!(generate_legal_moves(&mut after).is_empty());
+        assert_eq!(result.cache_hits, 0);
+    }
+
+    #[test]
+    fn history_search_stops_at_legal_fourfold_repetition() {
+        use crate::sfen::parse_position_cmd_with_history;
+
+        for (sfen, cycle) in [
+            (
+                "k8/9/4g4/9/9/9/4G4/9/8K b - 1",
+                ["5g5f", "5c5d", "5f5g", "5d5c"],
+            ),
+            (
+                "4k4/4R4/9/9/9/9/9/9/8K w - 1",
+                ["5a4a", "5b4b", "4a5a", "4b5b"],
+            ),
+        ] {
+            let moves = cycle.join(" ");
+            let input = format!("sfen {sfen} moves {moves} {moves} {moves}");
+            let (board, history) = parse_position_cmd_with_history(&input).unwrap();
+            assert!(history.outcome_at_current_position().is_some());
+            let abort = AtomicBool::new(false);
+            let result = DfpnSolver.solve_with_history_and_abort(
+                &board,
+                DfpnConfig::default(),
+                &history,
+                &abort,
+            );
+            assert_eq!(result.outcome, DfpnOutcome::Disproven);
+            assert_eq!(result.nodes, 1);
+            assert_eq!(result.best_move, None);
+            assert_eq!(history.entries().len(), 13);
+        }
+    }
+
+    #[test]
+    fn selective_boundary_cannot_disprove_unsearched_attacking_moves() {
+        let mut board = Board::startpos();
+        let moves = MoveBuffer::legal(&mut board);
+        assert!(moves.len() > 1);
+        let token = board.do_move_for_search(moves.as_slice()[0]);
+        let child_hash = board.hash();
+        board.undo_move_for_search(token);
+        let mut history = PositionHistory::initial(child_hash);
+        history.push_after_move(child_hash, Color::Black, false);
+        history.push_after_move(child_hash, Color::Black, false);
+        history.push_after_move(board.hash(), Color::White, false);
+        let result = DfpnSolver.solve_with_history_and_abort(
+            &board,
+            DfpnConfig {
+                max_depth: 1,
+                proof_threshold: 1,
+                ..DfpnConfig::default()
+            },
+            &history,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(result.nodes, 2);
+        assert_eq!(result.outcome, DfpnOutcome::Unknown);
     }
 
     #[test]

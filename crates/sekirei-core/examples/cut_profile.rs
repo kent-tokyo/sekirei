@@ -1,15 +1,15 @@
 //! Move-ordering profile: where the beta cutoffs of the main search fall in
-//! the move order, for fixed-depth searches of a position list.
+//! the move order, for fixed-depth or fixed-node searches of a position list.
 //!
 //! ```text
-//! cut_profile <nn.bin|none> <positions.txt> [count] [depth] [fv_scale] [NAME=value ...] [--json]
+//! cut_profile <nn.bin|none> <positions.txt> [count] [depth] [fv_scale] [NAME=value ...] [--nodes=N] [--json]
 //! ```
 //!
 //! Pass `none` as the evaluator to profile the material-only search without
 //! reading an NNUE owned by another experiment. `positions.txt` holds USI
 //! `position ...` lines. Every position gets one
-//! fresh single-thread search to `depth`. `NAME=value` sets search parameters
-//! (tune builds). Prints the share of cutoffs by the position of the cutoff
+//! fresh single-thread search to `depth` or the optional node cap. `NAME=value`
+//! sets search parameters (tune builds). Prints the share of cutoffs by the position of the cutoff
 //! move (quiet and other cutoff moves), fail-low nodes and total nodes.
 //! A build with the tune feature also counts the first pruning reason for
 //! each rejected move in the V2 move loop. Diagnostics only.
@@ -19,16 +19,25 @@ use sekirei_core::nnue::load_evaluator;
 use sekirei_core::search::{CUT_BUCKETS, SearchConfig, SearchDiagnostics, Searcher, params};
 use sekirei_core::sfen::{move_to_usi, parse_position_cmd_with_history};
 use sekirei_core::tt::Tt;
+use std::num::NonZeroU64;
 use std::path::Path;
 use std::sync::Arc;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let json = args.iter().any(|arg| arg == "--json");
-    args.retain(|arg| arg != "--json");
+    let mut node_limit = None;
+    args.retain(|arg| {
+        if let Some(nodes) = arg.strip_prefix("--nodes=") {
+            assert!(node_limit.is_none(), "only one --nodes limit is allowed");
+            node_limit = Some(nodes.parse::<NonZeroU64>().expect("positive --nodes").get());
+            return false;
+        }
+        arg != "--json"
+    });
     assert!(
         args.len() >= 2,
-        "usage: cut_profile <nn.bin|none> <positions.txt> [count] [depth] [fv_scale] [NAME=value ...] [--json]"
+        "usage: cut_profile <nn.bin|none> <positions.txt> [count] [depth] [fv_scale] [NAME=value ...] [--nodes=N] [--json]"
     );
     let evaluator = if args[0] == "none" {
         "material"
@@ -58,7 +67,7 @@ fn main() {
                 None
             } else if let Some(body) = line.strip_prefix("position ") {
                 Some(body.to_owned())
-            } else if line == "startpos" || line.starts_with("sfen ") {
+            } else if matches!(line.split_whitespace().next(), Some("startpos" | "sfen")) {
                 Some(line.to_owned())
             } else {
                 Some(format!("sfen {line}"))
@@ -92,6 +101,8 @@ fn main() {
     let mut qsearch = [0u64; 10];
     let mut elapsed_ns = 0u128;
     let mut decisions = Vec::with_capacity(positions.len());
+    #[cfg(feature = "tune")]
+    let mut research = Vec::with_capacity(positions.len());
     for body in &positions {
         let (mut board, history) = parse_position_cmd_with_history(body).expect("parse");
         let diagnostics = Arc::new(SearchDiagnostics::new());
@@ -108,6 +119,7 @@ fn main() {
             &mut board,
             SearchConfig {
                 max_depth: depth,
+                node_limit,
                 ..SearchConfig::default()
             },
             &history,
@@ -197,12 +209,37 @@ fn main() {
         for i in 0..qsearch.len() {
             qsearch[i] += q[i];
         }
+        #[cfg(feature = "tune")]
+        research.push(diagnostics.v2_research());
     }
     let total: u64 = cuts.iter().flatten().sum();
     let labels = [
         "1", "2", "3", "4", "5-6", "7-8", "9-12", "13-16", "17-32", "33+",
     ];
+    let node_limit_label = node_limit.map_or_else(|| "null".to_owned(), |nodes| nodes.to_string());
     if json {
+        #[cfg(feature = "tune")]
+        let research_fields = format!(
+            ",\"v2_research\":[{}]",
+            research
+                .iter()
+                .map(|s| {
+                    let root = s
+                        .root_move_nodes
+                        .iter()
+                        .map(|(depth, mv, nodes)| format!("[{depth},{mv:?},{nodes}]"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    format!(
+                        "{{\"tt_move\":{:?},\"singular\":{:?},\"probcut\":{:?},\"child_tt\":{:?},\"root_move_nodes\":[{root}]}}",
+                        s.tt_move, s.singular, s.probcut, s.child_tt
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        #[cfg(not(feature = "tune"))]
+        let research_fields = "";
         #[cfg(feature = "tune")]
         let pruning = format!(
             ",\"v2_move_pruning\":{{\"late_move\":{},\"tactical_futility\":{},\"tactical_see\":{},\"quiet_history\":{},\"quiet_futility\":{},\"quiet_see\":{}}}",
@@ -216,7 +253,7 @@ fn main() {
         #[cfg(not(feature = "tune"))]
         let pruning = "";
         println!(
-            "{{\"schema\":\"sekirei.search-tree-profile.v1\",\"evaluator\":\"{evaluator}\",\"positions\":{},\"depth\":{depth},\"elapsed_ns\":{elapsed_ns},\"decisions\":{:?},\"nodes\":{nodes},\"alpha_beta_calls\":{ab},\"quiescence_calls\":{qs},\"static_evaluations\":{evals},\"cutoffs\":{total},\"fail_low_nodes\":{fail_low},\"loop_nodes\":{:?},\"pv_calls\":{pv_calls},\"loop_by_window\":{:?},\"searched_by_window\":{:?},\"research\":{:?},\"move_stages\":{:?},\"searched_checks\":{:?},\"exits\":{:?},\"qsearch\":{:?},\"depth_table\":{:?},\"cut_histogram\":{:?},\"move_kinds\":{:?},\"v2_nodes\":{:?},\"tt_probes\":{:?},\"tt_quiet_cut\":{:?}{pruning}}}",
+            "{{\"schema\":\"sekirei.search-tree-profile.v1\",\"evaluator\":\"{evaluator}\",\"positions\":{},\"depth\":{depth},\"node_limit\":{node_limit_label},\"elapsed_ns\":{elapsed_ns},\"decisions\":{:?},\"nodes\":{nodes},\"alpha_beta_calls\":{ab},\"quiescence_calls\":{qs},\"static_evaluations\":{evals},\"cutoffs\":{total},\"fail_low_nodes\":{fail_low},\"loop_nodes\":{:?},\"pv_calls\":{pv_calls},\"loop_by_window\":{:?},\"searched_by_window\":{:?},\"research\":{:?},\"move_stages\":{:?},\"searched_checks\":{:?},\"exits\":{:?},\"qsearch\":{:?},\"depth_table\":{:?},\"cut_histogram\":{:?},\"move_kinds\":{:?},\"v2_nodes\":{:?},\"tt_probes\":{:?},\"tt_quiet_cut\":{:?}{pruning}{research_fields}}}",
             positions.len(),
             decisions,
             loops,
@@ -235,6 +272,13 @@ fn main() {
             ttq,
         );
         return;
+    }
+    #[cfg(feature = "tune")]
+    for (index, stats) in research.iter().enumerate() {
+        println!("position {} v2_research: {stats:?}", index + 1);
+    }
+    if let Some(nodes) = node_limit {
+        println!("node cap {nodes} per position");
     }
     println!(
         "positions {} depth {depth} nodes/pos {} ab/pos {} cutoffs {total} fail-low nodes {fail_low} loop nodes without/with TT move {}/{}",

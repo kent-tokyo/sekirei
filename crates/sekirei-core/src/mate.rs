@@ -54,11 +54,12 @@ use web_time::Instant;
 use crate::board::Board;
 use crate::color::Color;
 use crate::movegen::{
-    CheckSquares, MoveBuffer, discovered_check_candidates, generate_legal_moves, is_in_check,
-    is_legal_move,
+    CheckSquares, MoveBuffer, count_legal_moves, discovered_check_candidates, generate_legal_moves,
+    is_in_check, is_legal_move,
 };
 use crate::mv::Move;
 use crate::piece::PieceKind;
+use crate::sfen::PositionHistory;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -999,7 +1000,7 @@ impl Solver {
         if self.facts.contains_key(&hash) || self.seeds.contains_key(&hash) {
             return;
         }
-        let replies = MoveBuffer::legal(board).as_slice().len() as u64;
+        let replies = count_legal_moves(board);
         if replies == 0 {
             self.facts.entry(hash).or_default().terminal = Some((0, INF));
         } else {
@@ -1144,10 +1145,10 @@ impl Solver {
 fn legal_checks(board: &mut Board) -> Vec<Move> {
     let discoverers = discovered_check_candidates(board);
     let check_squares = CheckSquares::new(board);
-    let pseudo = MoveBuffer::pseudo_with_drop_mask(board, check_squares.drop_squares());
+    let pseudo = MoveBuffer::pseudo_check_candidates(board, &check_squares);
     let mut checks = Vec::new();
     for &m in pseudo.as_slice() {
-        let direct = check_squares.gives_direct_check(m);
+        let direct = m.from.is_none() || check_squares.gives_direct_check(m);
         let discovering = m.from.is_some_and(|from| discoverers.contains(from));
         if !direct && !discovering {
             continue;
@@ -1321,6 +1322,48 @@ struct ReplayLimits {
     max_ply: u32,
 }
 
+/// Find a bounded mating strategy for a position in an actual game.
+///
+/// A line that reaches a fourth occurrence in the supplied history is not
+/// usable as a mate proof, regardless of which side would be blamed for a
+/// continuous check. The search still conservatively rejects cycles within
+/// its new proof path. Unknown history before the first supplied position is
+/// outside the scope of the result.
+pub fn prove_mate_existence_with_history(
+    board: &Board,
+    history: &PositionHistory,
+    limits: MateProofLimits,
+) -> MateExistenceProof {
+    let policy = MatePositionPolicy::RequireBothKings;
+    if history.entries().last().map(|entry| entry.hash) != Some(board.hash())
+        || history.outcome_at_current_position().is_some()
+    {
+        let mut result = unfinished_proof(board, limits, policy);
+        result.stop_reason = Some(MateProofStop::VerificationFailed);
+        return result;
+    }
+
+    // A new branch can visit any given hash at most once: a second visit
+    // would be rejected as a cycle. Only hashes already seen three times
+    // can therefore end the game on their first visit in a proof branch.
+    // The third visit to the root itself is legal. The path already starts
+    // at that root and handles any return to it as a cycle.
+    let mut counts = MateMap::<u64, u8>::default();
+    let mut blocked = Vec::new();
+    for entry in history.entries() {
+        if entry.hash != board.hash() {
+            let count = counts.entry(entry.hash).or_default();
+            if *count < 3 {
+                *count += 1;
+                if *count == 3 {
+                    blocked.push(entry.hash);
+                }
+            }
+        }
+    }
+    prove_mate_on_path(board, limits, policy, &blocked)
+}
+
 /// Find and independently verify one bounded check-only mating strategy.
 ///
 /// The fast solver's table only nominates a candidate. A separate replay
@@ -1333,7 +1376,15 @@ pub fn prove_mate_existence(
     limits: MateProofLimits,
     position_policy: MatePositionPolicy,
 ) -> MateExistenceProof {
-    let mut result = MateExistenceProof {
+    prove_mate_on_path(board, limits, position_policy, &[])
+}
+
+fn unfinished_proof(
+    board: &Board,
+    limits: MateProofLimits,
+    position_policy: MatePositionPolicy,
+) -> MateExistenceProof {
+    MateExistenceProof {
         invalid_reason: validate_problem_position(board, position_policy),
         stop_reason: None,
         tree: None,
@@ -1341,7 +1392,16 @@ pub fn prove_mate_existence(
         extraction_nodes: 0,
         verification_nodes: 0,
         limits,
-    };
+    }
+}
+
+fn prove_mate_on_path(
+    board: &Board,
+    limits: MateProofLimits,
+    position_policy: MatePositionPolicy,
+    blocked: &[u64],
+) -> MateExistenceProof {
+    let mut result = unfinished_proof(board, limits, position_policy);
     if result.invalid_reason.is_some() {
         return result;
     }
@@ -1362,7 +1422,7 @@ pub fn prove_mate_existence(
         seeds: MateMap::default(),
         progress: MateMap::default(),
         facts: MateMap::default(),
-        path: Vec::new(),
+        path: blocked.to_vec(),
         nodes: 0,
         // Legacy Solver counts the rejected visit. Reserve that one visit so
         // this new API never reports more than the caller's search budget.
@@ -1397,12 +1457,14 @@ pub fn prove_mate_existence(
         result.stop_reason = Some(MateProofStop::SearchNoProof);
         return result;
     }
+    let mut path = blocked.to_vec();
+    path.push(board.hash());
     let candidate = extract_proof_tree(
         &solver,
         &mut position,
         true,
         0,
-        &mut vec![board.hash()],
+        &mut path,
         &mut result.extraction_nodes,
         limits.extraction_nodes,
     );
@@ -1417,12 +1479,13 @@ pub fn prove_mate_existence(
             return result;
         }
     };
-    let verification = verify_mate_proof_tree(
+    let verification = verify_mate_proof_tree_on_path(
         board,
         &tree,
         limits.max_ply,
         limits.verification_nodes,
         position_policy,
+        &mut path,
     );
     result.verification_nodes = verification.nodes;
     if verification.verified {
@@ -1442,6 +1505,24 @@ pub fn verify_mate_proof_tree(
     node_limit: u64,
     position_policy: MatePositionPolicy,
 ) -> MateProofVerification {
+    verify_mate_proof_tree_on_path(
+        board,
+        tree,
+        max_ply,
+        node_limit,
+        position_policy,
+        &mut vec![board.hash()],
+    )
+}
+
+fn verify_mate_proof_tree_on_path(
+    board: &Board,
+    tree: &MateProofTree,
+    max_ply: u32,
+    node_limit: u64,
+    position_policy: MatePositionPolicy,
+    path: &mut Vec<u64>,
+) -> MateProofVerification {
     let invalid_reason = validate_problem_position(board, position_policy);
     if invalid_reason.is_some() {
         return MateProofVerification {
@@ -1458,7 +1539,7 @@ pub fn verify_mate_proof_tree(
         &mut position,
         true,
         0,
-        &mut vec![board.hash()],
+        path,
         &mut nodes,
         ReplayLimits {
             nodes: node_limit,
@@ -1519,7 +1600,19 @@ fn extract_proof_tree(
         if ply >= solver.max_ply {
             return Err(TreeWorkStop::Invalid);
         }
-        for mv in solver.children(board, true) {
+        // A cached expansion already has each legal check's child hash.
+        // Skip unproven checks before making them and entering the recursion.
+        let generated;
+        let (moves, child_hashes) = if let Some(expansion) = solver.expansions.get(&board.hash()) {
+            (expansion.0.as_slice(), Some(expansion.1.as_slice()))
+        } else {
+            generated = solver.children(board, true);
+            (generated.as_slice(), None)
+        };
+        for (index, &mv) in moves.iter().enumerate() {
+            if child_hashes.is_some_and(|hashes| solver.lookup(hashes[index], ply + 1).0 != 0) {
+                continue;
+            }
             let outcome = with_proof_child(board, mv, path, |board, path| {
                 extract_proof_tree(solver, board, false, ply + 1, path, nodes, limit)
             });

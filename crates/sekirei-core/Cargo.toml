@@ -70,5 +70,9 @@ path = "src/bin/legal_moves.rs"
 name = "sekirei-rule-probe"
 path = "src/bin/rule_probe.rs"
 
+[[example]]
+name = "probcut_study"
+required-features = ["tune"]
+
 [lints.rust]
 missing_docs = "warn"

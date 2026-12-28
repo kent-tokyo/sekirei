@@ -11,6 +11,7 @@
 //! opponent deviates, so the eval still needs to carry its own weight past
 //! the book's coverage.
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 
 use sekirei_book::{BuildConfig, Builder, Outcome};
@@ -24,8 +25,19 @@ use crate::csa::{CsaGame, GameResult};
 pub struct BookBuildReport {
     pub observation_count: usize,
     pub retained_state_count: usize,
+    pub outcome_rejected_actions: Option<usize>,
     pub config: BuildConfig,
     pub config_fingerprint: u64,
+}
+
+/// Check that both ratings are known and comparable within the requested gap.
+pub(crate) fn within_rating_gap(game: &CsaGame, max_gap: f32) -> bool {
+    match (game.black_rate, game.white_rate) {
+        (Some(black), Some(white)) if black.is_finite() && white.is_finite() => {
+            (black - white).abs() <= max_gap
+        }
+        _ => false,
+    }
 }
 
 /// Replays every game up to `max_ply`, one observation per ply. Games are assumed
@@ -34,11 +46,17 @@ pub fn build_book(
     games: &[CsaGame],
     max_ply: usize,
     min_count: u64,
+    min_outcomes: Option<u64>,
     out: &mut impl Write,
 ) -> io::Result<BookBuildReport> {
     let mut builder = Builder::default();
+    let mut matchups = HashMap::new();
 
     for game in games {
+        let matchup = min_outcomes.and(game.players.as_ref()).map(|players| {
+            let next = matchups.len();
+            *matchups.entry(players).or_insert(next)
+        });
         let mut board = game.initial_board.clone();
         for &mv in game.moves.iter().take(max_ply) {
             // From the board, not the ply: a game may start with White to move.
@@ -53,7 +71,13 @@ pub fn build_book(
                 (_, GameResult::Unknown) => (Outcome::Unknown, None),
             };
 
-            builder.add(&board_to_sfen(&board), &move_to_usi(mv), outcome, score);
+            let state = board_to_sfen(&board);
+            let action = move_to_usi(mv);
+            if let Some(matchup) = matchup {
+                builder.add_with_matchup(&state, &action, outcome, score, matchup);
+            } else {
+                builder.add(&state, &action, outcome, score);
+            }
 
             board.do_move(mv);
         }
@@ -65,7 +89,13 @@ pub fn build_book(
         max_actions_per_state: 6,
         smoothing_alpha: 5.0,
     };
-    let book = builder.finish(&config);
+    let (book, outcome_rejected_actions) = if let Some(min_results) = min_outcomes {
+        let (book, rejected) = builder.finish_with_outcome_filter(&config, min_results);
+        eprintln!("book: {rejected} actions rejected by the outcome filter");
+        (book, Some(rejected))
+    } else {
+        (builder.finish(&config), None)
+    };
     if book.is_empty() {
         return Err(io::Error::other("book: no positions to keep"));
     }
@@ -78,6 +108,7 @@ pub fn build_book(
     Ok(BookBuildReport {
         observation_count: seen,
         retained_state_count: kept,
+        outcome_rejected_actions,
         config_fingerprint,
         config,
     })
@@ -101,10 +132,25 @@ mod tests {
     }
 
     #[test]
+    fn rating_gap_requires_known_ratings_and_includes_the_boundary() {
+        let mut game = parse_csa("V2.2\nPI\n+7776FU\n%TORYO\n").unwrap();
+        game.black_rate = Some(2600.0);
+        game.white_rate = Some(2400.0);
+        assert!(within_rating_gap(&game, 200.0));
+        assert!(!within_rating_gap(&game, 199.0));
+        std::mem::swap(&mut game.black_rate, &mut game.white_rate);
+        assert!(within_rating_gap(&game, 200.0));
+        game.white_rate = None;
+        assert!(!within_rating_gap(&game, 200.0));
+        game.white_rate = Some(f32::NAN);
+        assert!(!within_rating_gap(&game, 200.0));
+    }
+
+    #[test]
     fn generated_book_records_schema_and_build_config() {
         let game = parse_csa("V2.2\nPI\n+7776FU\n%TORYO\n").expect("valid CSA");
         let mut output = Vec::new();
-        let report = build_book(&[game], 1, 1, &mut output).expect("build book");
+        let report = build_book(&[game], 1, 1, None, &mut output).expect("build book");
 
         let text = String::from_utf8(output).expect("UTF-8 JSONL");
         let header: serde_json::Value =
@@ -119,7 +165,7 @@ mod tests {
         assert_eq!(report.observation_count, 1);
         assert_eq!(report.retained_state_count, 1);
         assert!(report.config_fingerprint != 0);
-        assert!(build_book(&[], 1, 1, &mut Vec::new()).is_err());
+        assert!(build_book(&[], 1, 1, None, &mut Vec::new()).is_err());
     }
 
     #[test]
@@ -138,11 +184,12 @@ mod tests {
             result,
             black_rate: None,
             white_rate: None,
+            players: None,
         })
         .collect();
 
         let mut output = Vec::new();
-        let report = build_book(&games, 2, 1, &mut output).unwrap();
+        let report = build_book(&games, 2, 1, None, &mut output).unwrap();
         assert_eq!(report.observation_count, 8);
         assert!(!output.is_empty());
     }
@@ -154,7 +201,7 @@ mod tests {
         let game = parse_csa(&text).expect("valid CSA");
         assert_eq!(game.result, GameResult::WhiteWin);
         let mut output = Vec::new();
-        build_book(&[game], 1, 1, &mut output).unwrap();
+        build_book(&[game], 1, 1, None, &mut output).unwrap();
         let book = sekirei_book::load(output.as_slice()).unwrap();
         assert_eq!(book.actions(start)[0].success_rate, Some(1.0));
     }
@@ -162,7 +209,7 @@ mod tests {
     #[test]
     fn output_failure_is_reported_without_a_partial_success() {
         let game = parse_csa("V2.2\nPI\n+7776FU\n%TORYO\n").unwrap();
-        let error = build_book(&[game], 1, 1, &mut FailingWriter).unwrap_err();
+        let error = build_book(&[game], 1, 1, None, &mut FailingWriter).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Other);
     }
 }

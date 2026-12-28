@@ -111,6 +111,10 @@ pub struct SearchDiagnostics {
     pub(super) tt_reuse: Option<TtReuseObserver>,
     pub(super) qsearch_samples: Option<eval_samples::Samples>,
     pub(super) root_child_eval_samples: Option<eval_samples::RootChildSamples>,
+    #[cfg(feature = "tune")]
+    pub(super) v2_research: v2_research::V2Research,
+    #[cfg(feature = "tune")]
+    pub(super) probcut_samples: Option<probcut_study::ProbCutSampler>,
 }
 
 #[cfg(feature = "tune")]
@@ -693,7 +697,17 @@ impl SearchDiagnostics {
             tt_reuse: None,
             qsearch_samples: None,
             root_child_eval_samples: None,
+            #[cfg(feature = "tune")]
+            v2_research: v2_research::V2Research::default(),
+            #[cfg(feature = "tune")]
+            probcut_samples: None,
         }
+    }
+
+    /// Experimental SEARCH_V2 counters from this observer.
+    #[cfg(feature = "tune")]
+    pub fn v2_research(&self) -> V2ResearchSnapshot {
+        self.v2_research.snapshot()
     }
 
     #[inline]

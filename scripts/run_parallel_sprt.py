@@ -39,20 +39,28 @@ named by an option are compared by SHA-256), time control, SPRT settings,
 pair limit, move limit, concurrency and host CPU are all unchanged, and the
 run has no verdict yet. Finished and failed pairs are kept and not replayed;
 pairs that were in flight are played again from the start.
+
+``--archive-pairs`` stores the original files for each pair as a ZIP stream
+in ``pairs.zipdata``. Each ``pairs.jsonl`` record provides the byte offset,
+length, and SHA-256 of its stream. Read that span as an ordinary ZIP file.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import platform
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import zipfile
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
@@ -60,7 +68,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run_ab_match import elo, paired_outcome, sprt_bounds, sprt_llr  # noqa: E402
-from sekirei_tools.artifacts import atomic_write_json, file_sha256  # noqa: E402
+from sekirei_tools.artifacts import atomic_text_writer, atomic_write_json, file_sha256  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = "sekirei.parallel-sprt.v1"
@@ -174,6 +182,8 @@ class Match:
         self.args = args
         self.positions = positions
         self.out_dir: Path = args.out_dir
+        self.pair_archive = self.out_dir / "pairs.zipdata" if args.archive_pairs else None
+        self.archive_lock = threading.Lock()
         self.options1 = merge_options(args.option1, args.option_both)
         self.options2 = merge_options(args.option2, args.option_both)
         self.stop = threading.Event()
@@ -203,7 +213,7 @@ class Match:
     def run_conditions(self) -> dict:
         """Everything that must be unchanged for a resumed run."""
         args = self.args
-        return {
+        conditions = {
             "engine1_sha256": self.identities["engine1"],
             "engine2_sha256": self.identities["engine2"],
             "match_binary_sha256": self.identities["match_binary"],
@@ -223,29 +233,52 @@ class Match:
             "concurrency": args.concurrency,
             "host": host_identity(),
         }
+        if self.pair_archive is not None:
+            conditions["pair_artifacts"] = "zip-records-v1"
+        return conditions
 
     def restore(self) -> None:
         saved = json.loads((self.out_dir / "summary.json").read_text(encoding="utf-8"))
         before = saved.get("conditions")
         if before is None:
             raise ValueError("this run predates --resume; start a fresh run")
-        changed = sorted(k for k in self.conditions if before.get(k) != self.conditions[k])
+        fields = self.conditions.keys() | {"pair_artifacts"}
+        changed = sorted(k for k in fields if before.get(k) != self.conditions.get(k))
         if changed:
             raise ValueError(f"cannot resume, changed: {', '.join(changed)}")
         if saved["verdict"] not in RESUMABLE_VERDICTS:
             raise ValueError(f"cannot resume a finished run: {saved['verdict']}")
-        records = load_records(self.out_dir / "pairs.jsonl")
+        ledger = self.out_dir / "pairs.jsonl"
+        records = load_records(ledger)
         kept = [r for r in records if not r.get("error", "").startswith("cancelled")]
+        if self.pair_archive is not None and kept:
+            self.verify_pair_archive(kept)
         for record in kept:
             if record["pair"] in self.done:
                 raise ValueError(f"pair {record['pair']} recorded twice")
             self.done.add(record["pair"])
             self.tally(record)
         # Rewrite without the cancelled or cut-off lines, which are replayed.
-        (self.out_dir / "pairs.jsonl").write_text(
-            "".join(json.dumps(r, sort_keys=True) + "\n" for r in kept), encoding="utf-8")
+        with atomic_text_writer(ledger) as output:
+            for record in kept:
+                output.write(json.dumps(record, sort_keys=True) + "\n")
         self.started = saved["started_at"]
         self.resumed_at = [*saved.get("resumed_at", []), datetime.now(timezone.utc).isoformat()]
+
+    def verify_pair_archive(self, records: list[dict]) -> None:
+        if not self.pair_archive.is_file():
+            raise ValueError("the saved pair archive is missing")
+        with self.pair_archive.open("rb") as source:
+            size = self.pair_archive.stat().st_size
+            for record in records:
+                item = record.get("archive", {})
+                offset, length = item.get("offset"), item.get("length")
+                if (type(offset) is not int or type(length) is not int or offset < 0 or length <= 0
+                        or offset + length > size):
+                    raise ValueError(f"invalid archive span for pair {record['pair']}")
+                source.seek(offset)
+                if hashlib.sha256(source.read(length)).hexdigest() != item.get("sha256"):
+                    raise ValueError(f"the archive bytes changed for pair {record['pair']}")
 
     def command(self, index: int, pair_dir: Path, positions_file: Path) -> list[str]:
         cmd = [
@@ -269,9 +302,34 @@ class Match:
         return cmd
 
     def play_pair(self, index: int) -> dict:
+        if self.pair_archive is None:
+            pair_dir = self.out_dir / "pairs" / f"{index:06d}"
+            pair_dir.mkdir(parents=True, exist_ok=True)
+            return self.play_pair_in(index, pair_dir)
+
+        pair_dir = Path(tempfile.mkdtemp(prefix=f"sekirei-sprt-{index:06d}-"))
+        try:
+            record = self.play_pair_in(index, pair_dir)
+            payload = io.BytesIO()
+            with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_STORED) as archive:
+                for path in sorted(pair_dir.rglob("*")):
+                    if path.is_file() and not path.is_symlink():
+                        archive.write(path, path.relative_to(pair_dir))
+            with payload.getbuffer() as data:
+                with self.archive_lock, self.pair_archive.open("ab") as destination:
+                    offset = destination.tell()
+                    destination.write(data)
+                    destination.flush()
+                    os.fsync(destination.fileno())
+                record["archive"] = {"offset": offset, "length": len(data),
+                                     "sha256": hashlib.sha256(data).hexdigest()}
+        except OSError as error:
+            raise OSError(f"could not save pair {index}; files retained at {pair_dir}: {error}") from error
+        shutil.rmtree(pair_dir)
+        return record
+
+    def play_pair_in(self, index: int, pair_dir: Path) -> dict:
         position = self.positions[index % len(self.positions)]
-        pair_dir = self.out_dir / "pairs" / f"{index:06d}"
-        pair_dir.mkdir(parents=True, exist_ok=True)
         (pair_dir / "result.json").unlink(missing_ok=True)
         positions_file = pair_dir / "position.sfen"
         positions_file.write_text(position + "\n", encoding="utf-8")
@@ -442,6 +500,10 @@ class Match:
                 self.verdict = "interrupted"
                 self.stop.set()
                 self.terminate_running()
+            except OSError:
+                self.stop.set()
+                self.terminate_running()
+                raise
         if self.verdict == "running":
             self.verdict = "pairs_limit_reached" if self.args.sprt else "complete"
         atomic_write_json(self.out_dir / "summary.json", self.summary())
@@ -513,6 +575,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="new or empty output directory (the old one with --resume)")
     parser.add_argument("--resume", action="store_true",
                         help="continue a cut-off run; refused if any condition changed")
+    parser.add_argument("--archive-pairs", action="store_true",
+                        help="store original per-pair files as ZIP streams in one file")
     args = parser.parse_args(argv)
     if args.time is None and args.byoyomi is None:
         args.byoyomi = 1000
@@ -549,10 +613,10 @@ def main(argv: list[str] | None = None) -> int:
     positions = load_positions(args.positions)
     try:
         match = Match(args, positions)
-    except ValueError as error:
+        verdict = match.run()
+    except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    verdict = match.run()
     return 1 if verdict in ("aborted_errors", "interrupted") else 0
 
 

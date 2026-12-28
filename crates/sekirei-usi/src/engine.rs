@@ -716,10 +716,11 @@ impl Engine {
         self.suppress_bm.store(false, Ordering::Relaxed);
         let generation = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
 
-        if self
+        let terminal_repetition = self
             .position_history
             .outcome_at_current_position()
-            .is_none()
+            .is_some();
+        if !terminal_repetition
             && has_declaration_time(rest, self.board.side_to_move)
             && check_declaration(&self.board, self.entering_king_rule).eligible()
         {
@@ -736,6 +737,7 @@ impl Engine {
         // position, within BookMaxPly. Not applied while pondering --
         // that has its own ponderhit/new-position protocol flow that
         // an instant book bestmove would short-circuit incorrectly.
+        // Leave a completed repetition to the ordinary terminal handler.
         #[cfg(feature = "opening-book")]
         if !pondering && self.book_decision_logger.enabled() {
             self.book_decision_counter += 1;
@@ -746,8 +748,15 @@ impl Engine {
                 Some("use_book_false")
             } else if self.current_ply >= self.book_max_ply {
                 Some("past_book_max_ply")
+            } else if terminal_repetition {
+                Some("terminal_repetition")
             } else if let Some(loaded_book) = &self.book {
-                let decision = loaded_book.decision(&sfen, &self.board, self.book_min_confidence);
+                let decision = loaded_book.decision(
+                    &sfen,
+                    &mut self.board,
+                    &self.position_history,
+                    self.book_min_confidence,
+                );
                 candidates = decision.candidates;
                 selected = decision.selected;
                 decision.fallback_reason
@@ -802,10 +811,12 @@ impl Engine {
         } else if !pondering
             && self.use_book
             && self.current_ply < self.book_max_ply
+            && !terminal_repetition
             && let Some(loaded_book) = &self.book
             && let Some(mv) = loaded_book.lookup(
                 &board_to_sfen(&self.board),
-                &self.board,
+                &mut self.board,
+                &self.position_history,
                 self.book_min_confidence,
             )
         {

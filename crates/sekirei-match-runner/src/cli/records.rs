@@ -179,7 +179,7 @@ impl Transcript {
     ) {
         if let Some(w) = &mut self.0 {
             let search = search.map(|info| {
-                serde_json::json!({
+                let mut search = serde_json::json!({
                     "multipv": info.multipv,
                     "depth": info.depth,
                     "nodes": info.nodes,
@@ -197,7 +197,11 @@ impl Transcript {
                         "mate1_nodes": metrics.mate1_nodes,
                         "blunder_nodes": metrics.blunder_nodes,
                     })),
-                })
+                });
+                if let Some(nodes) = info.max_reported_nodes {
+                    search["max_reported_nodes"] = serde_json::json!(nodes);
+                }
+                search
             });
             let record = serde_json::json!({
                 "ts_ms": now_ms(),
@@ -359,7 +363,7 @@ pub(crate) fn persist_csa_manifest(
     csa_skipped: &[String],
     status: &str,
 ) -> std::io::Result<()> {
-    let manifest = serde_json::json!({
+    let mut manifest = serde_json::json!({
         "schema": "sekirei.selfplay-csa-manifest.v1",
         "status": status,
         "strength_claim": false,
@@ -380,6 +384,9 @@ pub(crate) fn persist_csa_manifest(
             EnteringKingRule::CsaRule27 => "csa27",
         },
     });
+    if let Some(nodes) = args.nodes_per_move {
+        manifest["nodes_per_move"] = serde_json::json!(nodes);
+    }
     let bytes = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
     write_atomic(&dir.join("manifest.json"), &bytes)
 }

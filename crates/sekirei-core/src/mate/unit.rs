@@ -606,6 +606,66 @@ fn verification_rejects_illegal_pawn_drop_mate_and_missing_reply() {
 }
 
 #[test]
+fn in_game_proof_avoids_a_fourth_occurrence_of_a_proof_child() {
+    let board = Board::from_sfen(SHORTEST_THREE_SFEN).unwrap();
+    let limits = proof_limits(3, 100_000);
+    let root = board.hash();
+    let baseline =
+        prove_mate_existence_with_history(&board, &PositionHistory::initial(root), limits);
+    let baseline = baseline.tree.expect("three-ply proof in a fresh game");
+    let first_move = baseline.representative_line()[0];
+    let mut child = board.clone();
+    child.do_move_for_search(first_move);
+    let child_hash = child.hash();
+
+    // Synthetic history: the positions with these hashes were recorded
+    // before the proof root. The repetition rule depends on their count.
+    let history_with_occurrences = |occurrences| {
+        let mut history = PositionHistory::initial(child_hash);
+        for _ in 1..occurrences {
+            history.push_after_move(child_hash, board.side_to_move, true);
+        }
+        history.push_after_move(root, board.side_to_move.flip(), false);
+        history
+    };
+    let twice = prove_mate_existence_with_history(&board, &history_with_occurrences(2), limits);
+    assert_eq!(twice.tree.unwrap().representative_line()[0], first_move);
+
+    let thrice = prove_mate_existence_with_history(&board, &history_with_occurrences(3), limits);
+    if let Some(tree) = thrice.tree {
+        assert_ne!(tree.representative_line()[0], first_move);
+    }
+    let replay = verify_mate_proof_tree_on_path(
+        &board,
+        &baseline,
+        3,
+        100,
+        MatePositionPolicy::RequireBothKings,
+        &mut vec![child_hash, root],
+    );
+    assert_eq!(replay.stop_reason, Some(MateProofStop::VerificationFailed));
+    assert_eq!(board.hash(), root);
+}
+
+#[test]
+fn in_game_proof_rejects_a_terminal_or_mismatched_history() {
+    let board = Board::from_sfen(SHORTEST_THREE_SFEN).unwrap();
+    let root = board.hash();
+    let limits = proof_limits(3, 100_000);
+    let mut history = PositionHistory::initial(root);
+    for _ in 0..3 {
+        history.push_after_move(root, board.side_to_move.flip(), false);
+    }
+    assert!(history.outcome_at_current_position().is_some());
+    for history in [history, PositionHistory::initial(root ^ 1)] {
+        let proof = prove_mate_existence_with_history(&board, &history, limits);
+        assert!(proof.tree.is_none());
+        assert_eq!(proof.search_nodes, 0);
+        assert_eq!(proof.stop_reason, Some(MateProofStop::VerificationFailed));
+    }
+}
+
+#[test]
 fn proof_replay_rejects_repeated_path_and_restores_board() {
     let mut board = Board::startpos();
     let mv = move_from_usi("7g7f", &board).unwrap();
@@ -1133,4 +1193,32 @@ fn proof_distance_counts_futile_interpositions_and_keeps_bounds_distinct() {
     assert_eq!(cutoff.outcome, MateAnalysisOutcome::Unknown);
     assert_eq!(cutoff.shortest_proof_ply(), None);
     assert!(cutoff.aborted);
+}
+
+#[test]
+fn bounded_extraction_recovers_issue_280_mate_from_cached_children() {
+    let sfen = "lnSB1+B1nl/3+P2gk1/p1p1pPspp/3r1pp2/7P1/1pPpSGP2/PGN+n4P/4P1R2/L3K3L b GSp 89";
+    let board = Board::from_sfen(sfen).unwrap();
+    let policy = MatePositionPolicy::RequireBothKings;
+    let proof = prove_mate_existence(
+        &board,
+        MateProofLimits {
+            search_nodes: 4096,
+            max_ply: 15,
+            deadline: None,
+            extraction_nodes: 128,
+            verification_nodes: 128,
+        },
+        policy,
+    );
+    let tree = proof
+        .tree
+        .expect("the verified strategy fits the extraction cap");
+    assert_eq!(tree.longest_line_ply(), 13);
+    assert_eq!(
+        tree.representative_line().first().copied(),
+        crate::sfen::move_from_usi("4a3b", &board).ok()
+    );
+    assert!(verify_mate_proof_tree(&board, &tree, 15, 128, policy).verified);
+    assert_eq!(crate::sfen::board_to_sfen(&board), sfen);
 }
