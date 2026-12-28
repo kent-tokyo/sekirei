@@ -1,3 +1,5 @@
+use sekirei_core::search::{AbortDeadline, DeferredSoftLimit};
+
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -118,22 +120,8 @@ pub(crate) fn run_with_abort_deadline<T>(
     limit: Option<Duration>,
     task: impl FnOnce() -> T,
 ) -> T {
-    let timer = limit.map(|limit| {
-        let abort = Arc::clone(abort);
-        let (cancel_tx, cancel_rx) = mpsc::channel();
-        let handle = std::thread::spawn(move || {
-            if cancel_rx.recv_timeout(limit).is_err() {
-                abort.store(true, Ordering::Relaxed);
-            }
-        });
-        (cancel_tx, handle)
-    });
-    let result = task();
-    if let Some((cancel_tx, handle)) = timer {
-        let _ = cancel_tx.send(());
-        let _ = handle.join();
-    }
-    result
+    let _deadline = limit.map(|limit| AbortDeadline::new(abort, limit));
+    task()
 }
 
 impl SearchBackend {
@@ -236,6 +224,7 @@ impl SearchBackend {
         board: &mut Board,
         config: SearchConfig,
         position_history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
     ) -> SearchResult {
         if let Some(outcome) = position_history.outcome_at_current_position() {
             let score = match outcome {
@@ -268,9 +257,12 @@ impl SearchBackend {
                 let aspiration_before = ASPIRATION_DIAGNOSTICS
                     .load(Ordering::Relaxed)
                     .then(|| s.diagnostics.aspiration_snapshot());
-                let info = s
-                    .searcher
-                    .search_with_history(board, config, position_history);
+                let info = s.searcher.search_with_history_and_soft_clock(
+                    board,
+                    config,
+                    position_history,
+                    deferred_soft_limit,
+                );
                 let mut result = normalize_sequential_result(info);
                 result.root_safety = Some(diagnostics_delta(s.diagnostics.snapshot(), before));
                 if let Some(before) = aspiration_before {
@@ -284,10 +276,11 @@ impl SearchBackend {
                 }
                 result
             }
-            Self::Speculative(s) => normalize_spec_result(s.search_with_history_and_diagnostics(
+            Self::Speculative(s) => normalize_spec_result(s.search_with_history_and_soft_clock(
                 board,
                 config,
                 position_history,
+                deferred_soft_limit,
             )),
             Self::LazySmp(s) => {
                 let nmp_before = s.nmp_stats();
@@ -295,10 +288,11 @@ impl SearchBackend {
                     || LAZY_DIAGNOSTICS.load(Ordering::Relaxed))
                 .then(|| s.aspiration_stats());
                 let (info, lazy_root_hints, lazy_worker_tt_reuse) = s
-                    .try_search_with_history_and_root_hint_effectiveness(
+                    .try_search_with_history_and_soft_clock(
                         board,
                         config,
                         position_history,
+                        deferred_soft_limit,
                     )
                     .expect("USI generation manager must serialize Lazy SMP searches");
                 let result = info.result;

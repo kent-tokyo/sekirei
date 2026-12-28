@@ -17,8 +17,9 @@ fn on_search_pool(workers: usize, test: impl FnOnce() + Send) {
 }
 
 fn info(to: u8, score: i32, depth: u32) -> SearchInfo {
+    let mv = Move::drop(Square::from_index(to), PieceKind::Kin);
     SearchInfo {
-        best_move: Some(Move::drop(Square::from_index(to), PieceKind::Kin)),
+        best_move: Some(mv),
         score,
         depth,
         nodes: 0,
@@ -28,7 +29,7 @@ fn info(to: u8, score: i32, depth: u32) -> SearchInfo {
         completed_bound: SearchBound::Exact,
         aborted: false,
         abort_reason: "none",
-        pv: Vec::new(),
+        pv: vec![mv],
     }
 }
 
@@ -615,6 +616,29 @@ fn depth_consensus_falls_back_deterministically_without_moves() {
     assert_eq!(picked.depth, 8);
     assert_eq!(picked.score, 20);
     assert_eq!(picked.best_move, None);
+}
+
+#[test]
+fn default_tiebreak_only_uses_an_exact_score_for_its_own_move() {
+    let mut interrupted = info(2, 300, 12);
+    interrupted.best_move = info(3, 0, 0).best_move;
+    interrupted.bound = SearchBound::Unknown;
+    interrupted.aborted = true;
+
+    let mut upper = info(4, 200, 12);
+    upper.completed_bound = SearchBound::Upper;
+    let results = [interrupted, upper, info(1, -20, 12)];
+    assert_eq!(select_worker_index(&results, 0), 2);
+    assert_eq!(select_worker_index(&results, LAZY_TIE_FIRST), 0);
+
+    // Preserve the deepest completed iteration even when nobody at that
+    // depth is eligible for the score tie-break.
+    let shallower = info(1, 20, 11);
+    let mut first = info(2, 0, 12);
+    let mut second = info(3, -100, 12);
+    first.pv.clear();
+    second.pv.clear();
+    assert_eq!(select_worker_index(&[shallower, first, second], 0), 2);
 }
 
 #[test]

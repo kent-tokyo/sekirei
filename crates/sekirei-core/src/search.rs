@@ -29,7 +29,8 @@ use std::time::Duration;
 use web_time::Instant;
 
 use crate::board::Board;
-use crate::budget::{Budget, soft_limit_expired};
+pub use crate::budget::{AbortDeadline, DeferredSoftLimit};
+use crate::budget::{Budget, active_soft_limit, soft_limit_expired};
 use crate::color::Color;
 use crate::eval::{PIECE_VALUE, evaluate, evaluation_cache_key};
 use crate::movegen::{MoveBuffer, is_in_check, mate_in_one};
@@ -264,6 +265,7 @@ pub struct MultiPvIteration {
 
 #[derive(Default)]
 struct SearchInvocation<'a> {
+    deferred_soft_limit: Option<&'a DeferredSoftLimit>,
     iterations: Option<&'a mut Vec<SearchIteration>>,
     multi_pv: Option<&'a mut Vec<MultiPvIteration>>,
     budget: Option<Arc<Budget>>,

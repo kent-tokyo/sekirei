@@ -12,17 +12,17 @@ use std::time::{Duration, Instant};
 use crate::board::Board;
 use crate::budget::Budget;
 use crate::search::{
-    AspirationSnapshot, CooperativeRootStats, CooperativeRootWaitStats, HelperRetirement,
-    NmpSnapshot, RootHintChannel, SearchConfig, SearchDiagnostics, SearchDiagnosticsSnapshot,
-    SearchInfo, Searcher, TtReuseSnapshot, TtReuseStats, WorkOverlapSnapshot, WorkOverlapStats,
+    AspirationSnapshot, CooperativeRootStats, CooperativeRootWaitStats, DeferredSoftLimit,
+    HelperRetirement, NmpSnapshot, RootHintChannel, SearchBound, SearchConfig, SearchDiagnostics,
+    SearchDiagnosticsSnapshot, SearchInfo, Searcher, TtReuseSnapshot, TtReuseStats,
+    WorkOverlapSnapshot, WorkOverlapStats,
 };
 use crate::sfen::PositionHistory;
 use crate::tt::{Tt, TtWriteSnapshot, TtWriteStats};
 
 /// Result of an independent-worker Lazy SMP search.
 pub struct LazySmpInfo {
-    /// Selected result from the deepest completed worker, with deterministic
-    /// score and move tie-breaks.
+    /// Selected worker result under the configured Lazy SMP policy.
     pub result: SearchInfo,
     /// Sum of nodes visited by all workers; this is the useful-work cost of
     /// the Lazy SMP invocation, rather than only the selected worker's count.
@@ -660,7 +660,8 @@ impl LazySmpSearcher {
         history: &PositionHistory,
     ) -> LazySmpInfo {
         let _invocation = SearchInvocationGuard::acquire_blocking(&self.search_active);
-        self.search_with_history_inner(board, config, history).0
+        self.search_with_history_inner(board, config, history, None)
+            .0
     }
 
     /// Try to search and return invocation-bound opt-in diagnostics.
@@ -705,8 +706,23 @@ impl LazySmpSearcher {
         Option<LazySmpRootHintEffectiveness>,
         Vec<LazySmpWorkerTtReuse>,
     )> {
+        self.try_search_with_history_and_soft_clock(board, config, history, None)
+    }
+
+    /// Run an invocation with root-hint diagnostics and an optional deferred soft clock.
+    pub fn try_search_with_history_and_soft_clock(
+        &self,
+        board: &Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
+    ) -> Option<(
+        LazySmpInfo,
+        Option<LazySmpRootHintEffectiveness>,
+        Vec<LazySmpWorkerTtReuse>,
+    )> {
         let _invocation = SearchInvocationGuard::try_acquire(&self.search_active)?;
-        Some(self.search_with_history_inner(board, config, history))
+        Some(self.search_with_history_inner(board, config, history, deferred_soft_limit))
     }
 
     fn search_with_history_inner(
@@ -714,6 +730,7 @@ impl LazySmpSearcher {
         board: &Board,
         config: SearchConfig,
         history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
     ) -> (
         LazySmpInfo,
         Option<LazySmpRootHintEffectiveness>,
@@ -752,20 +769,13 @@ impl LazySmpSearcher {
         });
         let search_worker = |searcher: &Searcher, worker_board: &mut Board| {
             if cooperative {
-                let (info, stats, wait_stats) = if multi {
-                    searcher.search_cooperative_root_group_with_history_and_wait_stats(
-                        worker_board,
-                        config,
-                        history,
-                        self.workers,
-                    )
-                } else {
-                    searcher.search_cooperative_root_with_history_and_wait_stats(
-                        worker_board,
-                        config,
-                        history,
-                    )
-                };
+                let (info, stats, wait_stats) = searcher.search_cooperative_root_with_soft_clock(
+                    worker_board,
+                    config,
+                    history,
+                    self.workers,
+                    deferred_soft_limit,
+                );
                 let _ = split_stats.set((stats, wait_stats));
                 info
             } else if let Some(parent) = &shared_budget {
@@ -774,9 +784,15 @@ impl LazySmpSearcher {
                     config,
                     history,
                     parent,
+                    deferred_soft_limit,
                 )
             } else {
-                searcher.search_with_history(worker_board, config, history)
+                searcher.search_with_history_and_soft_clock(
+                    worker_board,
+                    config,
+                    history,
+                    deferred_soft_limit,
+                )
             }
         };
         let results: Vec<(
@@ -955,8 +971,8 @@ fn tt_write_delta(after: TtWriteSnapshot, before: TtWriteSnapshot) -> TtWriteSna
 /// under the behaviour switches `flags`: worker 0's ([`LAZY_MAIN_RESULT`]),
 /// a proven winning mate, the vote ([`LAZY_VOTE`]), depth-preserving consensus
 /// ([`LAZY_DEPTH_CONSENSUS`]), the deepest with ties to the lowest-numbered
-/// worker ([`LAZY_TIE_FIRST`]), or the default deepest result with score and
-/// move tie-breaks.
+/// worker ([`LAZY_TIE_FIRST`]), or the default deepest result with
+/// completed-move score and move tie-breaks.
 pub fn select_worker_result(results: Vec<SearchInfo>, flags: u32) -> SearchInfo {
     let mut results = results;
     let selected = select_worker_index(&results, flags);
@@ -989,14 +1005,30 @@ fn select_worker_index(results: &[SearchInfo], flags: u32) -> usize {
             }
         })
     } else {
+        // If nobody produced a move, preserve the depth/score ordering used
+        // for terminal results, including the vote policy's fallback here.
+        let no_moves = results.iter().all(|result| result.best_move.is_none());
+        let key = |result: &SearchInfo| {
+            // A deeper aborted pass can change the move without changing the
+            // completed score or PV. Use that score only for its own move.
+            let completed_move_score = (no_moves
+                || (result.depth > 0
+                    && result.completed_bound == SearchBound::Exact
+                    && result.best_move.is_some()
+                    && result.pv.first().copied() == result.best_move))
+                .then_some(result.score);
+            (
+                result.depth,
+                completed_move_score,
+                move_key(result.best_move),
+            )
+        };
         results.iter().enumerate().fold(0, |best, (index, result)| {
-            let best_key = (
-                results[best].depth,
-                results[best].score,
-                move_key(results[best].best_move),
-            );
-            let key = (result.depth, result.score, move_key(result.best_move));
-            if key > best_key { index } else { best }
+            if key(result) > key(&results[best]) {
+                index
+            } else {
+                best
+            }
         })
     }
 }

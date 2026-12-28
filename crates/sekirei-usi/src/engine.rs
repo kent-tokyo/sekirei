@@ -2,6 +2,14 @@
 
 use super::*;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum PonderMiss {
+    #[default]
+    Idle,
+    WaitingForPosition,
+    Confirmed,
+}
+
 pub(crate) struct Engine {
     hash_mb: usize,
     spec_top_n: usize,
@@ -61,16 +69,11 @@ pub(crate) struct Engine {
     // boundary: a worker may only publish or retain ponder output for the
     // `go` command that created it.
     search_generation: Arc<AtomicU64>,
-    // Set true before aborting a ponder search so the dying thread skips bestmove output
-    suppress_bm: Arc<AtomicBool>,
-    // Saved args from `go ponder ...` so ponderhit can restart with real time limits
+    // Parse the actual clock on hit, using the current engine options.
     ponder_go_args: Option<String>,
-    // A ponder search may finish before the GUI sends either `ponderhit` or
-    // `stop` (a mate-in-one is the usual case).  USI must not send that
-    // bestmove early: retain it and associate it with the command that ends
-    // the ponder generation instead.
-    ponder_result: Arc<Mutex<Option<SearchResult>>>,
+    ponder_session: Option<Arc<session::PonderSession>>,
     active_ponder: bool,
+    ponder_miss: PonderMiss,
     // An eligible `go ponder` retains its terminal action until stop/ponderhit.
     pending_declaration: bool,
     declaration_waits_for_stop: bool,
@@ -124,9 +127,8 @@ impl Engine {
         let search_abort: Option<Arc<AtomicBool>> = None;
         let search_handle: Option<JoinHandle<()>> = None;
         let search_generation = Arc::new(AtomicU64::new(0));
-        let suppress_bm: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
         let ponder_go_args: Option<String> = None;
-        let ponder_result: Arc<Mutex<Option<SearchResult>>> = Arc::new(Mutex::new(None));
+        let ponder_session = None;
         let active_ponder = false;
         let pending_declaration = false;
         let declaration_waits_for_stop = false;
@@ -169,10 +171,10 @@ impl Engine {
             search_abort,
             search_handle,
             search_generation,
-            suppress_bm,
             ponder_go_args,
-            ponder_result,
+            ponder_session,
             active_ponder,
+            ponder_miss: PonderMiss::Idle,
             pending_declaration,
             declaration_waits_for_stop,
             weight_path,
@@ -192,10 +194,7 @@ impl Engine {
     /// Forget the saved `go ponder` arguments and any retained ponder result.
     fn discard_ponder(&mut self) {
         self.ponder_go_args = None;
-        self.ponder_result
-            .lock()
-            .expect("ponder result lock poisoned")
-            .take();
+        self.ponder_session = None;
     }
 
     /// Handles one command line. `false` ends the input loop.
@@ -589,6 +588,7 @@ impl Engine {
         }
     }
     fn new_game(&mut self) {
+        self.ponder_miss = PonderMiss::Idle;
         invalidate_and_join_inflight_search(
             &self.search_generation,
             &mut self.search_abort,
@@ -598,7 +598,6 @@ impl Engine {
         self.pending_declaration = false;
         self.declaration_waits_for_stop = false;
         self.discard_ponder();
-        self.suppress_bm.store(false, Ordering::Relaxed);
         self.board = Board::startpos();
         self.position_history = PositionHistory::initial(self.board.hash());
         #[cfg(feature = "opening-book")]
@@ -611,6 +610,9 @@ impl Engine {
         self.game_counter += 1;
     }
     fn position(&mut self, rest: &str) {
+        let previous_miss = std::mem::take(&mut self.ponder_miss);
+        let predicted_reply = previous_miss == PonderMiss::WaitingForPosition
+            || (self.active_ponder && self.ponder_session.is_some());
         // `position` supersedes the old question at command arrival,
         // not only after the replacement position parses.  Parsing a
         // long move list can take long enough for the old worker to
@@ -625,10 +627,21 @@ impl Engine {
         self.pending_declaration = false;
         self.declaration_waits_for_stop = false;
         self.discard_ponder();
-        self.suppress_bm.store(false, Ordering::Relaxed);
 
         match parse_position_cmd_with_history(rest) {
             Ok((b, history)) => {
+                let same_confirmed_position =
+                    previous_miss == PonderMiss::Confirmed && self.position_history == history;
+                if self.board.ply == b.ply
+                    && (same_confirmed_position
+                        || (predicted_reply
+                            && session::different_reply_to_same_position(
+                                &self.position_history,
+                                &history,
+                            )))
+                {
+                    self.ponder_miss = PonderMiss::Confirmed;
+                }
                 self.board = b;
                 self.position_history = history;
                 // Only gates book lookups (BookMaxPly) -- doesn't need to
@@ -667,16 +680,15 @@ impl Engine {
         }
     }
     fn go(&mut self, rest: &str) {
-        // Abort any in-flight search and join before starting a new one.
-        // suppress_bm stays false so the dying thread still emits bestmove.
+        let missed_prediction = std::mem::take(&mut self.ponder_miss) == PonderMiss::Confirmed;
+        // Join the previous worker before resetting its reusable abort flag.
         abort_and_join_inflight_search(&mut self.search_abort, &mut self.search_handle);
+        self.discard_ponder();
         if let Some(time_limit) = mate_cmd::parse_go_mate(rest) {
             // Tsume search: answers with `checkmate ...`, never `bestmove`.
             self.active_ponder = false;
-            self.ponder_go_args = None;
             self.pending_declaration = false;
             self.declaration_waits_for_stop = false;
-            self.suppress_bm.store(false, Ordering::Relaxed);
             let generation = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
             let stop = Arc::new(AtomicBool::new(false));
             self.search_abort = Some(Arc::clone(&stop));
@@ -703,17 +715,11 @@ impl Engine {
         self.active_ponder = pondering;
         self.pending_declaration = false;
         self.declaration_waits_for_stop = false;
-        self.ponder_result
-            .lock()
-            .expect("ponder result lock poisoned")
-            .take();
         if pondering {
             self.ponder_go_args = Some(rest.to_string());
         } else {
             self.ponder_go_args = None;
         }
-        // Reset suppress flag now that the previous thread has joined.
-        self.suppress_bm.store(false, Ordering::Relaxed);
         let generation = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
 
         let terminal_repetition = self
@@ -838,85 +844,122 @@ impl Engine {
             return;
         }
 
-        let config = parse_go(
+        let config = self.turn_search_config(rest, pondering, missed_prediction);
+        self.ponder_session = pondering.then(|| Arc::new(session::PonderSession::default()));
+        self.start_search(config, generation, self.ponder_session.clone());
+    }
+
+    fn turn_search_config(
+        &self,
+        rest: &str,
+        pondering: bool,
+        missed_prediction: bool,
+    ) -> SearchConfig {
+        let mut config = parse_go(
             rest,
             self.board.side_to_move,
             self.move_overhead_ms,
             pondering,
             self.multi_pv,
         );
+        if missed_prediction
+            && !pondering
+            && self.multi_pv == 1
+            && matches!(
+                self.search_mode,
+                SearchMode::Auto | SearchMode::Speculative | SearchMode::LazySmp
+            )
+            && !rest
+                .split_whitespace()
+                .any(|token| matches!(token, "depth" | "nodes" | "searchmoves"))
+            && let (Some(soft), Some(hard)) = (config.soft_limit, config.time_limit)
+            && soft < hard
+        {
+            // Regain some search time after discarding the predicted branch.
+            // The ordinary hard clock still bounds the turn.
+            config.soft_limit = Some(soft + (hard - soft) / 4);
+        }
+        config
+    }
+
+    fn start_search(
+        &mut self,
+        config: SearchConfig,
+        generation: u64,
+        ponder: Option<Arc<session::PonderSession>>,
+    ) {
         ensure_search_pool(self.threads as usize);
         self.searcher.reset_abort_flag();
-        let abort = self.searcher.abort_flag();
-        self.search_abort = Some(abort);
+        self.search_abort = Some(self.searcher.abort_flag());
 
-        let searcher2 = Arc::clone(&self.searcher);
-        let mut board2 = self.board.clone();
-        let position_history2 = self.position_history.clone();
-        let suppress2 = Arc::clone(&self.suppress_bm);
-        let ponder_result2 = Arc::clone(&self.ponder_result);
-        let search_generation2 = Arc::clone(&self.search_generation);
-        let diag_ctx = diagnostic_context(
+        let searcher = Arc::clone(&self.searcher);
+        let mut board = self.board.clone();
+        let history = self.position_history.clone();
+        let search_generation = Arc::clone(&self.search_generation);
+        let diag_ctx = self.search_context();
+
+        self.search_handle = Some(spawn_search_thread(move || {
+            let info = searcher.search(
+                &mut board,
+                config,
+                &history,
+                ponder.as_ref().map(|session| &session.soft_clock),
+            );
+            if search_generation.load(Ordering::Acquire) != generation {
+                return;
+            }
+            let result = match ponder {
+                Some(session) => session.complete(info),
+                None => Some(info),
+            };
+            if let Some(info) = result
+                && search_generation.load(Ordering::Acquire) == generation
+            {
+                emit_search_result(&searcher, &mut board, info, &diag_ctx);
+            }
+        }));
+    }
+
+    fn search_context(&self) -> DiagCtx {
+        diagnostic_context(
             &self.board,
             self.game_counter,
             &self.last_position_cmd,
             &self.weight_path,
             self.weight_hash,
             self.threads,
-        );
-
-        self.search_handle = Some(spawn_search_thread(move || {
-            let info = searcher2.search(&mut board2, config, &position_history2);
-
-            if pondering {
-                if search_generation2.load(Ordering::Acquire) == generation {
-                    *ponder_result2.lock().expect("ponder result lock poisoned") = Some(info);
-                }
-                return;
-            }
-            if search_generation2.load(Ordering::Acquire) != generation
-                || suppress2.load(Ordering::Relaxed)
-            {
-                return; // ponderhit aborted this search; caller starts a new one
-            }
-            emit_search_result(&searcher2, &mut board2, info, &diag_ctx);
-        }));
+        )
     }
+
+    fn emit_ponder_result(&mut self, info: SearchResult) {
+        let diag_ctx = self.search_context();
+        emit_search_result(&self.searcher, &mut self.board, info, &diag_ctx);
+    }
+
     fn stop(&mut self) {
-        let was_pondering = self.active_ponder;
+        if self.active_ponder && self.ponder_session.is_some() {
+            self.ponder_miss = PonderMiss::WaitingForPosition;
+        }
         abort_and_join_inflight_search(&mut self.search_abort, &mut self.search_handle);
         self.active_ponder = false;
         self.ponder_go_args = None;
+        let ponder = self.ponder_session.take();
         if self.pending_declaration {
             self.pending_declaration = false;
             self.declaration_waits_for_stop = false;
             emit_declaration_win();
-            return;
-        }
-        if was_pondering
-            && let Some(info) = self
-                .ponder_result
-                .lock()
-                .expect("ponder result lock poisoned")
-                .take()
-        {
-            let diag_ctx = diagnostic_context(
-                &self.board,
-                self.game_counter,
-                &self.last_position_cmd,
-                &self.weight_path,
-                self.weight_hash,
-                self.threads,
-            );
-            emit_search_result(&self.searcher, &mut self.board, info, &diag_ctx);
+        } else if let Some(info) = ponder.and_then(|session| session.take_completed()) {
+            self.emit_ponder_result(info);
         }
     }
+
     fn ponderhit(&mut self) {
         if !self.active_ponder {
             return;
         }
+        let hit_at = Instant::now();
+        self.active_ponder = false;
         if self.pending_declaration {
-            self.active_ponder = false;
             self.ponder_go_args = None;
             if !self.declaration_waits_for_stop {
                 self.pending_declaration = false;
@@ -924,78 +967,32 @@ impl Engine {
             }
             return;
         }
-        // If ponder already completed (notably a forced mate), return
-        // that single retained response.  Otherwise discard the
-        // aborted partial search and restart with real time limits.
-        let completed = self
-            .search_handle
-            .as_ref()
-            .is_some_and(JoinHandle::is_finished);
-        abort_and_join_inflight_search(&mut self.search_abort, &mut self.search_handle);
-        self.active_ponder = false;
-        if completed
-            && let Some(info) = self
-                .ponder_result
-                .lock()
-                .expect("ponder result lock poisoned")
-                .take()
-        {
-            self.ponder_go_args = None;
-            let diag_ctx = diagnostic_context(
-                &self.board,
-                self.game_counter,
-                &self.last_position_cmd,
-                &self.weight_path,
-                self.weight_hash,
-                self.threads,
-            );
-            emit_search_result(&self.searcher, &mut self.board, info, &diag_ctx);
+        let Some(args) = self.ponder_go_args.take() else {
             return;
-        }
-        self.ponder_result
-            .lock()
-            .expect("ponder result lock poisoned")
-            .take();
-        self.suppress_bm.store(false, Ordering::Relaxed);
-        if let Some(ref args) = self.ponder_go_args.take() {
-            let config = parse_go(
-                args,
-                self.board.side_to_move,
-                self.move_overhead_ms,
-                false,
-                self.multi_pv,
-            );
-            ensure_search_pool(self.threads as usize);
-            self.searcher.reset_abort_flag();
-            let abort = self.searcher.abort_flag();
-            self.search_abort = Some(abort);
-            let searcher2 = Arc::clone(&self.searcher);
-            let mut board2 = self.board.clone();
-            let position_history2 = self.position_history.clone();
-            let suppress2 = Arc::clone(&self.suppress_bm);
+        };
+        let config = parse_go(
+            &args,
+            self.board.side_to_move,
+            self.move_overhead_ms,
+            false,
+            self.multi_pv,
+        );
+        if let (Some(ponder), Some(_)) = (self.ponder_session.take(), &self.search_handle) {
+            let deadline = self.search_abort.as_ref().zip(config.time_limit);
+            if let Some(info) = ponder.activate(deadline, config.soft_limit, hit_at) {
+                self.emit_ponder_result(info);
+            }
+        } else {
+            // An option or evaluator change already joined this worker. Its
+            // partial result belongs to the old search configuration.
             let generation = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
-            let search_generation2 = Arc::clone(&self.search_generation);
-            let diag_ctx = diagnostic_context(
-                &self.board,
-                self.game_counter,
-                &self.last_position_cmd,
-                &self.weight_path,
-                self.weight_hash,
-                self.threads,
-            );
-            self.search_handle = Some(spawn_search_thread(move || {
-                let info = searcher2.search(&mut board2, config, &position_history2);
-                if search_generation2.load(Ordering::Acquire) != generation
-                    || suppress2.load(Ordering::Relaxed)
-                {
-                    return;
-                }
-                emit_search_result(&searcher2, &mut board2, info, &diag_ctx);
-            }));
+            self.start_search(config, generation, None);
         }
     }
+
     #[cfg_attr(not(feature = "opening-book"), allow(unused_variables))]
     fn gameover(&mut self, rest: &str) {
+        self.ponder_miss = PonderMiss::Idle;
         // The game is over, so no search has an answer left to give. A ponder
         // search has no limits and would otherwise keep running until the next
         // `position` or `usinewgame`.
@@ -1004,14 +1001,10 @@ impl Engine {
             &mut self.search_abort,
             &mut self.search_handle,
         );
-        self.ponder_result
-            .lock()
-            .expect("ponder result lock poisoned")
-            .take();
+        self.discard_ponder();
         self.pending_declaration = false;
         self.declaration_waits_for_stop = false;
         self.active_ponder = false;
-        self.ponder_go_args = None;
         #[cfg(feature = "opening-book")]
         if let Err(error) = self.book_decision_logger.terminal(self.game_counter, rest) {
             println!("info string book decision log failed: {error}");
@@ -1068,4 +1061,93 @@ fn print_usi_options() {
     }
     println!("usiok");
     io::stdout().lock().flush().ok();
+}
+
+#[cfg(test)]
+mod ponder_tests {
+    use super::*;
+
+    #[test]
+    fn ponderhit_keeps_the_worker_and_generation() {
+        let mut engine = Engine::new(String::new(), None, None);
+        engine.threads = 1;
+        engine.search_mode = SearchMode::Speculative;
+        engine.spec_top_n = 0;
+        engine.rebuild_searcher();
+        engine.go("ponder movetime 50");
+        let worker = engine.search_handle.as_ref().unwrap().thread().id();
+        let generation = engine.search_generation.load(Ordering::Acquire);
+
+        engine.ponderhit();
+        let same_worker = engine
+            .search_handle
+            .as_ref()
+            .map(|worker| worker.thread().id());
+        let same_generation = engine.search_generation.load(Ordering::Acquire);
+        engine.shutdown();
+
+        assert_eq!(same_worker, Some(worker));
+        assert_eq!(same_generation, generation);
+    }
+
+    fn predict_reply(engine: &mut Engine) {
+        engine.position("startpos moves 7g7f 3c3d");
+        engine.ponder_session = Some(Arc::new(session::PonderSession::default()));
+        engine.active_ponder = true;
+    }
+
+    #[test]
+    fn alternate_reply_after_ponder_stop_gets_one_soft_extension() {
+        let mut engine = Engine::new(String::new(), None, None);
+        predict_reply(&mut engine);
+        engine.stop();
+        assert!(engine.ponder_miss == PonderMiss::WaitingForPosition);
+        engine.position("startpos moves 7g7f 8c8d");
+        assert!(engine.ponder_miss == PonderMiss::Confirmed);
+
+        engine.position("startpos moves 7g7f 8c8d");
+        assert!(engine.ponder_miss == PonderMiss::Confirmed);
+
+        let clock = "btime 10000 wtime 10000 binc 600 winc 600 movestogo 20";
+        let ordinary = engine.turn_search_config(clock, false, false);
+        let missed = engine.turn_search_config(clock, false, true);
+        let (soft, hard) = (ordinary.soft_limit.unwrap(), ordinary.time_limit.unwrap());
+        assert_eq!(missed.soft_limit, Some(soft + (hard - soft) / 4));
+        assert_eq!(missed.time_limit, Some(hard));
+
+        for command in ["byoyomi 300", "movetime 300", "infinite"] {
+            let config = engine.turn_search_config(command, false, true);
+            assert!(config.soft_limit.is_none());
+        }
+        let fixed = format!("{clock} depth 5");
+        assert_eq!(
+            engine.turn_search_config(&fixed, false, true).soft_limit,
+            engine.turn_search_config(&fixed, false, false).soft_limit,
+        );
+
+        engine.go("nodes 1");
+        assert!(engine.ponder_miss == PonderMiss::Idle);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn only_an_alternate_reply_to_the_predicted_parent_counts() {
+        let mut engine = Engine::new(String::new(), None, None);
+        for position in [
+            "startpos moves 7g7f 3c3d",
+            "startpos moves 2g2f 8c8d",
+            "startpos moves 7g7f",
+        ] {
+            predict_reply(&mut engine);
+            engine.position(position);
+            assert!(engine.ponder_miss == PonderMiss::Idle);
+        }
+
+        predict_reply(&mut engine);
+        engine.position("startpos moves 7g7f 8c8d");
+        assert!(engine.ponder_miss == PonderMiss::Confirmed);
+        engine.gameover("draw");
+        engine.position("startpos moves 7g7f 8c8d");
+        assert!(engine.ponder_miss == PonderMiss::Idle);
+    }
 }

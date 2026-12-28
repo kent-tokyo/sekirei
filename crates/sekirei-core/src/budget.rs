@@ -10,8 +10,9 @@
 //! `external_abort` signal, so a `stop` command didn't reliably short-
 //! circuit them.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock, mpsc};
+use std::thread::JoinHandle;
 use std::time::Duration;
 use web_time::Instant;
 
@@ -358,6 +359,104 @@ pub(crate) mod batch_test_observer {
     }
 }
 
+/// Signal a reusable search abort flag at the caller's hard deadline.
+/// Cancels and joins the timer before its owner can reuse that flag.
+#[must_use]
+pub struct AbortDeadline {
+    cancel: mpsc::Sender<()>,
+    thread: Option<JoinHandle<bool>>,
+    stopped_at_start: bool,
+}
+
+impl AbortDeadline {
+    /// Start the countdown immediately.
+    pub fn new(abort: &Arc<AtomicBool>, limit: Duration) -> Self {
+        Self::starting_at(abort, limit, std::time::Instant::now())
+    }
+
+    /// Start the countdown at an earlier turn boundary.
+    pub fn starting_at(
+        abort: &Arc<AtomicBool>,
+        limit: Duration,
+        armed_at: std::time::Instant,
+    ) -> Self {
+        let (cancel, wait) = mpsc::channel();
+        let thread = if armed_at.elapsed() >= limit {
+            None
+        } else {
+            let worker_abort = Arc::clone(abort);
+            std::thread::Builder::new()
+                .name("search-deadline".into())
+                .spawn(move || {
+                    let remaining = limit.saturating_sub(armed_at.elapsed());
+                    let expired = matches!(
+                        wait.recv_timeout(remaining),
+                        Err(mpsc::RecvTimeoutError::Timeout)
+                    );
+                    if expired {
+                        worker_abort.store(true, Ordering::Relaxed);
+                    }
+                    expired
+                })
+                .map_err(|error| crate::elog!("could not start search deadline: {error}"))
+                .ok()
+        };
+        let stopped_at_start = thread.is_none();
+        if stopped_at_start {
+            abort.store(true, Ordering::Relaxed);
+        }
+        Self {
+            cancel,
+            thread,
+            stopped_at_start,
+        }
+    }
+
+    /// Join the watchdog and report whether it requested a stop.
+    pub fn finish(mut self) -> bool {
+        self.cancel_and_join()
+    }
+
+    fn cancel_and_join(&mut self) -> bool {
+        if let Some(thread) = self.thread.take() {
+            let _ = self.cancel.send(());
+            thread.join().unwrap_or(false)
+        } else {
+            self.stopped_at_start
+        }
+    }
+}
+
+impl Drop for AbortDeadline {
+    fn drop(&mut self) {
+        self.cancel_and_join();
+    }
+}
+
+/// Search-local clock that begins when a ponder prediction is confirmed.
+#[derive(Default)]
+pub struct DeferredSoftLimit {
+    active: OnceLock<(Instant, Duration)>,
+}
+
+impl DeferredSoftLimit {
+    /// Start the soft budget once. Time spent searching before this call is free.
+    pub fn start_at(&self, at: Instant, limit: Duration) {
+        let _ = self.active.set((at, limit));
+    }
+}
+
+pub(crate) fn active_soft_limit(
+    budget: &Budget,
+    limit: Option<Duration>,
+    deferred: Option<&DeferredSoftLimit>,
+) -> Option<(Duration, Duration)> {
+    if let Some((start, limit)) = deferred.and_then(|clock| clock.active.get()) {
+        return Some((start.elapsed(), *limit));
+    }
+    limit.map(|limit| (budget.elapsed(), limit))
+}
+
 /// Shared soft-limit break decision for `Searcher::search` and
 /// `SpeculativeSearcher::search` (previously two independently-drifted
 /// copies, one of them layering a "widen the limit 1.5x when the best move
@@ -365,17 +464,31 @@ pub(crate) mod batch_test_observer {
 /// `bestmove_stable` and the widened value are mutually exclusive by
 /// construction, so this collapses both into their shared, live behavior).
 pub(crate) fn soft_limit_expired(
-    budget: &Budget,
-    soft_limit: Option<Duration>,
+    elapsed: Duration,
+    soft_limit: Duration,
     depth: u32,
     bestmove_stable: bool,
 ) -> bool {
-    depth >= 2 && bestmove_stable && soft_limit.is_some_and(|s| budget.elapsed() >= s)
+    depth >= 2 && bestmove_stable && elapsed >= soft_limit
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hard_watchdog_accounts_for_the_original_start_and_stops_only_its_search() {
+        let abort = Arc::new(AtomicBool::new(false));
+        let old_start = std::time::Instant::now() - Duration::from_secs(1);
+        let expired = AbortDeadline::starting_at(&abort, Duration::from_millis(500), old_start);
+        assert!(abort.load(Ordering::Relaxed));
+        assert!(expired.finish());
+
+        abort.store(false, Ordering::Relaxed);
+        let pending = AbortDeadline::new(&abort, Duration::from_secs(60));
+        assert!(!pending.finish());
+        assert!(!abort.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn should_abort_reflects_external_abort_before_any_tick() {
@@ -484,15 +597,31 @@ mod tests {
     #[test]
     fn soft_limit_expired_requires_stability_and_depth() {
         let budget = Budget::new(None, None, Arc::new(AtomicBool::new(false)));
-        let soft = Some(Duration::from_millis(0));
-        // Not stable: never expires regardless of elapsed time.
-        assert!(!soft_limit_expired(&budget, soft, 5, false));
+        let soft = Duration::ZERO;
+        assert!(!soft_limit_expired(budget.elapsed(), soft, 5, false));
         // Stable, but depth too shallow.
-        assert!(!soft_limit_expired(&budget, soft, 1, true));
+        assert!(!soft_limit_expired(budget.elapsed(), soft, 1, true));
         // Stable, depth sufficient, soft limit already elapsed (zero duration).
-        assert!(soft_limit_expired(&budget, soft, 2, true));
+        assert!(soft_limit_expired(budget.elapsed(), soft, 2, true));
         // No soft limit configured at all.
-        assert!(!soft_limit_expired(&budget, None, 5, true));
+        assert!(active_soft_limit(&budget, None, None).is_none());
+    }
+
+    #[test]
+    fn deferred_soft_clock_starts_at_hit_and_is_not_rearmed() {
+        let clock = DeferredSoftLimit::default();
+        let mut budget = Budget::new(None, None, Arc::new(AtomicBool::new(false)));
+        budget.start -= Duration::from_secs(30);
+        assert!(active_soft_limit(&budget, None, Some(&clock)).is_none());
+
+        let soft = Duration::from_secs(15);
+        let hit_at = Instant::now();
+        clock.start_at(hit_at, soft);
+        clock.start_at(hit_at, Duration::ZERO);
+        let (elapsed, limit) = active_soft_limit(&budget, None, Some(&clock)).unwrap();
+        assert_eq!(limit, soft);
+        assert!(!soft_limit_expired(elapsed, limit, 10, true));
+        assert!(soft_limit_expired(budget.elapsed(), limit, 10, true));
     }
 
     #[cfg(feature = "tune")]

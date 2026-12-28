@@ -108,6 +108,7 @@ fn dfpn_proof_does_not_turn_the_requested_limit_into_a_mate_distance() {
                 ..SearchConfig::default()
             },
             &history,
+            None,
         )
     };
 
@@ -144,6 +145,7 @@ fn dfpn_unknown_and_disproven_are_not_rendered_as_cp_zero() {
                 ..SearchConfig::default()
             },
             &history,
+            None,
         );
         let report = result.dfpn.unwrap();
         assert_eq!(report.outcome, DfpnOutcome::Unknown);
@@ -175,6 +177,7 @@ fn dfpn_unknown_and_disproven_are_not_rendered_as_cp_zero() {
             ..SearchConfig::default()
         },
         &history,
+        None,
     );
     let (status, info) = render_dfpn_info(&result, 1, 1).unwrap();
     assert!(status.contains("outcome disproven"));
@@ -479,15 +482,30 @@ fn backend_adjudicates_draw_and_both_perpetual_check_perspectives() {
     let mut board = Board::startpos();
     let current = board.hash();
 
-    let draw = backend.search(&mut board, config, &repeated_history(current, false, false));
+    let draw = backend.search(
+        &mut board,
+        config,
+        &repeated_history(current, false, false),
+        None,
+    );
     assert_eq!(draw.score, 0);
     assert_eq!(draw.nodes, 0);
     assert!(draw.best_move.is_some());
 
-    let losing = backend.search(&mut board, config, &repeated_history(current, true, false));
+    let losing = backend.search(
+        &mut board,
+        config,
+        &repeated_history(current, true, false),
+        None,
+    );
     assert_eq!(losing.score, -MATE_SCORE + 1);
 
-    let winning = backend.search(&mut board, config, &repeated_history(current, false, true));
+    let winning = backend.search(
+        &mut board,
+        config,
+        &repeated_history(current, false, true),
+        None,
+    );
     assert_eq!(winning.score, MATE_SCORE - 1);
 }
 
@@ -535,6 +553,7 @@ fn spec_top_n_zero_uses_the_root_safety_enabled_usi_backend() {
             multi_pv: 1,
         },
         &history,
+        None,
     );
     let best = result
         .best_move
@@ -545,4 +564,57 @@ fn spec_top_n_zero_uses_the_root_safety_enabled_usi_backend() {
         .expect("sequential USI route must expose root-safety metrics");
     assert!(root_safety.root_mate_in_one_cache_hits > 0);
     assert!(root_safety.root_mate_blunder_cache_hits > 0);
+}
+
+#[test]
+fn ponder_uses_the_completed_legal_pv_before_the_tt_reply() {
+    use sekirei_core::sfen::{board_to_sfen, move_from_usi};
+
+    let mut board = Board::startpos();
+    let before = board_to_sfen(&board);
+    let before_hash = board.hash();
+    let best = move_from_usi("7g7f", &board).unwrap();
+    let other_root = move_from_usi("2g2f", &board).unwrap();
+    let backend = SearchBackend::speculative(1, 0);
+
+    let token = board.do_move(best);
+    let history = PositionHistory::initial(board.hash());
+    backend.search(
+        &mut board,
+        SearchConfig {
+            max_depth: 3,
+            ..SearchConfig::default()
+        },
+        &history,
+        None,
+    );
+    let tt_reply = backend
+        .probe_tt(board.hash())
+        .expect("child search stores a TT move");
+    let pv_reply = generate_legal_moves(&mut board)
+        .into_iter()
+        .find(|&candidate| candidate != tt_reply)
+        .expect("the opponent has another legal reply");
+    let mut illegal = move_from_usi("3c3d", &board).unwrap();
+    illegal.to = move_from_usi("8c8d", &board).unwrap().to;
+    assert!(!generate_legal_moves(&mut board).contains(&illegal));
+    board.undo_move(token);
+
+    assert_eq!(
+        report::legal_ponder_move(&backend, &mut board, best, &[best, pv_reply]),
+        Some(pv_reply)
+    );
+    for pv in [
+        &[best, illegal][..],
+        &[other_root, pv_reply][..],
+        &[best][..],
+        &[],
+    ] {
+        assert_eq!(
+            report::legal_ponder_move(&backend, &mut board, best, pv),
+            Some(tt_reply)
+        );
+    }
+    assert_eq!(board.hash(), before_hash);
+    assert_eq!(board_to_sfen(&board), before);
 }

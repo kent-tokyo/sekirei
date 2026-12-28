@@ -272,6 +272,17 @@ impl Searcher {
         config: SearchConfig,
         history: &PositionHistory,
     ) -> SearchInfo {
+        self.search_with_history_and_soft_clock(board, config, history, None)
+    }
+
+    /// Search the same position through a future activation of its soft clock.
+    pub fn search_with_history_and_soft_clock(
+        &self,
+        board: &mut Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
+    ) -> SearchInfo {
         debug_assert_eq!(
             history.entries().last().map(|entry| entry.hash),
             Some(board.hash())
@@ -282,7 +293,10 @@ impl Searcher {
             None,
             true,
             history,
-            SearchInvocation::default(),
+            SearchInvocation {
+                deferred_soft_limit,
+                ..SearchInvocation::default()
+            },
         )
     }
 
@@ -293,6 +307,7 @@ impl Searcher {
         config: SearchConfig,
         history: &PositionHistory,
         parent: &Arc<Budget>,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
     ) -> SearchInfo {
         let budget = Arc::new(Budget::cooperative_child(
             parent.clone(),
@@ -306,6 +321,7 @@ impl Searcher {
             history,
             SearchInvocation {
                 budget: Some(budget),
+                deferred_soft_limit,
                 ..SearchInvocation::default()
             },
         )
@@ -829,22 +845,24 @@ impl Searcher {
             } else {
                 stable_iters = 0;
             }
-            let stop = if p::TM_MODE() == 0 {
-                soft_limit_expired(
-                    &state.budget,
-                    config.soft_limit,
-                    depth,
-                    best_move == prev_best,
-                )
-            } else {
-                tm_scaled_soft_expired(
-                    state.budget.elapsed(),
-                    config.soft_limit,
-                    depth,
-                    stable_iters,
-                    prev_score.map_or(0, |ps| ps - score),
-                )
-            };
+            let stop = active_soft_limit(
+                &state.budget,
+                config.soft_limit,
+                invocation.deferred_soft_limit,
+            )
+            .is_some_and(|(elapsed, limit)| {
+                if p::TM_MODE() == 0 {
+                    soft_limit_expired(elapsed, limit, depth, best_move == prev_best)
+                } else {
+                    tm_scaled_soft_expired(
+                        elapsed,
+                        Some(limit),
+                        depth,
+                        stable_iters,
+                        prev_score.map_or(0, |ps| ps - score),
+                    )
+                }
+            });
             if stop {
                 break;
             }

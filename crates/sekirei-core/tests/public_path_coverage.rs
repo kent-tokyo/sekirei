@@ -292,6 +292,7 @@ fn public_lazy_smp_controls_cover_ephemeral_isolated_and_vote_paths() {
         abort_reason: "none",
         pv: Vec::new(),
     };
+    assert_eq!(select_worker_result(vec![empty(1), empty(2)], 0).score, 2);
     assert_eq!(select_by_vote(vec![empty(1), empty(2)]).score, 2);
     assert_eq!(select_by_depth_consensus(vec![empty(1), empty(2)]).score, 2);
     assert_eq!(

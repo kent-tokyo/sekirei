@@ -22,7 +22,7 @@ use sekirei_core::{
     color::Color,
     entering_king::{EnteringKingRule, check_declaration},
     lazy_smp::{LAZY_DEFAULT_FLAGS, LazySmpSearcher},
-    search::{SearchConfig, SearchInfo, Searcher},
+    search::{AbortDeadline, SearchConfig, SearchInfo, Searcher},
     sfen::{PositionHistory, board_to_sfen},
     time_budget::{
         clock_limits, csa_fischer_bank_reserve_budget_ms,
@@ -990,6 +990,9 @@ impl CsaClient {
             if is_fischer { "increment" } else { "byoyomi" }
         );
 
+        if let Some(ponderer) = &mut self.ponderer {
+            ponderer.predicted = None;
+        }
         let mut game = Game {
             our_color,
             board,
@@ -1011,6 +1014,7 @@ impl CsaClient {
             resigned: false,
             declared: false,
             pending_kachi_event: false,
+            pondered_turn: None,
             probe_answered: false,
         };
         loop {
@@ -1083,15 +1087,47 @@ impl CsaClient {
         config: SearchConfig,
         history: &PositionHistory,
     ) -> SearchInfo {
-        let Some(lazy) = &self.lazy else {
-            return self.searcher.search_with_history(board, config, history);
+        let started = Instant::now();
+        // Join the deadline below before reusing this flag on another turn.
+        let abort = if let Some(lazy) = &self.lazy {
+            lazy.reset_abort_flag();
+            lazy.new_search();
+            lazy.abort_flag()
+        } else {
+            self.searcher.reset_abort_flag();
+            self.searcher.abort_flag()
         };
-        // The main worker leaves the group's stop flag set when it finishes.
-        lazy.reset_abort_flag();
-        lazy.new_search();
-        let group = lazy.search_with_history(board, config, history);
-        let mut info = group.result;
-        info.nodes = group.total_nodes;
+        let deadline = config
+            .time_limit
+            .map(|limit| AbortDeadline::starting_at(&abort, limit, started));
+        let mut info = if let Some(lazy) = &self.lazy {
+            let group = lazy.search_with_history(board, config, history);
+            let mut info = group.result;
+            info.nodes = group.total_nodes;
+            info
+        } else {
+            self.searcher.search_with_history(board, config, history)
+        };
+        if deadline.is_some_and(AbortDeadline::finish) && info.abort_reason == "external_stop" {
+            info.abort_reason = "budget";
+        }
+        info
+    }
+
+    fn search_after_ponder(
+        &self,
+        board: &mut Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        received_at: Instant,
+        missed: bool,
+    ) -> SearchInfo {
+        if missed {
+            sekirei_core::elog!("[csa] ponder prediction missed");
+        }
+        let config = ponder::restart_config(config, received_at.elapsed(), missed);
+        let mut info = self.search_move(board, config, history);
+        info.elapsed = received_at.elapsed();
         info
     }
 
@@ -1105,6 +1141,7 @@ impl CsaClient {
         byoyomi_ms: u64,
         is_fischer: bool,
         moves_to_go: Option<u64>,
+        pondered_turn: Option<ponder::PonderedTurn>,
     ) -> io::Result<ThinkResult> {
         let search_side = board.side_to_move;
         if should_declare(
@@ -1146,20 +1183,38 @@ impl CsaClient {
             is_fischer,
             moves_to_go,
         );
-        let time_limit = Some(time_limit);
-        let budget_ms = time_limit.map_or(0, |limit| limit.as_millis());
-
-        let info = self.search_move(
-            board,
-            SearchConfig {
-                max_depth: self.config.max_depth,
-                time_limit,
-                node_limit: None,
-                soft_limit,
-                multi_pv: 1,
-            },
-            position_history,
-        );
+        let budget_ms = time_limit.as_millis();
+        let config = SearchConfig {
+            max_depth: self.config.max_depth,
+            time_limit: Some(time_limit),
+            node_limit: None,
+            soft_limit,
+            multi_pv: 1,
+        };
+        let info = match pondered_turn {
+            Some(ponder::PonderedTurn::Hit {
+                search,
+                received_at,
+            }) => {
+                if let Some(info) = search.finish_for_turn(received_at, time_limit, soft_limit) {
+                    sekirei_core::elog!("[csa] used the ponder search for the matched reply");
+                    info
+                } else {
+                    self.search_after_ponder(board, config, position_history, received_at, false)
+                }
+            }
+            Some(ponder::PonderedTurn::Restart {
+                missed_prediction,
+                received_at,
+            }) => self.search_after_ponder(
+                board,
+                config,
+                position_history,
+                received_at,
+                missed_prediction,
+            ),
+            None => self.search_move(board, config, position_history),
+        };
         if let Some(ponderer) = &mut self.ponderer {
             ponderer.predicted = info.pv.get(1).copied();
         }

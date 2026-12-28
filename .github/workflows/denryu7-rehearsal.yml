@@ -28,9 +28,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          # This revision can continue pondering after a matched reply. The ref is
-          # fixed: a dispatch input would run arbitrary code with main's cache.
-          ref: 3016b0537dd7c963079ec612d429d2058607c476
+          # The commit under test. Pondering continues after a matched reply.
+          ref: ${{ github.sha }}
           path: candidate
           persist-credentials: false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
