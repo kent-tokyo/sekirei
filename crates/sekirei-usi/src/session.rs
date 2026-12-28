@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use sekirei_core::search::DeferredSoftLimit;
+use sekirei_core::{search::DeferredSoftLimit, sfen::PositionHistory};
 
 use super::backend::SearchResult;
 
@@ -107,6 +107,23 @@ impl PonderSession {
             .finished
             .take()
     }
+}
+
+/// A Ponder miss is an alternate legal last move from exactly the same history.
+pub(crate) fn different_reply_to_same_position(
+    predicted: &PositionHistory,
+    played: &PositionHistory,
+) -> bool {
+    let (Some((prediction, predicted_prefix)), Some((actual, played_prefix))) = (
+        predicted.entries().split_last(),
+        played.entries().split_last(),
+    ) else {
+        return false;
+    };
+    prediction.mover.is_some()
+        && prediction.mover == actual.mover
+        && predicted_prefix == played_prefix
+        && prediction.hash != actual.hash
 }
 
 /// Abort and join an in-flight search before shared search state is mutated.
