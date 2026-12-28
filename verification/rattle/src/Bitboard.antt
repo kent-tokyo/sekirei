@@ -1,0 +1,47 @@
+-- Model of `crates/sekirei-core/src/bitboard.rs`: a `u128` is a `ℕ` below
+-- `2 ^ 128` and bit `i` is square `i`.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, ℕ, ◌^◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bits use bit_not, test_bit, test_bit-bit_and, test_bit-bit_not, test_bit-bit_or, test_bit-bit_xor, test_bit-two-pow, test_bit-two-pow-sub-one
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, not, true, xor, ◌&&◌, ◌||◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub full : ℕ
+full = 2 ^ 81 - 1
+
+abbrev pub set : ℕ → ℕ → ℕ
+set b i = bit_or b (2 ^ i)
+
+-- `&= !(1 << i)` on a `u128`
+abbrev pub unset : ℕ → ℕ → ℕ
+unset b i = bit_and b (bit_not 128 (2 ^ i))
+
+-- `Not`: `!self.0 & FULL`
+abbrev pub complement : ℕ → ℕ
+complement b = bit_and (bit_not 128 b) full
+
+-- Setting a square changes that square only.
+pub set_bit : (b i j : ℕ) → test_bit (set b i) j ≡ (test_bit b j || eqb j i)
+set_bit b i j = rw (test_bit-bit_or, test_bit-two-pow) refl
+
+pub unset_bit : (b i j : ℕ) → ltb j 128 ≡ true → test_bit (unset b i) j ≡ (test_bit b j && not (eqb j i))
+unset_bit b i j h = rw (test_bit-bit_and, test_bit-bit_not, test_bit-two-pow, h) refl
+
+-- The operators are the set operations, square by square.
+pub union_bit : (a b j : ℕ) → test_bit (bit_or a b) j ≡ (test_bit a j || test_bit b j)
+union_bit a b j = test_bit-bit_or a b j
+
+pub inter_bit : (a b j : ℕ) → test_bit (bit_and a b) j ≡ (test_bit a j && test_bit b j)
+inter_bit a b j = test_bit-bit_and a b j
+
+pub xor_bit : (a b j : ℕ) → test_bit (bit_xor a b) j ≡ xor (test_bit a j) (test_bit b j)
+unfolding xor test_bit
+xor_bit a b j = test_bit-bit_xor a b j
+
+pub full_bit : (j : ℕ) → test_bit full j ≡ ltb j 81
+full_bit j = test_bit-two-pow-sub-one 81 j
+
+-- No bit outside the board: the complement only has squares below 81.
+pub complement_bit : (b j : ℕ) → test_bit (complement b) j ≡ ((ltb j 128 && not (test_bit b j)) && ltb j 81)
+complement_bit b j = rw (test_bit-bit_and, test_bit-bit_not, full_bit) refl

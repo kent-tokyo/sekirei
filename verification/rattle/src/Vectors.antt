@@ -1,0 +1,32 @@
+-- The states the Hand model passes through when every kind is filled to its
+-- limit and then emptied, as `word * 128 + present`. The Rust test
+-- `antt_vectors` in `sekirei-verify` walks `Hand` the same way.
+
+from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌^◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from sekirei.Hand use Kind, fu, gin, get, hisha, idx, kaku, kei, kin, kyou, present_remove, unit
+
+pub record State : Type 0 where
+  word : ℕ
+  present : ℕ
+  trace : List ℕ
+
+record_of : ℕ → ℕ → List ℕ → State
+record_of w m t = record { word = w; present = m; trace = t ++ [ w * 128 + m ] }
+
+add : Kind → State → State
+add k s = record_of (s.word + unit k) (bit_or s.present (2 ^ idx k)) s.trace
+
+remove : Kind → State → State
+remove k s = record_of (s.word - unit k) (present_remove s.present k (get s.word k)) s.trace
+
+times : ℕ → (State → State) → State → State
+times zero f s = s
+times (suc n) f s = times n f (f s)
+
+pub vectors : List ℕ
+vectors =
+  let filled = times 2 (add hisha) (times 2 (add kaku) (times 4 (add kin) (times 4 (add gin)
+    (times 4 (add kei) (times 4 (add kyou) (times 18 (add fu) (record { word = 0; present = 0; trace = [] })))))))
+  in (times 2 (remove hisha) (times 2 (remove kaku) (times 4 (remove kin) (times 4 (remove gin)
+    (times 4 (remove kei) (times 4 (remove kyou) (times 18 (remove fu) filled))))))).trace
