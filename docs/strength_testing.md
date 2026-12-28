@@ -192,6 +192,8 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2026-12-28 | 拘束された玉への接触王手打ちのLMR削減を制限（r6） | H1採択（LLR +2.95） → 採用 | 8,853 | +5.5±5.1 | [#421](https://github.com/kent-tokyo/sekirei/pull/421)（`bdde089` vs `748d764`、GitHub Actions run 52121693373） |
 | 2026-12-28 | ProbCutのmarginを深さに応じて変える（r6） | H0採択（LLR −2.94） → 不採用 | 1,265 | −14.2±13.5 | [#428](https://github.com/kent-tokyo/sekirei/pull/428)（`c25dada` vs `748d764`、GitHub Actions run 52145338671） |
 | 2026-12-28 | ルートでの詰み証明の一連の変更（r6） | H0採択（LLR −2.99） → 不採用 | 2,835 | −4.6±9.0 | [#499](https://github.com/kent-tokyo/sekirei/pull/499)（#437 #485 #489 #496を含む。`099cb01` vs `0758e8a`、GitHub Actions run 52202544451） |
+| 2026-12-29 | SEARCH_V2のLMR 6項目をSPSAで調整（r6、100 ms、2万局、シード1） | H0採択（LLR −2.95） → 不採用 | 3,220 | −3.7±8.5 | `RED_SCALE` 428、`RED_BASE` 1033、`RED_NONIMP` 199、`TTPV_R` 2891、`CUT_R` 2959、`STAT_R` 1110。両者`81a4093`、M4で3組並列 |
+| 2026-12-29 | 同じ6項目をBSPSAで調整（同じ条件） | H0採択（LLR −2.96） → 不採用 | 2,085 | −7.1±10.5 | `RED_SCALE` 361、`RED_BASE` 964、`RED_NONIMP` 351、`TTPV_R` 2403、`CUT_R` 2503、`STAT_R` 975。両者`81a4093`、M4で3組並列。両候補とも不採用のため直接対局はなし |
 
 ## 未決定の項目
 
