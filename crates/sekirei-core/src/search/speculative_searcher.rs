@@ -152,17 +152,30 @@ impl SpeculativeSearcher {
         config: SearchConfig,
         history: &PositionHistory,
     ) -> (SpecSearchInfo, SpecTaskDrainStats) {
-        self.spec_pool
-            .install(|| self.search_with_history_on_worker(board, config, history))
+        self.search_with_history_and_soft_clock(board, config, history, None)
     }
 
-    /// Foreground implementation, always executed on the dedicated search
-    /// pool so library callers receive the same stack guarantee as USI users.
-    pub(super) fn search_with_history_on_worker(
+    /// Search with task-drain diagnostics and an optional deferred soft clock.
+    pub fn search_with_history_and_soft_clock(
         &self,
         board: &mut Board,
         config: SearchConfig,
         history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
+    ) -> (SpecSearchInfo, SpecTaskDrainStats) {
+        self.spec_pool.install(|| {
+            self.search_with_history_on_worker(board, config, history, deferred_soft_limit)
+        })
+    }
+
+    /// Foreground implementation, always executed on the dedicated search
+    /// pool so library callers receive the same stack guarantee as USI users.
+    fn search_with_history_on_worker(
+        &self,
+        board: &mut Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
     ) -> (SpecSearchInfo, SpecTaskDrainStats) {
         debug_assert_eq!(
             history.entries().last().map(|entry| entry.hash),
@@ -312,11 +325,10 @@ impl SpeculativeSearcher {
             }
 
             // Soft limit: exit after a completed depth when bestmove is stable.
-            if soft_limit_expired(
-                &state.budget,
-                config.soft_limit,
-                depth,
-                best_move == prev_best,
+            if active_soft_limit(&state.budget, config.soft_limit, deferred_soft_limit).is_some_and(
+                |(elapsed, limit)| {
+                    soft_limit_expired(elapsed, limit, depth, best_move == prev_best)
+                },
             ) {
                 break;
             }

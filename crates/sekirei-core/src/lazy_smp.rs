@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use crate::board::Board;
 use crate::budget::Budget;
 use crate::search::{
-    AspirationSnapshot, CooperativeRootStats, CooperativeRootWaitStats, HelperRetirement,
-    NmpSnapshot, RootHintChannel, SearchBound, SearchConfig, SearchDiagnostics,
+    AspirationSnapshot, CooperativeRootStats, CooperativeRootWaitStats, DeferredSoftLimit,
+    HelperRetirement, NmpSnapshot, RootHintChannel, SearchBound, SearchConfig, SearchDiagnostics,
     SearchDiagnosticsSnapshot, SearchInfo, Searcher, TtReuseSnapshot, TtReuseStats,
     WorkOverlapSnapshot, WorkOverlapStats,
 };
@@ -660,7 +660,8 @@ impl LazySmpSearcher {
         history: &PositionHistory,
     ) -> LazySmpInfo {
         let _invocation = SearchInvocationGuard::acquire_blocking(&self.search_active);
-        self.search_with_history_inner(board, config, history).0
+        self.search_with_history_inner(board, config, history, None)
+            .0
     }
 
     /// Try to search and return invocation-bound opt-in diagnostics.
@@ -705,8 +706,23 @@ impl LazySmpSearcher {
         Option<LazySmpRootHintEffectiveness>,
         Vec<LazySmpWorkerTtReuse>,
     )> {
+        self.try_search_with_history_and_soft_clock(board, config, history, None)
+    }
+
+    /// Run an invocation with root-hint diagnostics and an optional deferred soft clock.
+    pub fn try_search_with_history_and_soft_clock(
+        &self,
+        board: &Board,
+        config: SearchConfig,
+        history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
+    ) -> Option<(
+        LazySmpInfo,
+        Option<LazySmpRootHintEffectiveness>,
+        Vec<LazySmpWorkerTtReuse>,
+    )> {
         let _invocation = SearchInvocationGuard::try_acquire(&self.search_active)?;
-        Some(self.search_with_history_inner(board, config, history))
+        Some(self.search_with_history_inner(board, config, history, deferred_soft_limit))
     }
 
     fn search_with_history_inner(
@@ -714,6 +730,7 @@ impl LazySmpSearcher {
         board: &Board,
         config: SearchConfig,
         history: &PositionHistory,
+        deferred_soft_limit: Option<&DeferredSoftLimit>,
     ) -> (
         LazySmpInfo,
         Option<LazySmpRootHintEffectiveness>,
@@ -752,20 +769,13 @@ impl LazySmpSearcher {
         });
         let search_worker = |searcher: &Searcher, worker_board: &mut Board| {
             if cooperative {
-                let (info, stats, wait_stats) = if multi {
-                    searcher.search_cooperative_root_group_with_history_and_wait_stats(
-                        worker_board,
-                        config,
-                        history,
-                        self.workers,
-                    )
-                } else {
-                    searcher.search_cooperative_root_with_history_and_wait_stats(
-                        worker_board,
-                        config,
-                        history,
-                    )
-                };
+                let (info, stats, wait_stats) = searcher.search_cooperative_root_with_soft_clock(
+                    worker_board,
+                    config,
+                    history,
+                    self.workers,
+                    deferred_soft_limit,
+                );
                 let _ = split_stats.set((stats, wait_stats));
                 info
             } else if let Some(parent) = &shared_budget {
@@ -774,9 +784,15 @@ impl LazySmpSearcher {
                     config,
                     history,
                     parent,
+                    deferred_soft_limit,
                 )
             } else {
-                searcher.search_with_history(worker_board, config, history)
+                searcher.search_with_history_and_soft_clock(
+                    worker_board,
+                    config,
+                    history,
+                    deferred_soft_limit,
+                )
             }
         };
         let results: Vec<(

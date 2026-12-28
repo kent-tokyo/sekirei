@@ -845,7 +845,12 @@ impl Engine {
         let diag_ctx = self.search_context();
 
         self.search_handle = Some(spawn_search_thread(move || {
-            let info = searcher.search(&mut board, config, &history);
+            let info = searcher.search(
+                &mut board,
+                config,
+                &history,
+                ponder.as_ref().map(|session| &session.soft_clock),
+            );
             if search_generation.load(Ordering::Acquire) != generation {
                 return;
             }
@@ -895,6 +900,7 @@ impl Engine {
         if !self.active_ponder {
             return;
         }
+        let hit_at = Instant::now();
         self.active_ponder = false;
         if self.pending_declaration {
             self.ponder_go_args = None;
@@ -916,7 +922,7 @@ impl Engine {
         );
         if let (Some(ponder), Some(_)) = (self.ponder_session.take(), &self.search_handle) {
             let deadline = self.search_abort.as_ref().zip(config.time_limit);
-            if let Some(info) = ponder.activate(deadline) {
+            if let Some(info) = ponder.activate(deadline, config.soft_limit, hit_at) {
                 self.emit_ponder_result(info);
             }
         } else {
