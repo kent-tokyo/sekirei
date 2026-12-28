@@ -13,6 +13,8 @@ use crate::square::Square;
 use crate::zobrist;
 
 mod quiet_halfkp;
+#[cfg(test)]
+mod restore_unit;
 pub(crate) use quiet_halfkp::QuietHalfKpToken;
 #[cfg(all(test, feature = "tune"))]
 pub(crate) use quiet_halfkp::{quiet_halfkp_counts, reset_quiet_halfkp_counts};
