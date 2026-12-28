@@ -183,6 +183,9 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2026-12-27 | 持ち時間のある対局で、最善手の安定度と評価値の下降に応じてsoft limitを伸縮する（`TM_MODE` 1、r6、持ち時間9秒＋加算0.05秒） | H1採択（LLR +2.95） → 採用 | 2,574 | +10.7±9.5 | [#406](https://github.com/kent-tokyo/sekirei/pull/406)（`1cc1124` vs `6beba95`、GitHub Actions run 51931731220） |
 | 2026-12-27 | SEARCH_V2から静止探索へ直前の手を渡す（取り返しの手が`QS_FUT_MARGIN`で誤って省かれる不具合の修正。#409はこの不具合を含んだ状態で測定。r6、非退行`-10,0`） | H1採択（LLR +2.97） → 採用 | 3,829 | +3.0±7.8 | [#410](https://github.com/kent-tokyo/sekirei/pull/410)（`6b607db` vs `01066b8`、GitHub Actions run 52000453784） |
 | 2026-12-27 | 候補G（r7の新しい自己対局約6,080万局面で学習、`--fact --mirror --lam 1.0`）vs `nn_r8` | H1採択（LLR +2.95） → `nn_r9`としてv0.5.9で公開 | 487 | +47.4±22.0 | [NNUEの系譜](nnue_lineage.md)（両者`e04e1da`、クラウドで実行） |
+| 2026-12-28 | 拘束された玉への接触王手打ちのLMR削減を制限（r6） | H1採択（LLR +2.95） → 採用 | 8,853 | +5.5±5.1 | [#421](https://github.com/kent-tokyo/sekirei/pull/421)（`bdde089` vs `748d764`、GitHub Actions run 52121693373） |
+| 2026-12-28 | ProbCutのmarginを深さに応じて変える（r6） | H0採択（LLR −2.94） → 不採用 | 1,265 | −14.2±13.5 | [#428](https://github.com/kent-tokyo/sekirei/pull/428)（`c25dada` vs `748d764`、GitHub Actions run 52145338671） |
+| 2026-12-28 | ルートでの詰み証明の一連の変更（r6） | H0採択（LLR −2.99） → 不採用 | 2,835 | −4.6±9.0 | [#499](https://github.com/kent-tokyo/sekirei/pull/499)（#437 #485 #489 #496を含む。`099cb01` vs `0758e8a`、GitHub Actions run 52202544451） |
 
 ## 未決定の項目
 

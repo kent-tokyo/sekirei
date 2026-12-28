@@ -193,3 +193,7 @@ impl Restart<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "unit_restarts.rs"]
+mod unit;

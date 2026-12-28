@@ -764,7 +764,6 @@ fn direct_think_paths_cover_ordinary_and_no_legal_move_resignation() {
 
 #[test]
 fn several_workers_search_the_game_move_in_parallel() {
-    use sekirei_core::search::Searcher;
     use sekirei_core::tt::Tt;
 
     let tt = Tt::new(1);
@@ -779,7 +778,7 @@ fn several_workers_search_the_game_move_in_parallel() {
     let mut client = CsaClient {
         reader: CsaLineReader::new(client_stream.try_clone().unwrap()),
         writer: client_stream,
-        searcher: Searcher::new(tt.clone()),
+        searcher: sekirei_core::search::Searcher::new(tt.clone()),
         lazy: super::lazy_searcher(&tt, 2, 1).map(std::sync::Arc::new),
         ponderer: None,
         config: Config {
@@ -3852,6 +3851,62 @@ fn pondering_fills_the_table_for_the_predicted_reply_and_stops() {
     }
     // Returns only after the unlimited search has stopped.
     drop(ponder);
+}
+
+#[test]
+fn think_after_pondering_uses_the_hit_or_restarts_the_search() {
+    use sekirei_core::tt::Tt;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client_stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (_server_stream, _) = listener.accept().unwrap();
+    let tt = Tt::new(1);
+    let mut client = CsaClient {
+        reader: CsaLineReader::new(client_stream.try_clone().unwrap()),
+        writer: client_stream,
+        searcher: sekirei_core::search::Searcher::new(tt.clone()),
+        lazy: None,
+        ponderer: Some(super::ponderer(&tt, None, 1)),
+        config: Config {
+            max_depth: 2,
+            ..Config::default()
+        },
+        status_state: "connected",
+        status_event: None,
+        status_details: RuntimeStatusDetails::default(),
+        awaiting_aborted_game_result: false,
+        saw_game_reject: false,
+    };
+    let start = Board::startpos();
+    let predicted = sekirei_core::sfen::move_from_usi("7g7f", &start).unwrap();
+    let other = sekirei_core::sfen::move_from_usi("2g2f", &start).unwrap();
+    for played in [predicted, other] {
+        let mut board = start.clone();
+        let mut history = PositionHistory::initial(board.hash());
+        let ponder = super::ponder::Ponder::start(
+            &client.ponderer.as_ref().unwrap().searcher,
+            &board,
+            &history,
+            Some(predicted),
+            2,
+        );
+        super::do_move_with_history(&mut board, &mut history, played);
+        let turn = ponder.on_reply(played, std::time::Instant::now());
+        assert!(turn.is_some());
+        let result = client
+            .think_and_send(
+                &mut board,
+                &mut history,
+                Color::White,
+                60_000,
+                0,
+                false,
+                None,
+                turn,
+            )
+            .unwrap();
+        assert!(result.move_made.is_some());
+    }
 }
 
 /// Plays one game in which the opponent moves first and never does. The fake
