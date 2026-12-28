@@ -293,6 +293,20 @@ cargo llvm-cov -p sekirei-core \
   --exact \
   --test-threads=1
 
+# Counters that only offline search experiments read.
+cargo llvm-cov -p sekirei-core \
+  --features tune \
+  --lib \
+  --no-clean \
+  --json \
+  --summary-only \
+  --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
+  --output-path "${COVERAGE_DIR}/tuned-research-observers-summary.json" \
+  -- search::research_tests::tuned_research_observers_record_probcut_and_root_work \
+  --ignored \
+  --exact \
+  --test-threads=1
+
 # Exercise the disabled quiet HalfKP edge in isolated processes. The bounded
 # 100k coverage run is separate from the formal 10M correctness qualification.
 cargo llvm-cov -p sekirei-core \

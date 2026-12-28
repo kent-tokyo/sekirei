@@ -476,6 +476,10 @@ mod see_tests;
 #[path = "search/unit_regression.rs"]
 mod regression_tests;
 
+#[cfg(all(test, feature = "tune"))]
+#[path = "search/unit_research.rs"]
+mod research_tests;
+
 mod diagnostics;
 pub use diagnostics::*;
 mod state;
