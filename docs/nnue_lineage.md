@@ -124,7 +124,7 @@ under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
 | Second set | 48 chunks of 2,000 games, seeds `4000000 + chunk` (4000000..4000047), 6,534,002 positions, built from `e04e1da`, binary SHA-256 `6926d415bf0e48e214d0204c96bfe5e38fad2b6ee7a9874c797e52bedb22b212` |
 | Total | 60,801,473 positions. Game outcomes differ between the two builds because the search changed; teacher, depth and node limit are the same |
 | Interruptions | Runs were stopped by a 2-hour limit and environment restarts, and continued with `gensfen --resume`, which writes the same output |
-| Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directories `selfplay-r7-d8-202612/` and `selfplay-r7-d8-202612-b/` (commit `09ab4777`), all 128 `.zst` hashes verified by cloning it again on 2026-12-27. SHA-256 of the two `sha256sums.txt` files: `859ffe4ba2776ea2a8b4e55de7fc979f797263bbff2525065349c13dc2bb7fde`, `93c663a491ebe22b733e33b8878a8becdff94ae01b5fd129f9b67eadc80c30c9`. Not yet copied to the SSD |
+| Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directories `selfplay-r7-d8-202612/` and `selfplay-r7-d8-202612-b/` (commit `09ab4777`), all 128 `.zst` hashes verified by cloning it again on 2026-12-27. SHA-256 of the two `sha256sums.txt` files: `859ffe4ba2776ea2a8b4e55de7fc979f797263bbff2525065349c13dc2bb7fde`, `93c663a491ebe22b733e33b8878a8becdff94ae01b5fd129f9b67eadc80c30c9`. Also on the SSD in `selfplay-r7-candG-20261227/` (see candidate G below) |
 
 ### Candidate G = `nn_r9` (published in v0.5.9)
 
@@ -137,7 +137,7 @@ under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
 | Verdict | Standard SPRT vs `nn_r8` (same `e04e1da` binary, `FV_SCALE=24`, byoyomi 200 ms): H1 accepted, LLR +2.95, 487 pairs, +47.4±22.0 Elo, 0 errors |
 | Published | `sekirei-halfkp-r9-v0.5.9.bin` in v0.5.9 ([card](../weights/sekirei-halfkp-r9-v0.5.9.json)), the same bytes as candidate G |
 | Fixed YaneuraOu gauge | v0.5.9 (`748d764`) with r9 scored 86.0% (172 wins, 0 draws, 28 losses) over 100 colour-reversed opening pairs on 2026-12-28 JST. The gain over v0.5.8 + r8 was 3.0 percentage points with a paired 95% interval of −2.25 to +8.25 points. [Benchmark conditions](benchmarks.md#yaneuraouゲージの推移) |
-| Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directory `candG-20261227/` (weight, checkpoint in parts, logs, match records; commit `be4d2ed1`). Weight and checkpoint hashes verified by cloning it again. Not yet copied to the SSD |
+| Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directory `candG-20261227/` (weight, checkpoint in parts, logs, match records; commit `be4d2ed1`). Weight and checkpoint hashes verified by cloning it again. Also on the SSD (2026-12-28) in `selfplay-r7-candG-20261227/`: one tar of both data directories and `candG/` (weight, checkpoint, logs, match records) split into 66 parts, SHA-256 of the joined tar `42e8bdd43ed380091012561d11131f60d94f5c7b2eacba51e40b5ce546607cdf`, parts and whole verified on the Mac |
 
 ## Known gaps
 
