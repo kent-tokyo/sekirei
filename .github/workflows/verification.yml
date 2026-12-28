@@ -1,0 +1,31 @@
+name: AnTT proofs
+
+# Separate from CI and limited to the model itself: building AnTT takes about
+# 20 minutes. Run it by hand after changing the modelled Rust files.
+# See verification/rattle/README.md.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "verification/**"
+      - "scripts/check_antt_proofs.sh"
+      - ".github/workflows/verification.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  RUSTFLAGS: ""
+
+jobs:
+  antt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check proofs and test vectors
+        run: bash scripts/check_antt_proofs.sh

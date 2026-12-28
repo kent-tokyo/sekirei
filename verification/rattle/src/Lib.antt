@@ -1,0 +1,6 @@
+-- Reference models of the Sekirei board primitives and their proofs.
+-- See ../README.md.
+pub mod Hand
+pub mod Types
+pub mod Bitboard
+pub mod Vectors

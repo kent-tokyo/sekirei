@@ -1,0 +1,238 @@
+-- Model of `crates/sekirei-core/src/hand.rs`.
+--
+-- `word` is `Hand::counts` and a `ℕ` bit set is `Hand::present`. A hand is
+-- described by its count per kind, and the theorems say that the packed
+-- operations of the engine agree with changing those counts.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use bit_and, bit_or
+from native.Bits use bit_not, test_bit, test_bit-bit_and, test_bit-bit_not, test_bit-bit_or, test_bit-two-pow, zero-test_bit
+from native.Bool use eq_of_all_below, eqb, eqb-eq-false_iff, eqb-eq-true_iff, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub data Kind : Type 0 where
+  fu : Kind
+  kyou : Kind
+  kei : Kind
+  gin : Kind
+  kin : Kind
+  kaku : Kind
+  hisha : Kind
+
+-- `kind_index`
+abbrev pub idx : Kind → ℕ
+idx fu = 0
+idx kyou = 1
+idx kei = 2
+idx gin = 3
+idx kin = 4
+idx kaku = 5
+idx hisha = 6
+
+-- `1 << HAND_SHIFTS[index]`
+abbrev pub unit : Kind → ℕ
+unit fu = 1
+unit kyou = 256
+unit kei = 4096
+unit gin = 65536
+unit kin = 1048576
+unit kaku = 16777216
+unit hisha = 268435456
+
+-- `HAND_MASKS[index] + 1`
+abbrev pub width : Kind → ℕ
+width fu = 32
+width kyou = 8
+width kei = 8
+width gin = 8
+width kin = 8
+width kaku = 4
+width hisha = 4
+
+-- Pieces of each kind in a whole game.
+abbrev pub limit : Kind → ℕ
+limit fu = 18
+limit kyou = 4
+limit kei = 4
+limit gin = 4
+limit kin = 4
+limit kaku = 2
+limit hisha = 2
+
+abbrev pub Counts : Type 0
+Counts = Kind → ℕ
+
+abbrev pub Valid : Counts → Type 0
+Valid f = (f fu ≤ 18) × (f kyou ≤ 4) × (f kei ≤ 4) × (f gin ≤ 4) × (f kin ≤ 4) × (f kaku ≤ 2) × (f hisha ≤ 2)
+
+abbrev pub word : Counts → ℕ
+word f = f fu + 256 * f kyou + 4096 * f kei + 65536 * f gin + 1048576 * f kin + 16777216 * f kaku + 268435456 * f hisha
+
+-- `Hand::get`
+abbrev pub get : ℕ → Kind → ℕ
+get w k = w / unit k % width k
+
+abbrev pub same : Kind → Kind → Bool
+same j k = eqb (idx j) (idx k)
+
+abbrev pub inc : Counts → Kind → Counts
+inc f k = λ j. cond (same j k) (f j + 1) (f j)
+
+abbrev pub dec : Counts → Kind → Counts
+dec f k = λ j. cond (same j k) (f j - 1) (f j)
+
+-- H01: the empty hand holds nothing.
+pub h01_empty : (k : Kind) → get 0 k ≡ 0
+h01_empty fu = refl
+h01_empty kyou = refl
+h01_empty kei = refl
+h01_empty gin = refl
+h01_empty kin = refl
+h01_empty kaku = refl
+h01_empty hisha = refl
+
+-- Every field of a valid hand reads back, so no count carries into another.
+pub read : (f : Counts) → Valid f → (k : Kind) → get (word f) k ≡ f k
+read f v fu = omega (v.0, v.1, v.2, v.3, v.4, v.5, v.6)
+read f v kyou = omega (v.0, v.1, v.2, v.3, v.4, v.5, v.6)
+read f v kei = omega (v.0, v.1, v.2, v.3, v.4, v.5, v.6)
+read f v gin = omega (v.0, v.1, v.2, v.3, v.4, v.5, v.6)
+read f v kin = omega (v.0, v.1, v.2, v.3, v.4, v.5, v.6)
+read f v kaku = omega (v.0, v.1, v.2, v.3, v.4, v.5, v.6)
+read f v hisha = omega (v.0, v.1, v.2, v.3, v.4, v.5, v.6)
+
+-- H02, H04, H05: `counts += 1 << shift` adds one of `k` and nothing else.
+pub h02_add : (f : Counts) (k : Kind) → word f + unit k ≡ word (inc f k)
+h02_add f fu = omega
+h02_add f kyou = omega
+h02_add f kei = omega
+h02_add f gin = omega
+h02_add f kin = omega
+h02_add f kaku = omega
+h02_add f hisha = omega
+
+-- H03, H04: `counts -= 1 << shift` removes one of `k` and nothing else.
+pub h03_remove : (f : Counts) (k : Kind) → 0 < f k → word f - unit k ≡ word (dec f k)
+h03_remove f fu h = omega h
+h03_remove f kyou h = omega h
+h03_remove f kei h = omega h
+h03_remove f gin h = omega h
+h03_remove f kin h = omega h
+h03_remove f kaku h = omega h
+h03_remove f hisha h = omega h
+
+-- H07: restoring the removed piece gives the old word.
+pub h07_restore : (f : Counts) (k : Kind) → 0 < f k → word f - unit k + unit k ≡ word f
+h07_restore f fu h = omega h
+h07_restore f kyou h = omega h
+h07_restore f kei h = omega h
+h07_restore f gin h = omega h
+h07_restore f kin h = omega h
+h07_restore f kaku h = omega h
+h07_restore f hisha h = omega h
+
+-- H10: the packed word of a valid hand fits in 32 bits.
+pub h10_fits : (f : Counts) → Valid f → word f < 4294967296
+h10_fits f v = omega (v.0, v.1, v.2, v.3, v.4, v.5, v.6)
+
+-- H06: bit `k` of `present` says whether the hand holds `k`.
+abbrev pub Agrees : ℕ → Counts → Type 0
+Agrees m f = (j : Kind) → test_bit m (idx j) ≡ ltb 0 (f j)
+
+pub h06_empty : Agrees 0 (λ j. 0)
+h06_empty j = zero-test_bit (idx j)
+
+-- `present |= 1 << index`
+abbrev pub present_add : ℕ → Kind → ℕ
+present_add m k = bit_or m (2 ^ idx k)
+
+-- `if count == 1 { present &= !(1 << i) }`, on a `u8`
+abbrev pub present_remove : ℕ → Kind → ℕ → ℕ
+present_remove m k count = cond (eqb count 1) (bit_and m (bit_not 8 (2 ^ idx k))) m
+
+after_add : (b : Bool) (x : ℕ) → (ltb 0 x || b) ≡ ltb 0 (cond b (x + 1) x)
+after_add true x = grind
+after_add false x = grind
+
+pub h06_add : (m : ℕ) (f : Counts) (k : Kind) → Agrees m f → Agrees (present_add m k) (inc f k)
+h06_add m f k a j = rw (test_bit-bit_or, test_bit-two-pow, a j) (after_add (same j k) (f j))
+
+
+below8 : (j : Kind) → ltb (idx j) 8 ≡ true
+below8 fu = refl
+below8 kyou = refl
+below8 kei = refl
+below8 gin = refl
+below8 kin = refl
+below8 kaku = refl
+below8 hisha = refl
+
+of_idx : ℕ → Kind
+of_idx zero = fu
+of_idx (suc zero) = kyou
+of_idx (suc (suc zero)) = kei
+of_idx (suc (suc (suc zero))) = gin
+of_idx (suc (suc (suc (suc zero)))) = kin
+of_idx (suc (suc (suc (suc (suc zero))))) = kaku
+of_idx (suc (suc (suc (suc (suc (suc n)))))) = hisha
+
+of_idx_idx : (j : Kind) → of_idx (idx j) ≡ j
+unfolding of_idx
+of_idx_idx fu = refl
+of_idx_idx kyou = refl
+of_idx_idx kei = refl
+of_idx_idx gin = refl
+of_idx_idx kin = refl
+of_idx_idx kaku = refl
+of_idx_idx hisha = refl
+
+same_count : (f : Counts) (j k : Kind) → same j k ≡ true → f j ≡ f k
+same_count f j k e =
+  ap f (sym (of_idx_idx j) ∙ ap of_idx ((eqb-eq-true_iff (idx j) (idx k)).0 e) ∙ of_idx_idx k)
+
+removed_bit : (m i j : ℕ) → ltb j 8 ≡ true → test_bit (bit_and m (bit_not 8 (2 ^ i))) j ≡ (test_bit m j && not (eqb j i))
+removed_bit m i j h = rw (test_bit-bit_and, test_bit-bit_not, test_bit-two-pow, h) refl
+
+after_last : (s : Bool) (x : ℕ) → (s ≡ true → x ≡ 1) → (ltb 0 x && not s) ≡ ltb 0 (cond s (x - 1) x)
+after_last true x h = rw (h refl) refl
+after_last false x h = grind
+
+after_more : (s : Bool) (x n : ℕ) → (s ≡ true → x ≡ n) → 0 < n → eqb n 1 ≡ false → ltb 0 x ≡ ltb 0 (cond s (x - 1) x)
+after_more true x n h p q = grind (h refl, (eqb-eq-false_iff n 1).0 q)
+after_more false x n h p q = refl
+
+pub h06_remove : (m : ℕ) (f : Counts) (k : Kind) → Agrees m f → 0 < f k → Agrees (present_remove m k (f k)) (dec f k)
+h06_remove m f k a h j = go (eqb (f k) 1) refl
+  where
+    go : (one : Bool) → eqb (f k) 1 ≡ one → test_bit (cond one (bit_and m (bit_not 8 (2 ^ idx k))) m) (idx j) ≡ ltb 0 (cond (same j k) (f j - 1) (f j))
+    go true e =
+      rw (removed_bit m (idx k) (idx j) (below8 j), a j)
+        (after_last (same j k) (f j) (λ t. same_count f j k t ∙ (eqb-eq-true_iff (f k) 1).0 e))
+    go false e = rw (a j) (after_more (same j k) (f j) (f k) (same_count f j k) h e)
+
+-- H09: `PresentHandKinds::next` takes the lowest set bit and clears it with
+-- `mask &= mask - 1`. Run it for every 7-bit mask and compare with the bits
+-- of the mask in index order, which lists each held kind once.
+abbrev pub lowest : ℕ → ℕ → ℕ
+lowest zero m = 0
+lowest (suc n) m = cond (eqb (m % 2) 1) 0 (1 + lowest n (m / 2))
+
+abbrev pub run : ℕ → ℕ → List ℕ
+run zero m = []
+run (suc n) m = cond (eqb m 0) [] (lowest 7 m ∷ run n (bit_and m (m - 1)))
+
+abbrev pub held : ℕ → ℕ → ℕ → List ℕ
+held zero i m = []
+held (suc n) i m = cond (test_bit m i) (i ∷ held n (i + 1) m) (held n (i + 1) m)
+
+-- Lists of kind indices as one number, so that equality is computable.
+abbrev pub digits : List ℕ → ℕ
+digits [] = 0
+digits (x ∷ xs) = x + 1 + 8 * digits xs
+
+pub h09_iter : (m : ℕ) → m < 128 → digits (run 7 m) ≡ digits (held 7 0 m)
+unfolding test_bit
+
+h09_iter m h = eq_of_all_below 128 (λ i. digits (run 7 i)) (λ i. digits (held 7 0 i)) refl m h

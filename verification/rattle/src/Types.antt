@@ -1,0 +1,125 @@
+-- Models of `color.rs`, `piece.rs`, `square.rs` and `Move::raw` in
+-- `crates/sekirei-types`.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from std.Bool use Bool, false, true
+from std.Path use refl, ◌≡◌
+
+pub data Color : Type 0 where
+  black : Color
+  white : Color
+
+pub flip : Color → Color
+flip black = white
+flip white = black
+
+pub flip_flip : (c : Color) → flip (flip c) ≡ c
+unfolding flip
+flip_flip black = refl
+flip_flip white = refl
+
+pub data PieceKind : Type 0 where
+  fu : PieceKind
+  kyou : PieceKind
+  kei : PieceKind
+  gin : PieceKind
+  kin : PieceKind
+  kaku : PieceKind
+  hisha : PieceKind
+  ou : PieceKind
+  tokin : PieceKind
+  narikyo : PieceKind
+  narikei : PieceKind
+  narigin : PieceKind
+  uma : PieceKind
+  ryu : PieceKind
+
+abbrev pub promoted : PieceKind → PieceKind
+promoted fu = tokin
+promoted kyou = narikyo
+promoted kei = narikei
+promoted gin = narigin
+promoted kin = kin
+promoted kaku = uma
+promoted hisha = ryu
+promoted ou = ou
+promoted tokin = tokin
+promoted narikyo = narikyo
+promoted narikei = narikei
+promoted narigin = narigin
+promoted uma = uma
+promoted ryu = ryu
+
+abbrev pub unpromoted : PieceKind → PieceKind
+unpromoted fu = fu
+unpromoted kyou = kyou
+unpromoted kei = kei
+unpromoted gin = gin
+unpromoted kin = kin
+unpromoted kaku = kaku
+unpromoted hisha = hisha
+unpromoted ou = ou
+unpromoted tokin = fu
+unpromoted narikyo = kyou
+unpromoted narikei = kei
+unpromoted narigin = gin
+unpromoted uma = kaku
+unpromoted ryu = hisha
+
+-- H08: a captured piece, promoted or not, returns to its base kind.
+pub h08_promoted : (k : PieceKind) → unpromoted (promoted k) ≡ unpromoted k
+h08_promoted fu = refl
+h08_promoted kyou = refl
+h08_promoted kei = refl
+h08_promoted gin = refl
+h08_promoted kin = refl
+h08_promoted kaku = refl
+h08_promoted hisha = refl
+h08_promoted ou = refl
+h08_promoted tokin = refl
+h08_promoted narikyo = refl
+h08_promoted narikei = refl
+h08_promoted narigin = refl
+h08_promoted uma = refl
+h08_promoted ryu = refl
+
+pub h08_base : (k : PieceKind) → unpromoted (unpromoted k) ≡ unpromoted k
+h08_base fu = refl
+h08_base kyou = refl
+h08_base kei = refl
+h08_base gin = refl
+h08_base kin = refl
+h08_base kaku = refl
+h08_base hisha = refl
+h08_base ou = refl
+h08_base tokin = refl
+h08_base narikyo = refl
+h08_base narikei = refl
+h08_base narigin = refl
+h08_base uma = refl
+h08_base ryu = refl
+
+-- `Square` is `file_0 * 9 + rank_0`.
+pub from_index_coords : (i : ℕ) → i / 9 * 9 + i % 9 ≡ i
+from_index_coords i = omega
+
+pub from_coords_index : (f r : ℕ) → r < 9 → ((f * 9 + r) / 9 ≡ f) × ((f * 9 + r) % 9 ≡ r)
+from_coords_index f r h = (omega h, omega h)
+
+pub on_board : (f r : ℕ) → f < 9 → r < 9 → f * 9 + r < 81
+on_board f r a b = omega (a, b)
+
+pub shogi_round_trip : (file rank : ℕ) → 1 ≤ file → file ≤ 9 → 1 ≤ rank → rank ≤ 9 →
+  (9 - ((9 - file) * 9 + (rank - 1)) / 9 ≡ file) × (((9 - file) * 9 + (rank - 1)) % 9 + 1 ≡ rank)
+shogi_round_trip file rank a b c d = (omega (a, b, c, d), omega (a, b, c, d))
+
+-- `Move::raw`. The fields do not overlap, so `|` is `+`. `from` 81 is a drop.
+abbrev pub raw : ℕ → ℕ → ℕ → ℕ → ℕ
+raw from to promote kind = from + 128 * to + 16384 * promote + 32768 * kind
+
+pub raw_decodes : (from to promote kind : ℕ) → from < 128 → to < 128 → promote < 2 →
+  (raw from to promote kind % 128 ≡ from) ×
+  (raw from to promote kind / 128 % 128 ≡ to) ×
+  (raw from to promote kind / 16384 % 2 ≡ promote) ×
+  (raw from to promote kind / 32768 ≡ kind)
+raw_decodes from to promote kind a b c = (omega (a, b, c), omega (a, b, c), omega (a, b, c), omega (a, b, c))
