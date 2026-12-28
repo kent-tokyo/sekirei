@@ -46,6 +46,7 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 | `sekirei-match` | USIエンジン同士のローカル対局 |
 | `sekirei-train`パッケージ | NNUE学習。`cargo run --release -p sekirei-train -- --help`で引数を確認 |
 | `sekirei-selfplay` | 自己対局の教師データ。`gensfen`が局面を生成し、`halfkp_pack`がHalfKPレコードへ変換する |
+| `sekirei-verify` | 盤面の基本部品を単純な参照モデルと全入力で照合する（非公開） |
 | `sekirei-stats` | paired SPRTとEloの計算。対局記録から判定を照合する |
 | [sekirei-mcp](docs/mcp.md) | MCPサーバー。AIアシスタントからUSIエンジン経由で局面解析・詰み探索・合法手の列挙を行う |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN、合法手、上限付き1ワーカー解析、MultiPV、詰み解析 |

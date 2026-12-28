@@ -28,11 +28,13 @@ PUBLISHED_MANIFESTS = {
 WASM_MANIFEST = ROOT / "crates/sekirei-wasm/Cargo.toml"
 MCP_MANIFEST = ROOT / "crates/sekirei-mcp/Cargo.toml"
 SELFPLAY_MANIFEST = ROOT / "crates/sekirei-selfplay/Cargo.toml"
+VERIFY_MANIFEST = ROOT / "crates/sekirei-verify/Cargo.toml"
 WORKSPACE_MANIFESTS = {
     **PUBLISHED_MANIFESTS,
     "sekirei-wasm": WASM_MANIFEST,
     "sekirei-mcp": MCP_MANIFEST,
     "sekirei-selfplay": SELFPLAY_MANIFEST,
+    "sekirei-verify": VERIFY_MANIFEST,
 }
 
 
