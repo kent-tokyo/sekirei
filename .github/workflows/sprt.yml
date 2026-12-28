@@ -21,13 +21,19 @@ on:
         description: "Time control options of run_parallel_sprt.py"
         required: true
         default: "--byoyomi 200"
+      lane:
+        description: "Runs in different lanes play at the same time (a or b)"
+        type: choice
+        options: [a, b]
+        default: a
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: sprt
+  # Two lanes use 16 of the account's 20 hosted runners; do not add a third.
+  group: sprt-${{ inputs.lane }}
   cancel-in-progress: false
 
 jobs:
