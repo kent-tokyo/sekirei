@@ -1,7 +1,7 @@
 # Standard SPRT (docs/strength_testing.md) on hosted runners. Each round plays
-# for an hour on eight runners and then judges all pairs so far, so a clear
-# result ends early. Four rounds cover the limit of 10000 pairs. The verdict is
-# in each judge job's summary.
+# eight one-hour shards, four at a time, and then judges all pairs so far, so a
+# clear result ends early. Four rounds cover the limit of 10000 pairs. The
+# verdict is in each judge job's summary.
 name: SPRT
 
 on:
@@ -32,7 +32,8 @@ permissions:
   actions: read
 
 concurrency:
-  # Two lanes use 16 of the account's 20 hosted runners; do not add a third.
+  # The account's repositories share 20 hosted runners. Two lanes use at most 8
+  # of them (`max-parallel` in sprt-round.yml); do not add a third.
   group: sprt-${{ inputs.lane }}
   cancel-in-progress: false
 

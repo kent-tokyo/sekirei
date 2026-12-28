@@ -1,4 +1,4 @@
-# One round of the SPRT workflow: eight runners play their own pairs of the
+# One round of the SPRT workflow: eight shards play their own pairs of the
 # same test, then one job pools every round so far and judges them.
 name: SPRT round
 
@@ -28,6 +28,10 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
+      # Leave hosted runners for other CI: with all eight shards at once, two
+      # lanes held 16 of the account's 20 (2026-12-28: other jobs waited up to
+      # 97 minutes). The shards, their pairs and the judging are the same.
+      max-parallel: 4
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
     env:
