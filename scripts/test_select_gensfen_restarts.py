@@ -5,9 +5,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from select_gensfen_restarts import Candidate, deep_scores, matched_pairs, read_candidates, stable
+from select_gensfen_restarts import Candidate, deep_scores, matched_pairs, read_candidates, recheck, stable
 
 
 class RestartSelectionTest(unittest.TestCase):
@@ -24,7 +25,7 @@ class RestartSelectionTest(unittest.TestCase):
         self.assertEqual(len({x.game_id for pair in pairs for x in pair}), 4)
         self.assertEqual(pairs[0][0].game_id, "first")
 
-    def test_score_orientation_and_adjudicated_games(self):
+    def test_score_orientation_and_ply_limit_draws(self):
         exact = [{"bound": "exact", "score": 600, "depth": 6},
                  {"bound": "lower", "score": 1000, "depth": 7}]
         record = {
@@ -38,9 +39,11 @@ class RestartSelectionTest(unittest.TestCase):
             source = Path(directory) / "source.jsonl"
             source.write_text(json.dumps(record) + "\n" + json.dumps({
                 **record, "source_game_id": "b", "end": "decisive_score",
+            }) + "\n" + json.dumps({
+                **record, "source_game_id": "c", "end": "ply_limit", "result_black": 0,
             }) + "\n")
             candidates = list(read_candidates([source]))
-        self.assertEqual([it.game_id for it in candidates], ["a"])
+        self.assertEqual([it.game_id for it in candidates], ["a", "b"])
         self.assertEqual(candidates[0].depth, 6)
         self.assertGreater(candidates[0].regret, 0.8)
 
@@ -56,6 +59,15 @@ class RestartSelectionTest(unittest.TestCase):
         self.assertFalse(stable(scores, 7, 19))
         self.assertEqual(deep_scores(["info depth 9 score mate + nodes 24000 pv 7g7f"]),
                          [(9, None)])
+
+    def test_recheck_compares_two_depths_when_the_engine_reports_one(self):
+        def reply(_engine, _moves, _ply, depth):
+            return [f"info depth {depth} score cp {depth * 10} nodes 900 pv 7g7f\n", "bestmove 7g7f\n"]
+
+        with patch("select_gensfen_restarts.recheck_lines", side_effect=reply):
+            scores = recheck(None, Candidate("a", [], 45, 8, 0.9))
+        self.assertEqual(scores, [(9, 90), (10, 100)])
+        self.assertTrue(stable(scores, 8, 10))
 
     @unittest.skipUnless(shutil.which("zstd"), "requires the zstd executable")
     def test_compressed_sidecar_matches_plain_and_rejects_truncation(self):
