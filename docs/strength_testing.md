@@ -194,6 +194,16 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2026-12-28 | ルートでの詰み証明の一連の変更（r6） | H0採択（LLR −2.99） → 不採用 | 2,835 | −4.6±9.0 | [#499](https://github.com/kent-tokyo/sekirei/pull/499)（#437 #485 #489 #496を含む。`099cb01` vs `0758e8a`、GitHub Actions run 52202544451） |
 | 2026-12-29 | SEARCH_V2のLMR 6項目をSPSAで調整（r6、100 ms、2万局、シード1） | H0採択（LLR −2.95） → 不採用 | 3,220 | −3.7±8.5 | `RED_SCALE` 428、`RED_BASE` 1033、`RED_NONIMP` 199、`TTPV_R` 2891、`CUT_R` 2959、`STAT_R` 1110。両者`81a4093`、M4で3組並列 |
 | 2026-12-29 | 同じ6項目をBSPSAで調整（同じ条件） | H0採択（LLR −2.96） → 不採用 | 2,085 | −7.1±10.5 | `RED_SCALE` 361、`RED_BASE` 964、`RED_NONIMP` 351、`TTPV_R` 2403、`CUT_R` 2503、`STAT_R` 975。両者`81a4093`、M4で3組並列。両候補とも不採用のため直接対局はなし |
+| 2026-12-28 | 短い持ち時間で期限の確認を細かくし、1手の上限を残り時間に抑える（非退行`-10,0`） | H0採択（LLR −2.95） → 不採用 | 1,394 | −18.5±12.9 | [#478](https://github.com/kent-tokyo/sekirei/pull/478)（#474を含む）（`0688988` vs `37d3065`、GitHub Actions run 52222308770） |
+| 2026-12-28 | 次の反復が持ち時間に収まるかを予測して打ち切る | H0採択（LLR −2.95） → 不採用 | 1,936 | −8.5±10.9 | [#424](https://github.com/kent-tokyo/sekirei/pull/424)（`f0e4e33` vs `748d764`、GitHub Actions run 52237183320） |
+| 2026-12-28 | 静止探索だけで済むnull moveがちょうどbetaを返したら、実手も読む（r6） | H0採択（LLR −2.96） → 不採用 | 5,480 | −1.5±6.5 | [#468](https://github.com/kent-tokyo/sekirei/pull/468)（`50fb195` vs `748d764`、GitHub Actions run 52261468117） |
+| 2026-12-28 | 最善手が占めるノード数の割合でsoft limitを伸縮する（r6） | 上限10,000組で未決着（LLR −0.86） → 不採用 | 10,000 | +2.5±4.8 | [#435](https://github.com/kent-tokyo/sekirei/pull/435)（`c4e8546` vs `748d764`、GitHub Actions run 52245503613） |
+| 2026-12-29 | 相手玉に隣接する損のない王手打ちを、手数による枝刈りから除く（r6） | H0採択（LLR −2.94） → 不採用 | 3,072 | −3.9±8.7 | [#466](https://github.com/kent-tokyo/sekirei/pull/466)（`d7cafaf` vs `f929302`、GitHub Actions run 52312732760） |
+| 2026-12-29 | 唯一の王手回避を、1つの読み筋で1回だけ延長する（r6） | 上限10,000組で未決着（LLR +0.74） → 不採用 | 10,000 | +3.6±4.8 | [#460](https://github.com/kent-tokyo/sekirei/pull/460)（`1239af3` vs `748d764`、GitHub Actions run 52295573138） |
+| 2026-12-29 | 玉からの相対位置で引くquiet打ちの履歴を加える（r6） | H0採択（LLR −2.99） → 不採用 | 2,373 | −6.1±9.9 | [#439](https://github.com/kent-tokyo/sekirei/pull/439)（`a22f7da` vs `748d764`、GitHub Actions run 52345506848） |
+| 2026-12-29 | 深さ8以上で子局面の置換表を先に引いて打ち切る（r6） | H0採択（LLR −2.95） → 不採用 | 2,511 | −5.1±9.6 | [#433](https://github.com/kent-tokyo/sekirei/pull/433)（`9b40885` vs `748d764`、GitHub Actions run 52380835626） |
+| 2026-12-29 | 静止探索の王手回避で、安全な逆王手を先に読む（r6） | H0採択（LLR −2.95） → 不採用 | 3,720 | −2.1±7.9 | [#449](https://github.com/kent-tokyo/sekirei/pull/449)（`b07750c` vs `748d764`、GitHub Actions run 52380815979） |
+| 2026-12-29 | 持ち時間の調整: ルートの最善手の差が小さいときにsoft limitを延ばす（#474を除いて載せ直し） | H0採択（LLR −2.97） → 不採用 | 5,437 | −1.2±6.5 | [#475](https://github.com/kent-tokyo/sekirei/pull/475)（`a2d04ff` vs `2f972fa`、GitHub Actions run 52400245283） |
 
 ## 未決定の項目
 
