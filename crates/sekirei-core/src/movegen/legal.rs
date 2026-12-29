@@ -698,10 +698,11 @@ pub(super) fn generate_legal_v2_tacticals_into_sink<const REUSE_VALIDATED: bool>
 /// ray occupancy, so capture targets are never materialized. Non-capturing
 /// pawn promotions are removed because the tactical stage already emitted
 /// them. The remaining order matches the full legal list after filtering.
+/// Reuse the caller's per-ply quiet list.
 #[inline]
-pub(super) fn generate_legal_v2_quiets_into_sink(
+pub(crate) fn generate_legal_v2_quiets_into(
     board: &mut Board,
-    legals: &mut FixedMoveList,
+    legals: &mut Vec<Move>,
     keep: impl Fn(Move) -> bool,
 ) {
     legals.clear();
