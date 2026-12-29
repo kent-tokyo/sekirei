@@ -1,4 +1,5 @@
 import { parseSfen, positionKey, type Color } from "./sfen";
+import { handicapOf } from "./handicap";
 import { kifMove } from "./notation";
 
 export interface Ply {
@@ -45,10 +46,11 @@ export function outcomeText(outcome: Outcome): string {
   return `${outcome.winner === "b" ? "先手" : "後手"}の勝ち（${outcome.reason}）`;
 }
 
-/** KIF for an even game. Returns null for other start positions. */
-export function toKif(plies: Ply[], startSfen: string, outcome: Outcome | null): string | null {
-  if (positionKey(plies[0].sfen) !== positionKey(startSfen)) return null;
-  const lines = ["手合割：平手", "手数----指手---------消費時間--"];
+/** KIF for even and handicap games. Returns null for other start positions. */
+export function toKif(plies: Ply[], outcome: Outcome | null): string | null {
+  const handicap = handicapOf(plies[0].sfen);
+  if (!handicap) return null;
+  const lines = [`手合割：${handicap}`, "手数----指手---------消費時間--"];
   for (let i = 1; i < plies.length; i++) {
     lines.push(`${String(i).padStart(4)} ${kifMove(plies[i - 1].sfen, plies[i].usi!, plies[i - 1].usi)}`);
   }

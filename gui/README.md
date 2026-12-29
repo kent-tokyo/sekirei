@@ -18,15 +18,23 @@ Needs Node.js 22 or later and a browser with WebAssembly SIMD.
 ## Features
 
 - Play as either side against the engine at three strengths, or move both sides.
+  Even games and handicap games (駒落ち). Click, tap or drag pieces.
   Take back, resign, checkmate and repetition (including perpetual check).
-- Analysis with up to four candidate lines, and an evaluation graph of the game.
-- Record list with navigation, KIF export (even games), SFEN/USI copy and import.
+- Analysis: up to four candidate lines you can replay on the board, an arrow for
+  the best move, a win-rate bar, an evaluation graph, marks on bad moves after
+  analysing the whole game, and a mate search up to 15 plies.
+- Records: import KIF (file or paste, UTF-8 or Shift_JIS), SFEN or a USI
+  `position` command; export KIF; copy SFEN/USI.
+- Keys: ←/→ one move, Home/End, `f` flips the board, Esc closes a replayed line.
 - Optional NNUE: choose an unpacked weight file, for example `nn_r8` from the
   GitHub Release (`xz -d sekirei-halfkp-r8-v0.5.8.bin.xz`). No weight is
   bundled; without one the engine evaluates material only and plays weakly.
+- The current game, settings and the weight file are kept in the browser
+  (localStorage and IndexedDB) and restored on the next visit.
 
 ## Limits
 
 The browser engine searches on one thread, to depth 8 and 100,000 nodes per
 move, so it is much weaker than the native USI binary. Entering-king
-declaration (入玉宣言) and clocks are not implemented.
+declaration (入玉宣言), clocks, KI2/CSA records, KIF board diagrams and
+variations are not implemented (only the main line of a KIF is read).
