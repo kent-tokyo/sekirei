@@ -14,8 +14,34 @@ interface Props {
 
 /** An image that was read, kept on screen to compare with the text. */
 interface Picture {
-  url: string;
+  image: Blob;
   notes: string[];
+}
+
+/** Draws the picked image; a canvas never turns file contents into markup or URLs. */
+function Preview({ image }: { image: Blob }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    let current = true;
+    createImageBitmap(image).then(
+      (bitmap) => {
+        const target = canvas.current;
+        if (current && target) {
+          target.width = bitmap.width;
+          target.height = bitmap.height;
+          target.getContext("2d")!.drawImage(bitmap, 0, 0);
+        }
+        bitmap.close();
+      },
+      () => {}, // The reader reports an image it cannot open.
+    );
+    return () => {
+      current = false;
+    };
+  }, [image]);
+
+  return <canvas ref={canvas} role="img" aria-label="読み取った画像" className="mx-auto max-w-full" />;
 }
 
 export function ImportDialog({ open, onOpenChange, onImport }: Props) {
@@ -25,8 +51,6 @@ export function ImportDialog({ open, onOpenChange, onImport }: Props) {
   const file = useRef<HTMLInputElement>(null);
   /** Only the latest image may fill the dialog. */
   const latest = useRef(0);
-
-  useEffect(() => () => void (picture && URL.revokeObjectURL(picture.url)), [picture]);
 
   function reset() {
     latest.current++;
@@ -44,8 +68,7 @@ export function ImportDialog({ open, onOpenChange, onImport }: Props) {
 
   async function read(image: Blob) {
     const request = ++latest.current;
-    const url = URL.createObjectURL(image);
-    setPicture({ url, notes: [] });
+    setPicture({ image, notes: [] });
     setText("");
     setReading(true);
     let kif = "";
@@ -64,7 +87,7 @@ export function ImportDialog({ open, onOpenChange, onImport }: Props) {
     }
     if (request !== latest.current) return;
     setText(kif);
-    setPicture({ url, notes });
+    setPicture({ image, notes });
     setReading(false);
   }
 
@@ -99,7 +122,7 @@ export function ImportDialog({ open, onOpenChange, onImport }: Props) {
         {picture && (
           <>
             <div className="max-h-48 overflow-auto rounded-md border">
-              <img src={picture.url} alt="読み取った画像" className="mx-auto max-w-full" />
+              <Preview image={picture.image} />
             </div>
             <div role="status" className="text-sm text-muted-foreground">
               {reading ? (
