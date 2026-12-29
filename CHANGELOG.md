@@ -11,6 +11,8 @@ preserves older per-change notes.
 - New crate `sekirei-ocr` (not yet on crates.io): reads printed or on-screen
   kifu images into KIF with a small self-trained model bundled in the crate. Only
   legal moves are considered. See [its README](crates/sekirei-ocr/README.md).
+- The browser GUI imports a kifu from an image (choose or paste), read locally
+  and shown for correction before loading.
 
 ## [0.5.9] – 2026-12-27
 

@@ -20,6 +20,8 @@ mod ctc;
 mod layout;
 mod model;
 mod notation;
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+mod web;
 
 use std::collections::{HashMap, HashSet};
 

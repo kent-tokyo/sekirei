@@ -7,9 +7,14 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
 publish = false
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [features]
 # The `sekirei-ocr` command, which reads PNG files.
 cli = ["dep:png"]
+# The browser API used by the GUI.
+web = ["dep:wasm-bindgen"]
 
 [[bin]]
 name = "sekirei-ocr"
@@ -25,3 +30,10 @@ missing_docs = "warn"
 
 [dev-dependencies]
 png = "0.18"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2", optional = true }
+
+# The download wasm-opt needs is not available everywhere; SIMD kernels gain little from it.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
