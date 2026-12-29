@@ -22,7 +22,7 @@ export function RecordPanel({ game }: { game: Game }) {
   }, [cursor, plies.length]);
 
   return (
-    <div ref={list} className="h-72 overflow-y-auto rounded-md border lg:h-full">
+    <div ref={list} className="h-72 overflow-y-auto rounded-md border lg:h-full short:h-full">
       <ol className="p-1 text-sm">
         {plies.map((ply, i) => {
           const mistake = mistakeAt(plies, game.evals, i);

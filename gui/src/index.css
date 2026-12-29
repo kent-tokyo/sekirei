@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* A phone held sideways: board on the left, everything else beside it. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 540px));
 
 @theme inline {
   --color-background: var(--background);

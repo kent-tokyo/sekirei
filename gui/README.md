@@ -25,12 +25,18 @@ image reader, Rust with the `wasm32-unknown-unknown` target and
 - Analysis: up to four candidate lines you can replay on the board, an arrow for
   the best move, a win-rate bar, an evaluation graph, marks on bad moves after
   analysing the whole game, and a mate search up to 15 plies.
+- Time controls (main time and byoyomi, or sudden death) and the 27-point
+  entering-king declaration (入玉宣言).
+- Replaced games are kept (the last 20) and can be reopened from the menu;
+  overwriting later moves can be undone.
+- On phones the best line is shown under the board, and a landscape layout puts
+  the board beside the record.
 - Records: import KIF (file or paste, UTF-8 or Shift_JIS), SFEN or a USI
   `position` command; export KIF; copy SFEN/USI.
 - Keys: ←/→ one move, Home/End, `f` flips the board, Esc closes a replayed line.
-- Optional NNUE: choose an unpacked weight file, for example `nn_r8` from the
-  GitHub Release (`xz -d sekirei-halfkp-r8-v0.5.8.bin.xz`). No weight is
-  bundled; without one the engine evaluates material only and plays weakly.
+- Optional NNUE: choose the released `.bin.xz` (menu → NNUE) or an unpacked
+  weight file. No weight is bundled; without one the engine evaluates material
+  only and plays weakly.
 - The current game, settings and the weight file are kept in the browser
   (localStorage and IndexedDB) and restored on the next visit.
 
@@ -43,5 +49,5 @@ image reader, Rust with the `wasm32-unknown-unknown` target and
 
 The browser engine searches on one thread, to depth 8 and 100,000 nodes per
 move, so it is much weaker than the native USI binary. Entering-king
-declaration (入玉宣言), clocks, KI2/CSA records, KIF board diagrams and
+KI2/CSA records, KIF board diagrams and
 variations are not implemented (only the main line of a KIF is read).

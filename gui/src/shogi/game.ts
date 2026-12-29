@@ -15,7 +15,7 @@ export interface Ply {
 export interface Outcome {
   /** Absent for a draw. */
   winner?: Color;
-  reason: "詰み" | "投了" | "千日手" | "連続王手の千日手";
+  reason: "詰み" | "投了" | "千日手" | "連続王手の千日手" | "時間切れ" | "入玉宣言";
 }
 
 const other = (color: Color): Color => (color === "b" ? "w" : "b");
@@ -55,7 +55,8 @@ export function toKif(plies: Ply[], outcome: Outcome | null): string | null {
     lines.push(`${String(i).padStart(4)} ${kifMove(plies[i - 1].sfen, plies[i].usi!, plies[i - 1].usi)}`);
   }
   if (outcome) {
-    const word = outcome.reason === "連続王手の千日手" ? "反則負け" : outcome.reason;
+    const word =
+      { 連続王手の千日手: "反則負け", 時間切れ: "切れ負け", 入玉宣言: "入玉勝ち" }[outcome.reason as string] ?? outcome.reason;
     lines.push(`${String(plies.length).padStart(4)} ${word}`);
   }
   return lines.join("\n") + "\n";
