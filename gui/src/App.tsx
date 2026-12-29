@@ -9,6 +9,8 @@ import {
   FileUp,
   Flag,
   FlipVertical2,
+  History,
+  ExternalLink,
   Menu,
   Moon,
   Plus,
@@ -18,12 +20,15 @@ import {
   Volume2,
   VolumeX,
   X,
+  Crown,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AnalysisPanel } from "@/components/AnalysisPanel";
+import { AnalysisPanel, scoreText } from "@/components/AnalysisPanel";
 import { Board } from "@/components/Board";
+import { ClockText } from "@/components/ClockText";
+import { HistorySheet } from "@/components/HistorySheet";
 import { ImportDialog } from "@/components/ImportDialog";
 import { NewGameDialog } from "@/components/NewGameDialog";
 import { RecordPanel } from "@/components/RecordPanel";
@@ -89,7 +94,7 @@ export default function App() {
   const [sound, setSound] = useSetting("sound", () => true);
   const [flipped, setFlipped] = useSetting("flipped", () => false);
   const [tab, setTab] = useSetting("tab", () => "record");
-  const [dialog, setDialog] = useState<"new" | "import" | "resign" | null>(null);
+  const [dialog, setDialog] = useState<"new" | "import" | "resign" | "history" | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const network = useRef<HTMLInputElement>(null);
 
@@ -168,6 +173,9 @@ export default function App() {
   const opponent =
     game.engineSide === "none" ? "自由に指す" : `コンピュータ: ${game.engineSide === "b" ? "先手" : "後手"}・${LEVELS[game.level].label.replace(/（.*/, "")}`;
   const score = game.evals[cursor];
+  const best = game.analysisOn ? game.analysis?.candidates[0] : undefined;
+  const clockFor = (color: "b" | "w") =>
+    game.clock && <ClockText clock={game.clock} side={color} since={game.turn === color && !game.over ? game.turnStart : null} />;
 
   const boardSfen = !current ? undefined : shown && shown.step ? shown.candidate.sfens[shown.step - 1] : current.sfen;
   const boardLast = shown && shown.step ? shown.candidate.moves[shown.step - 1] : current?.usi;
@@ -179,8 +187,8 @@ export default function App() {
 
   return (
     <TooltipProvider>
-      <div className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-2 p-2 sm:p-4 lg:h-dvh lg:min-h-[34rem]">
-        <header className="flex items-center justify-between gap-2">
+      <div className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-2 p-2 sm:p-4 lg:grid lg:h-dvh lg:min-h-[34rem] lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[auto_minmax(0,1fr)_auto] lg:gap-x-3 short:grid short:h-dvh short:min-h-0 short:grid-cols-[auto_minmax(0,1fr)] short:grid-rows-[auto_auto_minmax(0,1fr)] short:gap-x-3 short:p-2">
+        <header className="flex items-center justify-between gap-2 lg:col-span-2 short:col-span-1 short:col-start-2 short:row-start-1">
           <div className="flex min-w-0 items-baseline gap-2">
             <h1 className="text-xl font-bold">Sekirei</h1>
             <span className="text-muted-foreground text-xs">{game.version && `v${game.version}`}</span>
@@ -200,6 +208,9 @@ export default function App() {
                 <DropdownMenuItem onSelect={() => setDialog("import")}>
                   <FileUp /> 棋譜を読み込む
                 </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setDialog("history")}>
+                  <History /> 対局の履歴
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={downloadKif}>
                   <Download /> KIF を保存
                 </DropdownMenuItem>
@@ -212,6 +223,11 @@ export default function App() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => network.current?.click()}>
                   <Upload /> NNUE を読み込む
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a href="https://github.com/kent-tokyo/sekirei/releases/latest" target="_blank" rel="noreferrer">
+                    <ExternalLink /> NNUE を入手（GitHub）
+                  </a>
                 </DropdownMenuItem>
                 {game.evaluator.id !== "material" && (
                   <DropdownMenuItem onSelect={game.removeNetwork}>
@@ -241,8 +257,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_24rem]">
-          <section className="mx-auto flex w-full max-w-[34rem] flex-col gap-1.5 lg:max-w-[max(18rem,min(34rem,calc((100dvh-17rem)*0.9)))]">
+          <section className="mx-auto flex w-full max-w-[34rem] flex-col gap-1.5 lg:col-start-1 lg:row-start-2 lg:max-w-[max(18rem,min(34rem,calc((100dvh-17rem)*0.9)))] short:col-start-1 short:row-span-3 short:row-start-1 short:w-[calc((100dvh-9rem)*0.9+1rem)] short:max-w-[50vw]">
             <div className="flex items-baseline justify-between gap-2">
               <p role="status" aria-label="対局の状態" className="font-medium">
                 {status}
@@ -250,7 +265,7 @@ export default function App() {
               <span className="text-muted-foreground text-xs">{opponent}</span>
             </div>
             <div
-              className="bg-muted flex h-4 overflow-hidden rounded-full border text-[10px] leading-4"
+              className="bg-muted flex h-4 shrink-0 overflow-hidden rounded-full border text-[10px] leading-4 short:hidden"
               role="meter"
               aria-label="形勢（先手の勝率の目安）"
               aria-valuemin={0}
@@ -278,12 +293,16 @@ export default function App() {
                 interactive={!shown && game.humanTurn}
                 flipped={flipped}
                 hint={hint}
+                clocks={game.clock ? { b: clockFor("b"), w: clockFor("w") } : undefined}
                 onMove={game.play}
               />
             ) : (
               <div className="bg-muted aspect-[10/11] animate-pulse rounded-md" />
             )}
 
+          </section>
+
+          <nav aria-label="手の操作" className="flex flex-col gap-1 lg:col-start-1 lg:row-start-3 short:col-start-2 short:row-start-2">
             {shown ? (
               <div className="flex items-center justify-center gap-1">
                 <IconButton label="読み筋を1手戻る" icon={ChevronLeft} disabled={shown.step === 0} onClick={() => step(shown.step - 1)} />
@@ -301,12 +320,28 @@ export default function App() {
                 <span className="w-2" />
                 <IconButton label="待った" icon={Undo2} disabled={cursor === 0} onClick={game.undo} />
                 <IconButton label="投了" icon={Flag} disabled={!!game.outcome || plies.length < 2} onClick={() => setDialog("resign")} />
+                {game.canDeclare && (
+                  <Button variant="secondary" onClick={game.declare}>
+                    <Crown /> 入玉宣言
+                  </Button>
+                )}
                 <IconButton label="盤を反転" icon={FlipVertical2} onClick={() => setFlipped(!flipped)} />
               </div>
             )}
-          </section>
+            {best && !shown && (
+              <button
+                type="button"
+                data-testid="best-line"
+                onClick={() => setTab("analysis")}
+                className="flex items-center gap-2 rounded-md border px-2 py-1 text-left text-sm lg:hidden"
+              >
+                <Badge>{scoreText(best, game.side)}</Badge>
+                <span className="truncate">{best.pv.join(" ")}</span>
+              </button>
+            )}
+          </nav>
 
-          <Tabs value={tab} onValueChange={setTab} className="min-h-0">
+          <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 lg:col-start-2 lg:row-span-2 lg:row-start-2 short:col-start-2 short:row-start-3">
             <TabsList className="w-full">
               <TabsTrigger value="record">棋譜</TabsTrigger>
               <TabsTrigger value="analysis">検討</TabsTrigger>
@@ -314,12 +349,18 @@ export default function App() {
             <TabsContent value="record" className="min-h-0">
               <RecordPanel game={game} />
             </TabsContent>
-            <TabsContent value="analysis" className="min-h-0 lg:overflow-y-auto">
+            <TabsContent value="analysis" className="min-h-0 lg:overflow-y-auto short:overflow-y-auto">
               <AnalysisPanel game={game} onPreview={(candidate) => current && setPreview({ root: current.sfen, candidate, step: Math.min(1, candidate.moves.length) })} />
             </TabsContent>
           </Tabs>
-        </main>
 
+        <HistorySheet
+          open={dialog === "history"}
+          onOpenChange={(open) => setDialog(open ? "history" : null)}
+          games={game.history}
+          onOpenGame={game.openGame}
+          onRemove={game.removeGame}
+        />
         <NewGameDialog game={game} open={dialog === "new"} onOpenChange={(open) => setDialog(open ? "new" : null)} onStart={start} />
         <ImportDialog open={dialog === "import"} onOpenChange={(open) => setDialog(open ? "import" : null)} onImport={game.importText} />
         <AlertDialog open={dialog === "resign"} onOpenChange={(open) => !open && setDialog(null)}>

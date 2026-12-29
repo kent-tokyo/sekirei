@@ -1,8 +1,7 @@
 import { Search } from "lucide-react";
-import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
+import { lazy, Suspense } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -11,8 +10,10 @@ import type { Candidate } from "@/engine/protocol";
 import type { Color } from "@/shogi/sfen";
 import type { Game } from "@/useGame";
 
+const EvalChart = lazy(() => import("@/components/EvalChart"));
+
 /** Black-view score text, so the sign means the same on every move. */
-function scoreText(candidate: Candidate, side: Color): string {
+export function scoreText(candidate: Candidate, side: Color): string {
   if (candidate.scoreCp !== undefined) {
     const score = side === "b" ? candidate.scoreCp : -candidate.scoreCp;
     return score > 0 ? `+${score}` : String(score);
@@ -106,21 +107,9 @@ export function AnalysisPanel({ game, onPreview }: { game: Game; onPreview: (can
 
       <div>
         <h3 className="text-muted-foreground mb-1 text-xs">評価値（先手から見た値、±3000で打ち切り）</h3>
-        <ChartContainer config={{ score: { label: "評価値", color: "#ea580c" } }} className="h-40 w-full">
-          <LineChart
-            data={data}
-            margin={{ left: 0, right: 8, top: 8 }}
-            onClick={(e) => e?.activeLabel !== undefined && game.setCursor(Number(e.activeLabel))}
-          >
-            <CartesianGrid vertical={false} />
-            <XAxis dataKey="ply" type="number" domain={[0, "dataMax"]} allowDecimals={false} />
-            <YAxis domain={[-3000, 3000]} width={44} />
-            <ReferenceLine y={0} stroke="var(--muted-foreground)" />
-            <ReferenceLine x={game.cursor} stroke="var(--muted-foreground)" strokeDasharray="3 3" />
-            <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-            <Line dataKey="score" stroke="var(--color-score)" strokeWidth={2.5} dot={{ r: 2 }} connectNulls isAnimationActive={false} />
-          </LineChart>
-        </ChartContainer>
+        <Suspense fallback={<div className="bg-muted h-40 animate-pulse rounded-md" />}>
+          <EvalChart data={data} cursor={game.cursor} onSelect={game.setCursor} />
+        </Suspense>
       </div>
     </div>
   );

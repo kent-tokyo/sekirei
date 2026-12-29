@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Koma } from "@/components/Piece";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -29,10 +29,12 @@ interface Props {
   flipped: boolean;
   /** Move to point at with an arrow. */
   hint?: string;
+  /** Shown at the end of each side's hand. */
+  clocks?: Record<Color, ReactNode>;
   onMove: (usi: string) => void;
 }
 
-export function Board({ sfen, lastMove, legalMoves, interactive, flipped, hint, onMove }: Props) {
+export function Board({ sfen, lastMove, legalMoves, interactive, flipped, hint, clocks, onMove }: Props) {
   const [selection, setSelection] = useState<Selection>(null);
   const [promotion, setPromotion] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ piece: Piece; x: number; y: number; size: number } | null>(null);
@@ -47,6 +49,7 @@ export function Board({ sfen, lastMove, legalMoves, interactive, flipped, hint, 
 
   const position = parseSfen(sfen);
   const last = lastMove ? parseMove(lastMove) : null;
+  const drop = hint ? parseMove(hint) : null;
   const prefix = selection && prefixOf(selection);
   const targets = prefix ? legalMoves.filter((m) => m.startsWith(prefix)).map((m) => parseMove(m).to) : [];
 
@@ -107,7 +110,7 @@ export function Board({ sfen, lastMove, legalMoves, interactive, flipped, hint, 
     return (
       <div
         className={cn(
-          "bg-muted/60 flex h-11 items-center gap-0.5 overflow-x-auto rounded-md border border-transparent px-2",
+          "bg-muted/60 flex h-11 short:h-9 items-center gap-0.5 overflow-x-auto rounded-md border border-transparent px-2",
           toMove && "border-primary/60",
         )}
         aria-label={`${color === "b" ? "先手" : "後手"}の持ち駒`}
@@ -128,13 +131,14 @@ export function Board({ sfen, lastMove, legalMoves, interactive, flipped, hint, 
               disabled={!interactive || !toMove}
               onPointerDown={(e) => startDrag(e, { drop: kind }, piece)}
               onClick={() => !dragged.current && setSelection(selected ? null : { drop: kind })}
-              className={cn("h-10 gap-0 px-0.5 has-[>svg]:px-0.5 disabled:opacity-100", interactive && toMove && "touch-none")}
+              className={cn("h-10 short:h-8 gap-0 px-0.5 has-[>svg]:px-0.5 disabled:opacity-100", interactive && toMove && "touch-none")}
             >
               <Koma piece={piece} className="size-8" />
               {count > 1 && <span className="text-sm font-bold">{count}</span>}
             </Button>
           );
         })}
+        {clocks && <span className="ml-auto shrink-0 pl-1">{clocks[color]}</span>}
       </div>
     );
   };
@@ -190,6 +194,7 @@ export function Board({ sfen, lastMove, legalMoves, interactive, flipped, hint, 
                     onClick={() => clickSquare(square)}
                     className={cn(
                       "relative flex min-h-0 min-w-0 items-center justify-center border border-[#6b4a21]/60",
+                      last?.from && sameSquare(last.from, square) && "bg-orange-500/25",
                       last && sameSquare(last.to, square) && "bg-orange-500/45",
                       isSelected && "bg-sky-400/70",
                       isTarget && "bg-emerald-500/40",
@@ -197,6 +202,15 @@ export function Board({ sfen, lastMove, legalMoves, interactive, flipped, hint, 
                     )}
                   >
                     {p && <Koma piece={p} inverted={(p.color === "w") !== flipped} className="h-[92%] w-[92%]" />}
+                    {!p && drop?.drop && sameSquare(drop.to, square) && (
+                      <span className="absolute inset-0 flex items-center justify-center opacity-55" data-testid="drop-hint">
+                        <Koma
+                          piece={{ color: position.side, kind: drop.drop, promoted: false }}
+                          inverted={(position.side === "w") !== flipped}
+                          className="h-[92%] w-[92%]"
+                        />
+                      </span>
+                    )}
                     {isTarget && !p && <span className="size-1/4 rounded-full bg-emerald-800/70" />}
                   </button>
                 );

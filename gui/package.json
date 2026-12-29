@@ -23,7 +23,8 @@
     "recharts": "^3.8.0",
     "sekirei-wasm": "0.5.9",
     "sonner": "^2.0.8",
-    "tw-animate-css": "^1.5.0"
+    "tw-animate-css": "^1.5.0",
+    "xz-decompress": "0.2.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

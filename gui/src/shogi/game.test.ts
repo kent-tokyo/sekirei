@@ -9,6 +9,10 @@ import { parseSfen } from "./sfen";
 import { HANDICAPS } from "./handicap";
 import { decodeKif, parseKif } from "./kif";
 import { mistakeAt } from "./evaluation";
+import { clockText, newClock, remaining, spend } from "./clock";
+import { declarationOf } from "./declaration";
+import { unxz } from "../lib/unxz";
+import { addGame, MAX_HISTORY } from "../lib/history";
 
 let start = "";
 beforeAll(() => {
@@ -109,5 +113,53 @@ describe("mate search", () => {
     const result = handlers.mate({ sfen: "4k4/9/4P4/9/9/9/9/9/4K4 b G 1" });
     expect(result).toMatchObject({ outcome: "mate", plies: 1 });
     expect(result.solutions).toContain("▲５二金打");
+  });
+});
+
+describe("clock", () => {
+  it("spends main time, then byoyomi that resets every turn", () => {
+    const clock = newClock("5m30")!;
+    expect(remaining(clock, "b", 310_000)).toEqual({ main: 0, byoyomi: 20_000, total: 20_000 });
+    const spent = spend(clock, "b", 310_000);
+    expect(remaining(spent, "b", 5_000)).toEqual({ main: 0, byoyomi: 25_000, total: 25_000 });
+    expect(spent.main.w).toBe(300_000);
+    expect(clockText(spent, "b", 1_000)).toBe("秒読み 29");
+    expect(clockText(clock, "w", 1_000)).toBe("4:59");
+    expect(remaining(newClock("3m")!, "w", 200_000).total).toBe(0);
+    expect(newClock("none")).toBeNull();
+  });
+});
+
+describe("entering-king declaration", () => {
+  // Sente king and ten pieces in the camp: 2 big pieces (10) and 8 small (8), 10 pawns in hand.
+  const sfen = "+R+B1GKG3/GGSS5/NN7/9/9/9/9/9/4k4 b 10P 1";
+
+  it("accepts 28 points for Black", () => {
+    expect(declarationOf(sfen, false)).toMatchObject({ entered: true, ok: true, points: 28, needed: 28 });
+  });
+
+  it("says what is missing", () => {
+    expect(declarationOf(sfen.replace("10P", "9P"), false)).toMatchObject({ ok: false, points: 27 });
+    expect(declarationOf(sfen, true).missing).toEqual(["王手がかかっています"]);
+    expect(declarationOf(start, false)).toMatchObject({ entered: false, ok: false });
+  });
+});
+
+describe("weights and history", () => {
+  it("unpacks .xz and leaves other bytes alone", async () => {
+    const xz = Uint8Array.from(Buffer.from("/Td6WFoAAATm1rRGAgAhARYAAAB0L+WjAQAPU2VraXJlaSB4eiB0ZXN0CgAxXQ16Q44jLAABKBDlC2xgH7bzfQEAAAAABFla", "base64"));
+    expect(new TextDecoder().decode(await unxz(xz))).toBe("Sekirei xz test\n");
+    const plain = new Uint8Array([1, 2, 3]);
+    expect(await unxz(plain)).toBe(plain);
+  });
+
+  it("keeps the newest games without duplicates", () => {
+    const game = (id: number, moves: string[]) => ({ id, sfen: start, moves, engineSide: "w" as const, resigned: null, evals: {} });
+    let history = addGame([], game(1, ["7g7f"]));
+    history = addGame(history, game(2, ["2g2f"]));
+    history = addGame(history, game(3, ["7g7f"]));
+    expect(history.map((g) => g.id)).toEqual([3, 2]);
+    for (let i = 4; i < 40; i++) history = addGame(history, game(i, [String(i)]));
+    expect(history).toHaveLength(MAX_HISTORY);
   });
 });

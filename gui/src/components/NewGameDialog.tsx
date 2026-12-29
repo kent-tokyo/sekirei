@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TIME_CONTROLS, type TimeControl } from "@/shogi/clock";
 import { HANDICAPS, handicapOf, type Handicap } from "@/shogi/handicap";
 import { LEVELS, type EngineSide, type Game, type Level, type NewGame } from "@/useGame";
 
@@ -37,6 +38,7 @@ function Form({ game, onStart, close }: { game: Game; onStart: Props["onStart"];
   const [side, setSide] = useState<EngineSide>(game.engineSide);
   const [level, setLevel] = useState<Level>(game.level);
   const [handicap, setHandicap] = useState<Handicap>(() => handicapOf(game.plies[0]?.sfen ?? "") ?? "平手");
+  const [time, setTime] = useState<TimeControl>(game.clock?.control ?? "none");
   const even = handicap === "平手";
 
   return (
@@ -53,6 +55,7 @@ function Form({ game, onStart, close }: { game: Game; onStart: Props["onStart"];
       />
       <Field label="強さ" value={level} onChange={(v) => setLevel(v as Level)} items={Object.entries(LEVELS).map(([key, { label }]) => [key, label])} />
       <Field label="手合割" value={handicap} onChange={(v) => setHandicap(v as Handicap)} items={Object.keys(HANDICAPS).map((name) => [name, name])} />
+      <Field label="持ち時間" value={time} onChange={(v) => setTime(v as TimeControl)} items={Object.entries(TIME_CONTROLS).map(([key, { label }]) => [key, label])} />
       <DialogFooter>
         <Button
           variant="outline"
@@ -66,7 +69,7 @@ function Form({ game, onStart, close }: { game: Game; onStart: Props["onStart"];
         </Button>
         <Button
           onClick={() => {
-            onStart({ side, level, handicap });
+            onStart({ side, level, handicap, time });
             close();
           }}
         >
