@@ -25,9 +25,9 @@ listings and half as `▲△` lines.
 
 | Input | Moves right | Whole game right |
 |---|---|---|
-| Browser screenshots | 790/800 (98.8%) | 19/20 |
-| Rendered with unseen fonts | 787/800 (98.4%) | 17/20 |
-| Screenshots shrunk, slightly tilted, JPEG | 781/800 (97.6%) | 18/20 |
+| Browser screenshots | 800/800 (100%) | 20/20 |
+| Rendered with unseen fonts | 797/800 (99.6%) | 18/20 |
+| Screenshots shrunk, slightly tilted, JPEG | 791/800 (98.9%) | 19/20 |
 
 Of the unseen-font errors, two were not marked doubtful. A game that fails
 usually loses every move after the first unreadable one. Handwritten text and

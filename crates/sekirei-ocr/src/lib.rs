@@ -21,6 +21,8 @@ mod layout;
 mod model;
 mod notation;
 
+use std::collections::{HashMap, HashSet};
+
 use sekirei_core::board::Board;
 use sekirei_core::movegen::generate_legal_moves;
 use sekirei_core::mv::Move;
@@ -33,7 +35,7 @@ pub use layout::Gray;
 pub const START_SFEN: &str = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
 
 /// Games kept while reading, so that a later move can settle an earlier doubt.
-const BEAM: usize = 8;
+const BEAM: usize = 32;
 /// A move is unreadable if no legal move explains its text better than this
 /// (natural log probability per character of its shortest spelling).
 const UNREADABLE: f32 = -3.0;
@@ -209,6 +211,8 @@ impl Reader {
         for (index, token) in found.iter().enumerate() {
             let p = &probs[token.line];
             let mut next: Vec<(usize, Move, f32, bool)> = Vec::new();
+            // Positions of the beam share most spellings: score each once.
+            let mut cache: HashMap<String, Option<(f32, usize)>> = HashMap::new();
             for (parent, path) in beam.iter_mut().enumerate() {
                 let legal = generate_legal_moves(&mut path.board);
                 let mover = path.board.side_to_move;
@@ -216,10 +220,13 @@ impl Reader {
                     .iter()
                     .filter_map(|&m| {
                         notation::spellings(m, mover, &legal, path.last)
-                            .iter()
+                            .into_iter()
                             .filter_map(|text| {
-                                let labels = self.labels(text)?;
-                                Some((ctc::score(p, token.start, token.end, &labels), labels.len()))
+                                *cache.entry(text).or_insert_with_key(|text| {
+                                    let labels = self.labels(text)?;
+                                    let score = ctc::score(p, token.start, token.end, &labels);
+                                    Some((score, labels.len()))
+                                })
                             })
                             .max_by(|a, b| a.0.total_cmp(&b.0))
                             .map(|(s, len)| (m, s, len))
@@ -248,22 +255,24 @@ impl Reader {
                 break;
             }
             next.sort_by(|a, b| b.2.total_cmp(&a.2));
-            next.truncate(BEAM);
+            // Different move orders can reach one position: keep the best.
+            let mut reached = HashSet::new();
             beam = next
                 .into_iter()
-                .map(|(parent, m, score, doubtful)| {
+                .filter_map(|(parent, m, score, doubtful)| {
                     let path = &beam[parent];
                     let mut board = path.board.clone();
                     board.do_move_for_search(m);
                     let mut moves = path.moves.clone();
                     moves.push((m, notation::kif(m, path.last), index, doubtful));
-                    Path {
+                    reached.insert((board.hash(), m.to)).then_some(Path {
                         board,
                         last: Some(m.to),
                         moves,
                         score,
-                    }
+                    })
                 })
+                .take(BEAM)
                 .collect();
         }
 
