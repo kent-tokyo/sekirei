@@ -6,6 +6,12 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Added
+
+- New crate `sekirei-ocr` (not yet on crates.io): reads printed or on-screen
+  kifu images into KIF with a small self-trained model bundled in the crate. Only
+  legal moves are considered. See [its README](crates/sekirei-ocr/README.md).
+
 ## [0.5.9] – 2026-12-27
 
 Version 0.5.9 publishes `nn_r9` as the recommended weight: it beat `nn_r8` by

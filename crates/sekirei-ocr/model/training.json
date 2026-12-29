@@ -1,0 +1,33 @@
+{
+ "seed": 1,
+ "steps": 8000,
+ "batch": 64,
+ "sha256": "7b8bde1495aa4ed188b6c30b044741f3f2753da4f7cb1e60c00dab4d3b619562",
+ "torch": "2.16.0+cu132",
+ "train_fonts": {
+  "BIZUDGothic-Regular.ttf": "709fcd41e3209fb765da750472f55ccdf925653e9fa7e1eb007cb65c8f749c75",
+  "BIZUDMincho-Regular.ttf": "468ee6d9b149ca144809e03841bf18740ecf014e055a00da6ecaf1aaf4165af2",
+  "DotGothic16-Regular.ttf": "3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1",
+  "HinaMincho-Regular.ttf": "8395fafa0c2721b4b5c274031e1336fea0f703d908b175ee21f8ba2f1ad566a0",
+  "KaiseiOpti-Regular.ttf": "990cfb1fb00f311c8975c2c5f4778b2fe5462fd5eabf0884828a323dad3f18c0",
+  "KiwiMaru-Regular.ttf": "b0c3103b2639f690c1fcb44e060058383174bfd2eb72e6635bc9869b374dee87",
+  "MPLUS1p-Bold.ttf": "76eb077b0a31ca33ca40238e47da5a17e2786741607cec09678d7d2e5ab1afc1",
+  "MPLUS1p-Regular.ttf": "2f294ad496432b1608f070d310e3aa2adcf1de4af429f4901df97ec4bd361ed1",
+  "MPLUSRounded1c-Regular.ttf": "fd003ca21668b7f1ab5665accd1a785587b75e18b8edff65c663fa6facefd882",
+  "Murecho[wght].ttf": "3a273c2f11e0164f829bc15c0689e587fe34d1493ff167d5afff8fe71a29e667",
+  "NotoSansJP[wght].ttf": "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f",
+  "NotoSerifJP[wght].ttf": "2fd527ba12b6a44ec30d796d633360da0aeba6c5d4af1304ce12bb4dc15a7dfc",
+  "SawarabiGothic-Regular.ttf": "04f2f9111bb69cb8d3706c27b44879c2c0fac593a11edf5cfe8cec1efc92c789",
+  "SawarabiMincho-Regular.ttf": "1f27e6b0c2543a311c31d2ba3e895e50028069bd24b5e0d20a5b6e0a0b03e9c4",
+  "ShipporiMincho-Bold.ttf": "63bc4eddc74793f671c3ab827c5175e773ffbe569d0bf50ee65375ea9e3bc286",
+  "ShipporiMincho-Regular.ttf": "769b5269f0f9bc6534b352c0e6bd856a566e03ff788f107191c2d835863570b2",
+  "ZenKakuGothicNew-Regular.ttf": "b840cd07a67d89cacca44249ae49aa99ee7640eb5ce623be8d8983d6aabac801",
+  "ZenMaruGothic-Regular.ttf": "a0c0b53543e0993ae2225e629c833f3d51495ad31720694ff112ce4ce11111ef"
+ },
+ "heldout_fonts": {
+  "BIZUDPGothic-Regular.ttf": "258d7156c165f2ff774b6efee637c22c3b950de0d8a10e501137061bc8085d01",
+  "IBMPlexSansJP-Regular.ttf": "372f8bba95f386856ae435dc0e69f08db1cac29bed513d99171a0ae2d307ba2a",
+  "KleeOne-Regular.ttf": "bf4063f030cc2ae6adf0a11424a1888e5c0eb4438f1f6d02f52294af868e9b3a",
+  "ZenOldMincho-Regular.ttf": "4c051a78a21c4e8e9dccf1c754776d33f356b8cc6ef95d9b64761b9bae814b84"
+ }
+}

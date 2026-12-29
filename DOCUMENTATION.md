@@ -19,6 +19,7 @@
 | ブラウザへ組み込む | [WASM API](crates/sekirei-wasm/README.md)、[配布記録](docs/releases/npm_wasm.md) |
 | モバイルへ組み込む | [対応範囲と制限](docs/mobile_integration.md) |
 | ブラウザで対局・検討する | [GUI](gui/README.md) |
+| 棋譜の画像を KIF にする | [sekirei-ocr](crates/sekirei-ocr/README.md) |
 | 保存済みの解析を閲覧する | [Explorer](explorer/README.md)、[解析レコード仕様](docs/amateur_analysis_benchmark.md) |
 | CSA接続・復旧を確かめる | [ローカルリハーサル](scripts/DENRYU_REHEARSAL.md) |
 | WCSCの規定対応・連続稼働試験・届出を確認する | [WCSC参加準備](docs/wcsc_readiness.md) |
