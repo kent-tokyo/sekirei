@@ -1,0 +1,27 @@
+[package]
+name = "sekirei-ocr"
+version = "0.5.9"
+edition = "2024"
+description = "Reads Japanese shogi game records (kifu) from images, in Pure Safe Rust"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kent-tokyo/sekirei"
+publish = false
+
+[features]
+# The `sekirei-ocr` command, which reads PNG files.
+cli = ["dep:png"]
+
+[[bin]]
+name = "sekirei-ocr"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[dependencies]
+sekirei-core = { path = "../sekirei-core", version = "0.5.9" }
+png = { version = "0.18", optional = true }
+
+[lints.rust]
+missing_docs = "warn"
+
+[dev-dependencies]
+png = "0.18"

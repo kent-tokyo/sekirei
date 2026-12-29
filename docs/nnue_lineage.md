@@ -150,6 +150,14 @@ under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
 These runs verify the development workflow. Full-size datasets, NNUE training
 and strength measurements are recorded separately.
 
+## Kifu OCR model (not an evaluation weight)
+
+`crates/sekirei-ocr/model/kifu-line-v1.bin` reads text in images; the engine
+never loads it. Its training data is random move text rendered with
+redistributable fonts, so it contains no game records, engine output or
+third-party images. Recipe, fonts and hashes:
+[model card](../crates/sekirei-ocr/model/README.md).
+
 ## Known gaps
 
 - The initial parameters of `nn_gen0` are not recorded. The Mac trainer of that
