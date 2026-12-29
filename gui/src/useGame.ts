@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Engine } from "@/engine/client";
-import type { Analysis, EvaluatorInfo, PositionState } from "@/engine/protocol";
+import type { Analysis, EvaluatorInfo, MateResult, PositionState } from "@/engine/protocol";
+import {
+  clearNetworkFile,
+  loadJson,
+  loadNetworkFile,
+  saveJson,
+  saveNetworkFile,
+} from "@/lib/storage";
+import { HANDICAPS, type Handicap } from "@/shogi/handicap";
+import { looksLikeKif, parseKif } from "@/shogi/kif";
 import { outcomeOf, parsePositionText, type Outcome, type Ply } from "@/shogi/game";
 import { parseSfen, type Color } from "@/shogi/sfen";
 
@@ -24,6 +33,22 @@ const toPly = (state: PositionState, usi?: string): Ply => ({
 
 const report = (error: unknown) => toast.error((error as Error).message);
 
+interface SavedGame {
+  sfen: string;
+  moves: string[];
+  cursor: number;
+  engineSide: EngineSide;
+  level: Level;
+  resigned: Outcome | null;
+  evals: Record<number, number>;
+}
+
+export interface NewGame {
+  side: EngineSide;
+  level: Level;
+  handicap: Handicap;
+}
+
 export function useGame() {
   const [engine, setEngine] = useState<Engine | null>(null);
   const [startSfen, setStartSfen] = useState("");
@@ -41,6 +66,9 @@ export function useGame() {
   /** Sente-view evaluation per ply index. */
   const [evals, setEvals] = useState<Record<number, number>>({});
   const [review, setReview] = useState<number | null>(null);
+  const [mate, setMate] = useState<{ sfen: string; result: MateResult | null } | null>(null);
+  /** Guards persistence until the saved game has been restored. */
+  const [restored, setRestored] = useState(false);
   const [thinking, setThinking] = useState(false);
   /** Bumped whenever the game is replaced, to drop late engine answers. */
   const generation = useRef(0);
@@ -87,10 +115,32 @@ export function useGame() {
       .then(async ({ next, info }) => {
         created = next;
         if (cancelled) return next.terminate();
-        setEngine(next);
         setStartSfen(info.startSfen);
         setVersion(info.engineVersion);
-        await load(next, info.startSfen, []);
+        const stored = await loadNetworkFile().catch(() => undefined);
+        if (stored) {
+          try {
+            setEvaluator(await next.call("loadEvaluator", { bytes: stored.bytes }));
+          } catch (error) {
+            toast.error(`保存した評価関数を読み込めませんでした: ${(error as Error).message}`);
+          }
+        }
+        if (cancelled) return;
+        const saved = loadJson<SavedGame | null>("game", null);
+        try {
+          await load(next, saved?.sfen ?? info.startSfen, saved?.moves ?? []);
+          if (saved) {
+            setEngineSide(saved.engineSide);
+            setLevel(saved.level);
+            setResigned(saved.resigned);
+            setEvals(saved.evals);
+            setCursor(Math.min(saved.cursor, saved.moves.length));
+          }
+        } catch {
+          await load(next, info.startSfen, []);
+        }
+        setEngine(next);
+        setRestored(true);
       })
       .catch((error) => !cancelled && report(error));
     return () => {
@@ -98,6 +148,20 @@ export function useGame() {
       created?.terminate();
     };
   }, [boot, load]);
+
+  useEffect(() => {
+    if (!restored || !plies.length) return;
+    const game: SavedGame = {
+      sfen: plies[0].sfen,
+      moves: plies.slice(1).map((ply) => ply.usi!),
+      cursor,
+      engineSide,
+      level,
+      resigned,
+      evals,
+    };
+    saveJson("game", game);
+  }, [restored, plies, cursor, engineSide, level, resigned, evals]);
 
   // Legal moves of the shown position.
   useEffect(() => {
@@ -139,9 +203,12 @@ export function useGame() {
     let cancelled = false;
     setThinking(true);
     const { depth, nodes } = LEVELS[level];
+    // The answer can arrive after a new game was loaded but before this effect
+    // is cleaned up, so check the generation as well.
+    const game = generation.current;
     engine
       .call("think", { sfen: current.sfen, depth, nodes })
-      .then(({ usi }) => (cancelled ? undefined : playRef.current(usi)))
+      .then(({ usi }) => (cancelled || game !== generation.current ? undefined : playRef.current(usi)))
       .catch((error) => !cancelled && report(error))
       .finally(() => !cancelled && setThinking(false));
     return () => {
@@ -167,9 +234,10 @@ export function useGame() {
   useEffect(() => {
     if (!engine || !current || !analysisOn || outcome || review !== null) return;
     let cancelled = false;
+    const game = generation.current;
     evaluate(engine, current.sfen, lines, current.usi)
       .then(({ result, score }) => {
-        if (cancelled) return;
+        if (cancelled || game !== generation.current) return;
         setAnalysis({ sfen: current.sfen, result });
         if (score !== undefined) setEvals((old) => ({ ...old, [cursor]: score }));
       })
@@ -185,7 +253,11 @@ export function useGame() {
     try {
       for (let i = 0; i < plies.length; i++) {
         setReview(i);
-        if (plies[i].noMoves) continue;
+        if (plies[i].noMoves) {
+          const mated = parseSfen(plies[i].sfen).side;
+          setEvals((old) => ({ ...old, [i]: mated === "b" ? -30_000 : 30_000 }));
+          continue;
+        }
         const { score } = await evaluate(engine, plies[i].sfen, 1);
         if (game !== generation.current) return;
         if (score !== undefined) setEvals((old) => ({ ...old, [i]: score }));
@@ -198,19 +270,21 @@ export function useGame() {
   }, [engine, plies, evaluate]);
 
   const newGame = useCallback(
-    async (next: EngineSide) => {
+    async ({ side: next, level: strength, handicap }: NewGame) => {
       if (!engine) return;
       setEngineSide(next);
-      await load(engine, startSfen, []).catch(report);
+      setLevel(strength);
+      await load(engine, HANDICAPS[handicap], []).catch(report);
     },
-    [engine, startSfen, load],
+    [engine, load],
   );
 
+  /** Accepts KIF, SFEN, or a USI position command. */
   const importText = useCallback(
     async (text: string) => {
       if (!engine) return false;
       try {
-        const { sfen, moves } = parsePositionText(text, startSfen);
+        const { sfen, moves } = looksLikeKif(text) ? parseKif(text) : parsePositionText(text, startSfen);
         await load(engine, sfen, moves);
         setEngineSide("none");
         return true;
@@ -221,6 +295,19 @@ export function useGame() {
     },
     [engine, startSfen, load],
   );
+
+  const searchMate = useCallback(async () => {
+    if (!engine || !current) return;
+    const { sfen } = current;
+    setMate({ sfen, result: null });
+    try {
+      const result = await engine.call("mate", { sfen });
+      setMate({ sfen, result });
+    } catch (error) {
+      setMate(null);
+      report(error);
+    }
+  }, [engine, current]);
 
   /** Take back to the previous human turn. */
   const undo = useCallback(() => {
@@ -242,7 +329,21 @@ export function useGame() {
     setCursor(plies.length - 1);
   }, [engineSide, side, plies.length]);
 
-  /** Networks can be loaded only once per wasm instance, so start a new worker. */
+  /** Networks can be loaded only once per wasm instance, so swap workers. */
+  const swapEngine = useCallback(
+    (next: Engine, info: EvaluatorInfo) => {
+      engine?.terminate();
+      setEngine(next);
+      setEvaluator(info);
+      setAnalysis(null);
+      setMate(null);
+      setEvals({});
+      setReview(null);
+      generation.current++;
+    },
+    [engine],
+  );
+
   const loadNetwork = useCallback(
     async (file: File) => {
       try {
@@ -252,20 +353,27 @@ export function useGame() {
           next.terminate();
           throw error;
         });
-        engine?.terminate();
-        setEngine(next);
-        setEvaluator(info);
-        setAnalysis(null);
-        setEvals({});
-        setReview(null);
-        generation.current++;
+        swapEngine(next, info);
+        await saveNetworkFile({ name: file.name, bytes }).catch(() =>
+          toast.warning("保存できなかったため、次回は読み込み直してください"),
+        );
         toast.success(`評価関数を読み込みました: ${file.name}`);
       } catch (error) {
         report(error);
       }
     },
-    [boot, engine],
+    [boot, swapEngine],
   );
+
+  const removeNetwork = useCallback(async () => {
+    try {
+      await clearNetworkFile();
+      const { next } = await boot();
+      swapEngine(next, { id: "material" });
+    } catch (error) {
+      report(error);
+    }
+  }, [boot, swapEngine]);
 
   return {
     version,
@@ -295,6 +403,9 @@ export function useGame() {
     play,
     newGame,
     importText,
+    mate: mate && mate.sfen === current?.sfen ? mate : null,
+    searchMate,
+    removeNetwork,
     undo,
     resign,
     loadNetwork,

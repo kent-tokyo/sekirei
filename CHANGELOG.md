@@ -25,6 +25,9 @@ control, and makes the `sekirei` package an umbrella library.
   The USI engine is unchanged.
 - A browser GUI (`gui/`, React and shadcn/ui) to play and analyse with Sekirei
   through `sekirei-wasm`.
+- GUI: one-screen layout, pentagon pieces and drag moves, candidate-line replay,
+  best-move arrow, win-rate bar, bad-move marks, mate search, KIF import,
+  handicap games, and restore of the game and NNUE file.
 - `sekirei-csa --protocol csa` sends only CSA 1.2.1 commands, for tournament
   servers such as the WCSC's, which forfeits a program that sends anything
   else. The default still asks Floodgate for games with `%%GAME`.

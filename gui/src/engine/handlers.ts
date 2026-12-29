@@ -1,5 +1,6 @@
 import {
   analyzePositionMultiPv,
+  analyzeSingleKingMate,
   applyMove,
   computerMove,
   legalMoves,
@@ -9,6 +10,9 @@ import {
 } from "sekirei-wasm";
 import { pvLabels } from "../shogi/notation";
 import type { Candidate, PositionState, Requests, RequestType } from "./protocol";
+
+export const MATE_PLIES = 15;
+const MATE_NODES = 1_000_000;
 
 function inspect(sfen: string): PositionState {
   // A one-node search is the cheapest way the API reports check.
@@ -40,16 +44,33 @@ export const handlers: {
     const candidates: Candidate[] = [];
     for (let i = 0; i < result.candidateCount; i++) {
       const c = result.candidate(i)!;
+      const moves = Array.from(c.principalVariation);
+      let position = sfen;
       candidates.push({
         scoreCp: c.scoreCp,
         matePlies: c.matePlies,
         winner: c.winner,
         depth: c.depth,
-        pv: pvLabels(sfen, Array.from(c.principalVariation), applyMove, lastMove),
+        pv: pvLabels(sfen, moves, applyMove, lastMove),
+        moves,
+        sfens: moves.map((usi) => (position = applyMove(position, usi))),
       });
       c.free();
     }
     const out = { candidates, nodes: result.nodes, evaluatorId: result.evaluatorId };
+    result.free();
+    return out;
+  },
+  mate: ({ sfen }) => {
+    const result = analyzeSingleKingMate(sfen, MATE_PLIES, MATE_NODES);
+    const usi = Array.from(result.solutions);
+    const out = {
+      outcome: result.outcome as "mate" | "no_mate" | "unknown",
+      plies: result.shortestProofPly,
+      usi,
+      solutions: usi.map((move) => pvLabels(sfen, [move], applyMove)[0]),
+      invalid: result.validPosition ? undefined : "王手がかかっている局面などは詰み探索できません",
+    };
     result.free();
     return out;
   },
