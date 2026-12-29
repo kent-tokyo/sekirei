@@ -13,7 +13,9 @@ npm test
 npm run build    # static files in dist/
 ```
 
-Needs Node.js 22 or later and a browser with WebAssembly SIMD.
+Needs Node.js 22 or later, a browser with WebAssembly SIMD, and, to build the
+image reader, Rust with the `wasm32-unknown-unknown` target and
+[wasm-pack](https://github.com/rustwasm/wasm-pack).
 
 ## Features
 
@@ -31,6 +33,11 @@ Needs Node.js 22 or later and a browser with WebAssembly SIMD.
   bundled; without one the engine evaluates material only and plays weakly.
 - The current game, settings and the weight file are kept in the browser
   (localStorage and IndexedDB) and restored on the next visit.
+
+- Import a kifu from an image (choose or paste): the moves are read in the
+  browser by [`sekirei-ocr`](../crates/sekirei-ocr/README.md), shown beside the
+  image for correction, then loaded. Even games, horizontal printed or screen
+  text.
 
 ## Limits
 

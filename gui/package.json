@@ -5,7 +5,10 @@
   "type": "module",
   "license": "MIT OR Apache-2.0",
   "scripts": {
+    "ocr": "RUSTFLAGS='-C target-feature=+simd128' wasm-pack build ../crates/sekirei-ocr --release --target web --out-dir ../../gui/src/ocr/pkg --no-pack -- --features web",
+    "predev": "npm run ocr",
     "dev": "vite",
+    "prebuild": "npm run ocr",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run"

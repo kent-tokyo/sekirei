@@ -750,6 +750,7 @@ version = "0.5.9"
 dependencies = [
  "png",
  "sekirei-core",
+ "wasm-bindgen",
 ]
 
 [[package]]
