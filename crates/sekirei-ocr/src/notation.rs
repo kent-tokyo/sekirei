@@ -200,4 +200,27 @@ mod tests {
         assert_eq!(kif(m, None), "７六歩(77)");
         assert_eq!(kif(m, Some(m.to)), "同　歩(77)");
     }
+
+    #[test]
+    fn promoted_pieces_and_drops() {
+        // A dragon below 5五, a tokin, promoted lance, knight and silver, a horse.
+        let position = "sfen 4k4/9/1+P+L+N+S3+B/9/9/9/4+R4/9/4K4 b G 1";
+        for (usi, name) in [
+            ("5g5e", "５五龍右"),
+            ("5g5e", "５五竜"),
+            ("8c8b", "８二と"),
+            ("7c7b", "７二成香"),
+            ("6c6b", "６二圭"),
+            ("5c5b", "５二全"),
+            ("1c2b", "２二馬"),
+        ] {
+            let all = spelled(position, usi);
+            assert!(all.contains(&name.to_string()), "{usi} {name} {all:?}");
+        }
+        // Without 打 only if no gold on the board can reach the square.
+        let drop = spelled("sfen 4k4/9/9/9/9/9/9/4G4/8K b G 1", "G*5g");
+        assert!(drop.contains(&"５七金打".to_string()));
+        assert!(!drop.contains(&"５七金".to_string()));
+        assert!(spelled(position, "G*5e").contains(&"５五金".to_string()));
+    }
 }

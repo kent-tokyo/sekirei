@@ -44,3 +44,63 @@ fn a_blank_page_has_no_moves() {
     let record = Reader::new().read(image, START_SFEN).unwrap();
     assert!(record.moves.is_empty());
 }
+
+#[test]
+fn reads_light_text_on_a_dark_page() {
+    let (width, height, mut pixels) = fixture("kif.png");
+    for p in &mut pixels {
+        *p = 255 - *p;
+    }
+    let image = Gray {
+        width,
+        height,
+        pixels: &pixels,
+    };
+    let record = Reader::default().read(image, START_SFEN).unwrap();
+    assert_eq!(record.moves.len(), 5);
+    assert!(
+        Reader::default()
+            .read_text(image)
+            .iter()
+            .any(|line| line.contains('歩'))
+    );
+}
+
+#[test]
+fn stops_at_the_first_move_that_is_not_legal() {
+    let (width, height, pixels) = fixture("kif.png");
+    // The same listing twice: its first move cannot be played again.
+    let twice = [pixels.clone(), pixels].concat();
+    let image = Gray {
+        width,
+        height: height * 2,
+        pixels: &twice,
+    };
+    let record = Reader::new().read(image, START_SFEN).unwrap();
+    assert_eq!(record.moves.len(), 5);
+    assert!(record.stopped_at.is_some());
+}
+
+#[test]
+fn kif_is_only_written_for_even_games() {
+    let pixels = vec![255; 64 * 64];
+    let image = Gray {
+        width: 64,
+        height: 64,
+        pixels: &pixels,
+    };
+    let lance_handicap = "lnsgkgsn1/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL w - 1";
+    let record = Reader::new().read(image, lance_handicap).unwrap();
+    assert_eq!(record.to_kif(), None);
+    assert!(Reader::new().read(image, "not a position").is_err());
+}
+
+#[test]
+fn an_image_of_the_wrong_size_has_no_lines() {
+    let image = Gray {
+        width: 10,
+        height: 10,
+        pixels: &[0; 5],
+    };
+    assert!(Reader::new().read_text(image).is_empty());
+}
