@@ -232,3 +232,38 @@ impl Model {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn half_precision_values() {
+        assert_eq!(half(0x3c00), 1.0);
+        assert_eq!(half(0xc000), -2.0);
+        assert_eq!(half(0x0001), 2f32.powi(-24));
+        assert_eq!(half(0x7c00), f32::INFINITY);
+    }
+
+    /// A file with one `[1, 1, 1]` or five-dimensional tensor and its bias.
+    fn weights(shape: &[u32], bias: u32) -> Vec<u8> {
+        let mut bytes = b"SOCR1\0".to_vec();
+        bytes.extend(1u32.to_le_bytes());
+        bytes.push(b'a');
+        for shape in [shape, &[bias]] {
+            bytes.extend((shape.len() as u32).to_le_bytes());
+            shape.iter().for_each(|d| bytes.extend(d.to_le_bytes()));
+            bytes.extend(vec![0; 2 * shape.iter().product::<u32>() as usize]);
+        }
+        bytes
+    }
+
+    #[test]
+    fn damaged_weight_files_are_rejected() {
+        assert!(Model::parse(b"not weights").is_none());
+        assert!(Model::parse(&weights(&[1, 1, 1], 2)).is_none());
+        assert!(Model::parse(&weights(&[1, 1, 1, 1, 1], 1)).is_none());
+        // Well formed, but not the network's nine layers.
+        assert!(Model::parse(&weights(&[1, 1, 1], 1)).is_none());
+    }
+}
