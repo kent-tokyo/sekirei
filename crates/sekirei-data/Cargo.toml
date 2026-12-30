@@ -2,9 +2,12 @@
 name = "sekirei-data"
 version = "0.5.9"
 edition = "2024"
-description = "Position record schema for Sekirei shogi training data"
+description = "Position record schema for shogi (Japanese chess) training data"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
+homepage = "https://kent-tokyo.github.io/sekirei/"
+keywords = ["shogi", "japanese-chess", "dataset", "nnue"]
+categories = ["games", "encoding"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
