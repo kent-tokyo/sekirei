@@ -2,9 +2,12 @@
 name = "sekirei-train"
 version = "0.5.9"
 edition = "2024"
-description = "NNUE training pipeline for the Sekirei shogi engine"
+description = "NNUE training pipeline for shogi (Japanese chess)"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
+homepage = "https://kent-tokyo.github.io/sekirei/"
+keywords = ["shogi", "japanese-chess", "nnue", "training"]
+categories = ["games", "science"]
 default-run = "train"
 
 [[bin]]

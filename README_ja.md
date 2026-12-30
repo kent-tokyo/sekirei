@@ -9,9 +9,12 @@
 
 [English](README.md)
 
-公式サイト: [sekirei.org](https://sekirei.org/ja)（ブラウザでの対局、詰将棋、棋譜解析）
+Sekireiで遊ぶ: [sekirei.org](https://sekirei.org/ja)（ブラウザでの対局、詰将棋、棋譜解析）
 
-SekireiはPure Rustで実装した実験的な将棋エンジンです。`0.5.9`はUSIエンジン、
+SekireiはRust(safe Rust)で書かれた、NNUE評価のオープンソース将棋エンジン(将棋AI)です。
+将棋GUI(USI)、Floodgate(CSA)、Rustクレート、WebAssembly、AIアシスタント(MCP)から使えます。
+[公式サイト・ブラウザ対局](https://kent-tokyo.github.io/sekirei/ja/)。
+実験的な段階で、`0.5.9`はUSIエンジン、
 CSAクライアント、対局ランナー、ブラウザAPIを提供します。
 対局には別配布の推奨NNUE重み`nn_r9`を使います。重みがない場合は駒得評価で動きます。
 
@@ -64,7 +67,20 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 規則付き参照探索は通常のUSI・並列探索へ未接続です。
 実験的な探索機能や局所診断による棋力向上は確認されていません。
 
-## ビルドと検証
+## よくある質問
+
+**将棋GUIで使うには？** `cargo install sekirei`を実行し、USIエンジンとして登録します。
+[NNUE重み](docs/nnue_weights.md)も参照してください。
+
+**自分のプログラムから使えますか？** 使えます。Rustクレート`sekirei`、JavaScript向けの
+`sekirei-wasm`、または言語を問わないUSIプロトコルです。
+
+**AIアシスタントから使えますか？** [MCPサーバー](docs/mcp.md)経由で使えます。
+
+**どのくらい強いですか？** 版どうしのpaired SPRTと固定設定のやねうら王で比較しています
+（[方法](docs/strength_testing.md)）。人や他のエンジンに対するレーティングは公表していません。
+
+
 
 ```bash
 cargo build --release
