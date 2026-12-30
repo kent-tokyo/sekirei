@@ -2,9 +2,12 @@
 name = "sekirei-core"
 version = "0.5.9"
 edition = "2024"
-description = "Shogi engine core library — speculative parallel search and NNUE-style evaluation"
+description = "Shogi (Japanese chess) engine library: move generation, alpha-beta search, mate search, NNUE evaluation, SFEN/USI"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
+homepage = "https://sekirei.org/"
+keywords = ["shogi", "japanese-chess", "nnue", "usi", "game-engine"]
+categories = ["game-engines", "games", "algorithms"]
 
 [dependencies]
 rayon = "1"

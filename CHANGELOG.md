@@ -15,6 +15,9 @@ preserves older per-change notes.
 - `sekirei-mcp`'s `engine_info` reports which evaluator the engine loaded
   (`nnue` and its file, or `material`) and its start-up messages. On Windows
   the engine no longer opens a console window.
+- Project website (https://kent-tokyo.github.io/sekirei/) with the browser GUI,
+  `llms.txt` and `CITATION.cff`; crate keywords, categories and READMEs so that
+  searches and AI assistants can find Sekirei.
 - New crate `sekirei-ocr` (not yet on crates.io): reads printed or on-screen
   kifu images into KIF with a small self-trained model bundled in the crate. Only
   legal moves are considered. See [its README](crates/sekirei-ocr/README.md).

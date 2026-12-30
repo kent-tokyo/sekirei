@@ -9,8 +9,12 @@
 
 [日本語](README_ja.md)
 
-Sekirei is an experimental Pure Rust shogi engine. Version `0.5.9`
+Sekirei is an open-source shogi (Japanese chess) engine written in safe Rust,
+with NNUE evaluation. Use it in a shogi GUI (USI), play on Floodgate (CSA),
+embed it as a Rust crate or WebAssembly package, or let an AI assistant analyze
+positions through MCP. It is experimental. Version `0.5.9`
 provides a native USI engine, CSA client, match runner, and browser API.
+[Website and browser play](https://sekirei.org/).
 Play with the recommended NNUE weight `nn_r9` (a separate release asset);
 without a weight file the engine falls back to material evaluation.
 
@@ -67,6 +71,20 @@ Opening books require the `opening-book` Cargo feature, `BookFile`, and
 declaration works at the root. Its rules-aware reference search is not
 connected to ordinary USI or parallel search. Experimental search modes and
 local diagnostics do not establish playing-strength gains.
+
+## FAQ
+
+**How do I use Sekirei in a shogi GUI?** Run `cargo install sekirei` and register
+the binary as a USI engine. See [weight setup](docs/nnue_weights.md).
+
+**Can I call it from my own program?** Yes: the `sekirei` crate (Rust), the
+`sekirei-wasm` package (JavaScript), or the USI protocol (any language).
+
+**Can an AI assistant use it?** Yes, through the [MCP server](docs/mcp.md).
+
+**How strong is it?** Versions are compared by paired SPRT and a fixed
+YaneuraOu gauge ([method](docs/strength_testing.md)); no rating against people
+or other engines is claimed.
 
 ## Build and check
 

@@ -1,0 +1,21 @@
+# Sekirei
+
+> Open-source shogi (Japanese chess) engine written in safe Rust, with NNUE evaluation, USI and CSA support, a WebAssembly API and an MCP server. 日本語: Rust製の将棋エンジン(将棋AI)。
+
+The project is experimental. Source code is MIT OR Apache-2.0; distributed NNUE weights have separate terms.
+
+Official website: https://sekirei.org/
+
+## Docs
+
+- [README](https://raw.githubusercontent.com/kent-tokyo/sekirei/main/README.md): overview, installation, available interfaces
+- [README (日本語)](https://raw.githubusercontent.com/kent-tokyo/sekirei/main/README_ja.md): 概要と使い方
+- [NNUE weights](https://raw.githubusercontent.com/kent-tokyo/sekirei/main/docs/nnue_weights.md): downloading and loading the evaluation network
+- [MCP server](https://raw.githubusercontent.com/kent-tokyo/sekirei/main/docs/mcp.md): analyze shogi positions from an AI assistant
+- [WebAssembly API](https://raw.githubusercontent.com/kent-tokyo/sekirei/main/crates/sekirei-wasm/README.md): browser and Node.js use
+- [Rust API](https://docs.rs/sekirei): library documentation
+
+## Optional
+
+- [Browser GUI](https://kent-tokyo.github.io/sekirei/gui/): play and analyse, no server
+- [Changelog](https://raw.githubusercontent.com/kent-tokyo/sekirei/main/CHANGELOG.md)

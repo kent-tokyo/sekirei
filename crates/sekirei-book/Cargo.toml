@@ -2,9 +2,12 @@
 name = "sekirei-book"
 version = "0.5.9"
 edition = "2024"
-description = "Statistical opening book for the Sekirei shogi engine"
+description = "Statistical opening book for shogi (Japanese chess)"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
+homepage = "https://sekirei.org/"
+keywords = ["shogi", "japanese-chess", "opening-book"]
+categories = ["games"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
