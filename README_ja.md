@@ -9,6 +9,8 @@
 
 [English](README.md)
 
+公式サイト: [sekirei.org](https://sekirei.org/ja)（ブラウザでの対局、詰将棋、棋譜解析）
+
 SekireiはPure Rustで実装した実験的な将棋エンジンです。`0.5.9`はUSIエンジン、
 CSAクライアント、対局ランナー、ブラウザAPIを提供します。
 対局には別配布の推奨NNUE重み`nn_r9`を使います。重みがない場合は駒得評価で動きます。

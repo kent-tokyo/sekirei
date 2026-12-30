@@ -9,6 +9,8 @@
 
 [日本語](README_ja.md)
 
+Website: [sekirei.org](https://sekirei.org/) (play in the browser, tsume puzzles, record analysis).
+
 Sekirei is an experimental Pure Rust shogi engine. Version `0.5.9`
 provides a native USI engine, CSA client, match runner, and browser API.
 Play with the recommended NNUE weight `nn_r9` (a separate release asset);

@@ -5,6 +5,7 @@ edition = "2024"
 description = "Shogi engine core library — speculative parallel search and NNUE-style evaluation"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
+homepage = "https://sekirei.org/"
 
 [dependencies]
 rayon = "1"
