@@ -9,4 +9,5 @@
   verification contract.
 - MCP Bundle: after the GitHub Release exists, run the `MCP bundle` workflow
   with `release_tag=vX.Y.Z`; it attaches `sekirei-X.Y.Z.mcpb` and its
-  `.sha256` to that release ([MCP server](../mcp.md)).
+  `.sha256` to that release and lists it in the official MCP Registry
+  ([MCP server](../mcp.md)).
