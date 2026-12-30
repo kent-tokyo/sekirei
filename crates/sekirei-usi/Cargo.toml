@@ -5,7 +5,7 @@ edition = "2024"
 description = "Shogi (Japanese chess) engine in safe Rust: USI engine with NNUE evaluation and an umbrella library"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
-homepage = "https://kent-tokyo.github.io/sekirei/"
+homepage = "https://sekirei.org/"
 keywords = ["shogi", "japanese-chess", "usi", "nnue", "game-engine"]
 categories = ["game-engines", "games", "command-line-utilities"]
 

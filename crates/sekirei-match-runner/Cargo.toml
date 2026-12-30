@@ -5,7 +5,7 @@ edition = "2024"
 description = "Match runner for USI shogi (Japanese chess) engines with paired SPRT"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
-homepage = "https://kent-tokyo.github.io/sekirei/"
+homepage = "https://sekirei.org/"
 keywords = ["shogi", "japanese-chess", "usi", "sprt", "elo"]
 categories = ["games", "command-line-utilities", "development-tools::testing"]
 

@@ -5,7 +5,7 @@ edition = "2024"
 description = "Position record schema for shogi (Japanese chess) training data"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
-homepage = "https://kent-tokyo.github.io/sekirei/"
+homepage = "https://sekirei.org/"
 keywords = ["shogi", "japanese-chess", "dataset", "nnue"]
 categories = ["games", "encoding"]
 

@@ -5,7 +5,7 @@ edition = "2024"
 description = "Elo estimates and paired SPRT for game engine matches (shogi, chess and similar)"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
-homepage = "https://kent-tokyo.github.io/sekirei/"
+homepage = "https://sekirei.org/"
 keywords = ["sprt", "elo", "statistics", "shogi", "chess"]
 categories = ["games", "mathematics", "development-tools::testing"]
 

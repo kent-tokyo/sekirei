@@ -9,7 +9,7 @@ cargo install sekirei-csa
 CSAプロトコル(Floodgate・大会)でエンジンを対局させるクライアントです。
 
 Part of [Sekirei](https://github.com/kent-tokyo/sekirei), a shogi (Japanese
-chess) engine written in safe Rust. [Website](https://kent-tokyo.github.io/sekirei/) ·
+chess) engine written in safe Rust. [Website](https://sekirei.org/) ·
 [API documentation](https://docs.rs/sekirei-csa) ·
 [Source](https://github.com/kent-tokyo/sekirei)
 

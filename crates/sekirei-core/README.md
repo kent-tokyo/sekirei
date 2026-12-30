@@ -14,7 +14,7 @@ assert!(moves.iter().any(|&m| move_to_usi(m) == "7g7f"));
 将棋の合法手生成、探索、詰み探索、NNUE評価、SFEN/USI表記を扱うライブラリです。
 
 Part of [Sekirei](https://github.com/kent-tokyo/sekirei), a shogi (Japanese
-chess) engine written in safe Rust. [Website](https://kent-tokyo.github.io/sekirei/) ·
+chess) engine written in safe Rust. [Website](https://sekirei.org/) ·
 [API documentation](https://docs.rs/sekirei-core) ·
 [Source](https://github.com/kent-tokyo/sekirei)
 
