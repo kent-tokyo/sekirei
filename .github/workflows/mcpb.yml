@@ -1,0 +1,178 @@
+name: MCP bundle
+
+# Builds the MCP Bundle (.mcpb) that installs sekirei-mcp without Rust:
+# prebuilt binaries for macOS (universal), Windows and Linux, the recommended
+# NNUE weight and manifest.json (scripts/build_mcpb.py, docs/mcp.md).
+#
+# Pull requests that touch the MCP server or its packaging build the bundle as
+# a workflow artifact. A manual run with `release_tag` builds from that tag and
+# attaches the bundle to its GitHub Release; do that only as part of an
+# approved release.
+
+on:
+  pull_request:
+    paths:
+      - "crates/sekirei-mcp/**"
+      - "scripts/build_mcpb.py"
+      - "scripts/test_build_mcpb.py"
+      - ".github/workflows/mcpb.yml"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (vX.Y.Z) to build from and attach the bundle to; empty builds the selected ref as an artifact only"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcpb-${{ github.ref }}-${{ inputs.release_tag }}
+  cancel-in-progress: true
+
+env:
+  MCPB_CLI: "@anthropic-ai/mcpb@2.1.2"
+  # A request that makes the server start the engine and search; checks that
+  # both binaries run on the build platform.
+  SMOKE_REQUEST: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"analyze_position","arguments":{"depth":3}}}'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: darwin
+            os: macos-latest
+            rustflags: ""
+          - platform: win32
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: .exe
+            rustflags: "-C target-cpu=x86-64-v2"
+          - platform: linux
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            rustflags: "-C target-cpu=x86-64-v2"
+    runs-on: ${{ matrix.os }}
+    env:
+      # .cargo/config.toml sets -C target-cpu=native for local builds; a
+      # distributed binary must run on other machines (see ci.yml). x86-64-v2
+      # (SSE4.2, POPCNT) runs on every x86-64 PC of the last decade.
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: ${{ matrix.platform == 'darwin' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
+      - name: Build (macOS universal)
+        if: matrix.platform == 'darwin'
+        run: |
+          mkdir -p dist
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked -p sekirei -p sekirei-mcp --target "$target"
+          done
+          for bin in sekirei sekirei-mcp; do
+            lipo -create -output "dist/$bin" \
+              "target/aarch64-apple-darwin/release/$bin" \
+              "target/x86_64-apple-darwin/release/$bin"
+            lipo -info "dist/$bin"
+          done
+      - name: Build
+        if: matrix.platform != 'darwin'
+        shell: bash
+        run: |
+          cargo build --release --locked -p sekirei -p sekirei-mcp --target "${{ matrix.target }}"
+          mkdir -p dist
+          for bin in sekirei sekirei-mcp; do
+            cp "target/${{ matrix.target }}/release/$bin${{ matrix.exe }}" dist/
+          done
+      - name: Smoke test
+        shell: bash
+        run: |
+          reply=$(printf '%s\n' "$SMOKE_REQUEST" | ./dist/sekirei-mcp${{ matrix.exe }})
+          echo "$reply" | head -c 600; echo
+          echo "$reply" | grep -q '"bestmove":"'
+          echo "$reply" | grep -q '"isError":false'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mcpb-bin-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: mcpb-bin-*
+          path: bins
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Stage bundle
+        run: |
+          chmod +x bins/mcpb-bin-linux/*
+          python3 scripts/build_mcpb.py --out stage --download \
+            --platform darwin=bins/mcpb-bin-darwin \
+            --platform win32=bins/mcpb-bin-win32 \
+            --platform linux=bins/mcpb-bin-linux \
+            --check-tools bins/mcpb-bin-linux/sekirei-mcp
+      - name: Validate and pack
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("stage/manifest.json"))["version"])')
+          npx -y "$MCPB_CLI" validate stage/manifest.json
+          mkdir -p out
+          npx -y "$MCPB_CLI" pack stage "out/sekirei-${version}.mcpb"
+          (cd out && sha256sum "sekirei-${version}.mcpb" > "sekirei-${version}.mcpb.sha256")
+          cat out/*.sha256
+          echo "MCPB_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Installed bundle answers over MCP
+        run: |
+          # Unpack the bundle as a client would and run it with the manifest's
+          # own command line, the defaults filled in.
+          mkdir -p "installed dir"
+          (cd "installed dir" && unzip -q "../out/sekirei-${MCPB_VERSION}.mcpb")
+          python3 - <<'EOF'
+          import json, os, subprocess
+          root = os.path.abspath("installed dir")
+          manifest = json.load(open(os.path.join(root, "manifest.json")))
+          config = manifest["server"]["mcp_config"]
+          command = config.get("platform_overrides", {}).get("linux", {}).get("command", config["command"])
+          defaults = {k: v["default"] for k, v in manifest["user_config"].items()}
+          def fill(s):
+              s = s.replace("${__dirname}", root)
+              for k, v in defaults.items():
+                  s = s.replace("${user_config.%s}" % k, str(v))
+              return s
+          argv = [fill(command)] + [fill(a) for a in config["args"]]
+          request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                "params": {"name": "engine_info", "arguments": {}}})
+          reply = subprocess.run(argv, input=request + "\n", capture_output=True, text=True,
+                                 timeout=120, check=True).stdout
+          info = json.loads(reply.splitlines()[0])["result"]["structuredContent"]
+          print(json.dumps(info["evaluator"]))
+          assert info["evaluator"]["kind"] == "nnue", info
+          EOF
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sekirei-${{ env.MCPB_VERSION }}-mcpb
+          path: out/
+          if-no-files-found: error
+      - name: Attach to the release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          test "$TAG" = "v${MCPB_VERSION}"
+          gh release upload "$TAG" out/sekirei-${MCPB_VERSION}.mcpb out/sekirei-${MCPB_VERSION}.mcpb.sha256 --clobber

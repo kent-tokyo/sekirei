@@ -117,6 +117,11 @@ fn runs_the_tools() {
     }
     assert_eq!(out[7]["structuredContent"]["result"], "mate");
     assert_eq!(out[8]["structuredContent"]["id"]["name"], "Fake 1");
+    assert_eq!(
+        out[8]["structuredContent"]["startup_messages"],
+        json!(["loading"])
+    );
+    assert_eq!(out[8]["structuredContent"]["evaluator"]["kind"], "unknown");
 }
 
 #[test]
