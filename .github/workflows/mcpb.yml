@@ -34,6 +34,7 @@ concurrency:
 env:
   # The MCP Registry's publisher CLI.
   MCP_PUBLISHER_URL: https://github.com/modelcontextprotocol/registry/releases/download/v1.8.5/mcp-publisher_linux_amd64.tar.gz
+  MCP_PUBLISHER_SHA256: 2d151ac57275c9a6684d9d22b1cba81058bab195ea0a162e8fce3c6a5ec32812
   MCPB_CLI: "@anthropic-ai/mcpb@2.1.2"
   # A request that makes the server start the engine and search; checks that
   # both binaries run on the build platform.
@@ -172,7 +173,7 @@ jobs:
           python3 scripts/build_server_json.py "out/sekirei-${MCPB_VERSION}.mcpb" > out/server.json
           cat out/server.json
           curl -fsSL -o publisher.tar.gz "$MCP_PUBLISHER_URL"
-          sha256sum publisher.tar.gz
+          echo "$MCP_PUBLISHER_SHA256  publisher.tar.gz" | sha256sum -c -
           tar -xzf publisher.tar.gz mcp-publisher
           ./mcp-publisher validate out/server.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -208,6 +209,7 @@ jobs:
       - name: Publish to the MCP Registry
         run: |
           curl -fsSL -o publisher.tar.gz "$MCP_PUBLISHER_URL"
+          echo "$MCP_PUBLISHER_SHA256  publisher.tar.gz" | sha256sum -c -
           tar -xzf publisher.tar.gz mcp-publisher
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish out/server.json
