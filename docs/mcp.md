@@ -9,7 +9,36 @@ process and talks USI to it, so analysis uses the same search, options and
 evaluation file as the engine in a GUI. It adds no search code of its own and
 is not used in tournament play.
 
-## Build
+## Install without Rust (MCPB)
+
+The MCP Bundle `sekirei-<version>.mcpb` holds prebuilt `sekirei-mcp` and
+`sekirei` binaries for macOS (Apple silicon and Intel), Windows (x86-64) and
+Linux (x86-64), the recommended NNUE weight and a `manifest.json`. It needs no
+Rust, Node.js or Python.
+
+1. Download `sekirei-<version>.mcpb` (from a GitHub Release, or the
+   `sekirei-<version>-mcpb` artifact of the `MCP bundle` workflow).
+2. Open it with Claude Desktop (double-click, or drag it onto
+   Settings → Extensions) and choose Install.
+3. Optionally set *Search threads* (0 uses every core) and *Longest search*.
+
+`engine_info` reports `evaluator.kind: "nnue"` and the bundled weight's path
+once the engine runs. The binaries are not code-signed; if macOS refuses to
+run them, use the build from source below.
+
+The bundle is made by `.github/workflows/mcpb.yml`, which runs
+`scripts/build_mcpb.py` (downloads the recommended weight from its release and
+checks it against its card in `weights/`) and the official
+`@anthropic-ai/mcpb` CLI (`validate`, `pack`). To build one locally from
+binaries you already have:
+
+```sh
+python3 scripts/build_mcpb.py --out stage --download \
+  --platform darwin=target/release --check-tools target/release/sekirei-mcp
+npx -y @anthropic-ai/mcpb@2.1.2 pack stage sekirei.mcpb
+```
+
+## Build from source
 
 ```sh
 cargo build --release -p sekirei -p sekirei-mcp
@@ -66,7 +95,7 @@ played from it. The server checks the position and every move with
 | `analyze_position` | `movetime_ms`, `depth`, `nodes`, `multipv` (1–16) | `bestmove`, `ponder`, and per candidate: depth, score (`cp` or `mate`, side to move's view), nodes, time and PV |
 | `solve_mate` | `time_ms` (default 5000) | `result`: `mate` with the moves, `no_mate` when proven, or `unknown` on time-out (USI `go mate`) |
 | `legal_moves` | none | SFEN, side to move, check state and every legal move; does not start the engine |
-| `engine_info` | none | engine `id`, USI options and server limits |
+| `engine_info` | none | engine `id`, evaluator (`nnue` with its file, or `material`), start-up messages, USI options and server limits |
 
 The engine keeps what it learned while one game is analyzed move by move. It
 is told to start a new game before a position that does not follow from the
@@ -80,6 +109,7 @@ search is stopped at `--max-time-ms`; the result then has
 
 - Transport: stdio, one JSON-RPC 2.0 message per line. Batches are rejected.
 - Protocol versions: 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05.
+- On Windows the engine is started without a console window.
 - Requests are handled one at a time. The engine starts on the first tool call
   that needs it and is restarted if it exits.
 - Dependencies are `sekirei-core` and `serde_json`, both already used by the

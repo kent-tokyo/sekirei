@@ -40,6 +40,9 @@ pub struct Engine {
     pub id: Map<String, Value>,
     /// `option` lines from the handshake, verbatim.
     pub options: Vec<String>,
+    /// `info string` lines printed while the engine got ready the first
+    /// time; they say which evaluation file was loaded.
+    pub startup_messages: Vec<String>,
     multipv: u32,
     /// The position of the last search, whose results the engine remembers.
     previous: Option<String>,
@@ -160,6 +163,21 @@ pub fn parse_info(line: &str) -> Option<InfoLine> {
     (!info.pv.is_empty()).then_some(info)
 }
 
+/// What an engine evaluates with, read from the `info string` texts it
+/// printed at start-up: `nnue` with the file, `material`, or `unknown`
+/// (engines other than Sekirei).
+pub fn evaluator_from(messages: &[String]) -> Value {
+    for text in messages {
+        if let Some(path) = text.strip_prefix("NNUE weights loaded from ") {
+            return json!({"kind": "nnue", "file": path});
+        }
+        if text.starts_with("evaluator material") {
+            return json!({"kind": "material", "file": null});
+        }
+    }
+    json!({"kind": "unknown", "file": null})
+}
+
 /// Result of a normal search.
 pub struct SearchResult {
     pub bestmove: String,
@@ -180,10 +198,21 @@ pub enum MateResult {
 impl Engine {
     /// Start the engine, run the USI handshake, send options and wait for `readyok`.
     pub fn start(config: &EngineConfig) -> Result<Engine, String> {
-        let mut child = Command::new(&config.path)
+        let mut command = Command::new(&config.path);
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        // A client such as Claude Desktop starts this server without a
+        // console; without this flag Windows would open a console window
+        // for the engine.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = command
             .spawn()
             .map_err(|e| format!("cannot start engine {}: {e}", config.path.display()))?;
         let stdin = child.stdin.take().ok_or("engine stdin unavailable")?;
@@ -203,6 +232,7 @@ impl Engine {
             lines: rx,
             id: Map::new(),
             options: Vec::new(),
+            startup_messages: Vec::new(),
             multipv: 1,
             previous: None,
         };
@@ -230,7 +260,7 @@ impl Engine {
                 engine.multipv = value.parse().unwrap_or(1);
             }
         }
-        engine.wait_ready()?;
+        engine.startup_messages = engine.wait_ready()?;
         Ok(engine)
     }
 
@@ -250,16 +280,28 @@ impl Engine {
         }
     }
 
-    fn wait_ready(&mut self) -> Result<(), String> {
+    /// Send `isready` and wait for `readyok`; returns the `info string`
+    /// texts printed meanwhile.
+    fn wait_ready(&mut self) -> Result<Vec<String>, String> {
         self.send("isready")?;
         let deadline = Instant::now() + READY_TIMEOUT;
+        let mut messages = Vec::new();
         loop {
             match self.recv_until(deadline)? {
-                Some(line) if line == "readyok" => return Ok(()),
-                Some(_) => {}
+                Some(line) if line == "readyok" => return Ok(messages),
+                Some(line) => {
+                    if let Some(text) = line.strip_prefix("info string ") {
+                        messages.push(text.to_string());
+                    }
+                }
                 None => return Err("engine did not answer isready".into()),
             }
         }
+    }
+
+    /// What the engine evaluates with; see [`evaluator_from`].
+    pub fn evaluator(&self) -> Value {
+        evaluator_from(&self.startup_messages)
     }
 
     /// True while the child process is still running.
@@ -407,6 +449,19 @@ mod tests {
         assert!(!continues("startpos moves 2g2f", one));
         assert!(!continues("startpos moves 7g7f+", one));
         assert!(!continues("sfen 9/9 b - 1", "startpos"));
+    }
+
+    #[test]
+    fn reads_the_evaluator_from_startup_messages() {
+        let msgs = |m: &[&str]| m.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let nnue = evaluator_from(&msgs(&[
+            "default EvalFile /x/nn.bin",
+            "NNUE weights loaded from /x/nn.bin",
+        ]));
+        assert_eq!(nnue, json!({"kind": "nnue", "file": "/x/nn.bin"}));
+        let material = evaluator_from(&msgs(&["evaluator material: no EvalFile"]));
+        assert_eq!(material["kind"], "material");
+        assert_eq!(evaluator_from(&msgs(&["loading"]))["kind"], "unknown");
     }
 
     #[test]

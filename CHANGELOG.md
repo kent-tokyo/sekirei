@@ -8,6 +8,13 @@ preserves older per-change notes.
 
 ### Added
 
+- MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in
+  Claude Desktop without Rust: macOS universal, Windows and Linux binaries
+  with the recommended weight, built by the `MCP bundle` workflow
+  (`scripts/build_mcpb.py`). See `docs/mcp.md`.
+- `sekirei-mcp`'s `engine_info` reports which evaluator the engine loaded
+  (`nnue` and its file, or `material`) and its start-up messages. On Windows
+  the engine no longer opens a console window.
 - New crate `sekirei-ocr` (not yet on crates.io): reads printed or on-screen
   kifu images into KIF with a small self-trained model bundled in the crate. Only
   legal moves are considered. See [its README](crates/sekirei-ocr/README.md).

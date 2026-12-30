@@ -226,6 +226,8 @@ impl Server {
             "engine_path": path,
             "id": engine.id,
             "configured_options": configured,
+            "evaluator": engine.evaluator(),
+            "startup_messages": engine.startup_messages,
             "usi_options": engine.options,
             "server": {
                 "name": env!("CARGO_PKG_NAME"),
