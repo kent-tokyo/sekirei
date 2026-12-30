@@ -9,14 +9,12 @@
 
 [日本語](README_ja.md)
 
-Sekirei apps: [sekirei.org](https://sekirei.org/) (play in the browser, tsume puzzles, record analysis).
-
 Sekirei is an open-source shogi (Japanese chess) engine written in safe Rust,
 with NNUE evaluation. Use it in a shogi GUI (USI), play on Floodgate (CSA),
 embed it as a Rust crate or WebAssembly package, or let an AI assistant analyze
 positions through MCP. It is experimental. Version `0.5.9`
 provides a native USI engine, CSA client, match runner, and browser API.
-[Website and browser play](https://kent-tokyo.github.io/sekirei/).
+[Website and browser play](https://sekirei.org/).
 Play with the recommended NNUE weight `nn_r9` (a separate release asset);
 without a weight file the engine falls back to material evaluation.
 

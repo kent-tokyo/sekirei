@@ -5,7 +5,7 @@ edition = "2024"
 description = "Colors, pieces, squares and moves for shogi (Japanese chess)"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
-homepage = "https://kent-tokyo.github.io/sekirei/"
+homepage = "https://sekirei.org/"
 keywords = ["shogi", "japanese-chess", "game"]
 categories = ["games", "data-structures"]
 

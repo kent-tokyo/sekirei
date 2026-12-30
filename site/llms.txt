@@ -4,6 +4,8 @@
 
 The project is experimental. Source code is MIT OR Apache-2.0; distributed NNUE weights have separate terms.
 
+Official website: https://sekirei.org/
+
 ## Docs
 
 - [README](https://raw.githubusercontent.com/kent-tokyo/sekirei/main/README.md): overview, installation, available interfaces

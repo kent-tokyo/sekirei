@@ -5,7 +5,7 @@ edition = "2024"
 description = "CSA protocol / Floodgate client for running a shogi (Japanese chess) engine online"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
-homepage = "https://kent-tokyo.github.io/sekirei/"
+homepage = "https://sekirei.org/"
 keywords = ["shogi", "japanese-chess", "csa", "floodgate", "client"]
 categories = ["games", "command-line-utilities"]
 

@@ -6,7 +6,7 @@ authors:
   - family-names: Tanabe
     given-names: Kentaro
 repository-code: "https://github.com/kent-tokyo/sekirei"
-url: "https://kent-tokyo.github.io/sekirei/"
+url: "https://sekirei.org/"
 license:
   - MIT
   - Apache-2.0

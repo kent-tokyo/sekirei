@@ -9,11 +9,9 @@
 
 [English](README.md)
 
-Sekireiで遊ぶ: [sekirei.org](https://sekirei.org/ja)（ブラウザでの対局、詰将棋、棋譜解析）
-
 SekireiはRust(safe Rust)で書かれた、NNUE評価のオープンソース将棋エンジン(将棋AI)です。
 将棋GUI(USI)、Floodgate(CSA)、Rustクレート、WebAssembly、AIアシスタント(MCP)から使えます。
-[公式サイト・ブラウザ対局](https://kent-tokyo.github.io/sekirei/ja/)。
+[公式サイト・ブラウザ対局](https://sekirei.org/ja)。
 実験的な段階で、`0.5.9`はUSIエンジン、
 CSAクライアント、対局ランナー、ブラウザAPIを提供します。
 対局には別配布の推奨NNUE重み`nn_r9`を使います。重みがない場合は駒得評価で動きます。

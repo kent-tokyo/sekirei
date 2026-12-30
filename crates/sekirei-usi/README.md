@@ -24,7 +24,7 @@ much weaker. See
 Rust製の将棋エンジン(USI対応、NNUE評価)と、Sekireiの各クレートをまとめたライブラリです。
 
 Part of [Sekirei](https://github.com/kent-tokyo/sekirei), a shogi (Japanese
-chess) engine written in safe Rust. [Website](https://kent-tokyo.github.io/sekirei/) ·
+chess) engine written in safe Rust. [Website](https://sekirei.org/) ·
 [API documentation](https://docs.rs/sekirei) ·
 [Source](https://github.com/kent-tokyo/sekirei)
 
