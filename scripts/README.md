@@ -33,6 +33,7 @@ python3 scripts/check_release_manifest_layout.py
 | WASM package and npm parity | `check_wasm_package_metadata.py`, `check_wasm_npm_distribution.py` |
 | Record verified WASM distribution | `finalize_wasm_release_manifest.py`, `record_wasm_npm_status.py` |
 | MCP Bundle (`.mcpb`) staging | `build_mcpb.py` (see [MCP server](../docs/mcp.md)) |
+| MCP Registry entry (`server.json`) | `build_server_json.py` |
 | NNUE release/candidate identity | `validate_nnue_release_artifact.py`, `validate_nnue_candidate_card.py` |
 
 See [release records](../docs/releases/README.md),

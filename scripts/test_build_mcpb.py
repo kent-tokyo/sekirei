@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import build_mcpb  # noqa: E402
+import build_server_json  # noqa: E402
 
 
 class ManifestTests(unittest.TestCase):
@@ -97,6 +98,20 @@ class StageTests(unittest.TestCase):
         for bad in ("macos=/x", "linux"):
             with self.assertRaises(Exception):
                 build_mcpb.parse_platform(bad)
+
+
+class ServerJsonTests(unittest.TestCase):
+    def test_entry_points_at_the_release_bundle(self):
+        entry = build_server_json.server_json("1.2.3", "ab" * 32)
+        self.assertEqual(entry["name"], "io.github.kent-tokyo/sekirei")
+        self.assertLessEqual(len(entry["description"]), 100)
+        package = entry["packages"][0]
+        self.assertTrue(package["identifier"].endswith("/releases/download/v1.2.3/sekirei-1.2.3.mcpb"))
+        self.assertEqual(package["fileSha256"], "ab" * 32)
+
+    def test_rejects_a_bundle_of_another_version(self):
+        with self.assertRaises(SystemExit):
+            build_server_json.main(["sekirei-0.0.0.mcpb"])
 
 
 if __name__ == "__main__":

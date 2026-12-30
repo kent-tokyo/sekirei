@@ -8,6 +8,8 @@ preserves older per-change notes.
 
 ### Added
 
+- The `MCP bundle` workflow lists a released bundle in the official MCP
+  Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in
   Claude Desktop without Rust: macOS universal, Windows and Linux binaries
   with the recommended weight, built by the `MCP bundle` workflow

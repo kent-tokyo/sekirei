@@ -15,6 +15,7 @@ on:
       - "crates/sekirei-mcp/**"
       - "scripts/build_mcpb.py"
       - "scripts/test_build_mcpb.py"
+      - "scripts/build_server_json.py"
       - ".github/workflows/mcpb.yml"
   workflow_dispatch:
     inputs:
@@ -31,6 +32,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # The MCP Registry's publisher CLI.
+  MCP_PUBLISHER_URL: https://github.com/modelcontextprotocol/registry/releases/download/v1.8.5/mcp-publisher_linux_amd64.tar.gz
   MCPB_CLI: "@anthropic-ai/mcpb@2.1.2"
   # A request that makes the server start the engine and search; checks that
   # both binaries run on the build platform.
@@ -119,6 +122,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+      - run: python3 -m unittest scripts/test_build_mcpb.py
       - name: Stage bundle
         run: |
           chmod +x bins/mcpb-bin-linux/*
@@ -163,6 +167,14 @@ jobs:
           print(json.dumps(info["evaluator"]))
           assert info["evaluator"]["kind"] == "nnue", info
           EOF
+      - name: MCP Registry entry
+        run: |
+          python3 scripts/build_server_json.py "out/sekirei-${MCPB_VERSION}.mcpb" > out/server.json
+          cat out/server.json
+          curl -fsSL -o publisher.tar.gz "$MCP_PUBLISHER_URL"
+          sha256sum publisher.tar.gz
+          tar -xzf publisher.tar.gz mcp-publisher
+          ./mcp-publisher validate out/server.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sekirei-${{ env.MCPB_VERSION }}-mcpb
@@ -176,3 +188,26 @@ jobs:
         run: |
           test "$TAG" = "v${MCPB_VERSION}"
           gh release upload "$TAG" out/sekirei-${MCPB_VERSION}.mcpb out/sekirei-${MCPB_VERSION}.mcpb.sha256 --clobber
+
+  # Lists the release in the official MCP Registry, after the bundle it points
+  # at is attached to the GitHub Release. The registry takes the io.github
+  # namespace from this repository's OIDC token; no secret is needed.
+  registry:
+    needs: package
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: sekirei-*-mcpb
+          merge-multiple: true
+          path: out
+      - name: Publish to the MCP Registry
+        run: |
+          curl -fsSL -o publisher.tar.gz "$MCP_PUBLISHER_URL"
+          tar -xzf publisher.tar.gz mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish out/server.json
