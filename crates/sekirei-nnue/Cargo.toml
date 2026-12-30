@@ -2,9 +2,12 @@
 name = "sekirei-nnue"
 version = "0.5.9"
 edition = "2024"
-description = "NNUE evaluation for the Sekirei shogi engine"
+description = "NNUE evaluation for shogi (Japanese chess): weight loading, incremental update, quantized inference"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
+homepage = "https://kent-tokyo.github.io/sekirei/"
+keywords = ["shogi", "japanese-chess", "nnue", "neural-network"]
+categories = ["game-engines", "algorithms"]
 
 [features]
 # Set through the sekirei-core features of the same names.

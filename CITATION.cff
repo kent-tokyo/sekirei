@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use Sekirei, please cite it as below."
+title: "Sekirei: a shogi engine written in Rust"
+type: software
+authors:
+  - family-names: Tanabe
+    given-names: Kentaro
+repository-code: "https://github.com/kent-tokyo/sekirei"
+url: "https://kent-tokyo.github.io/sekirei/"
+license:
+  - MIT
+  - Apache-2.0
+keywords:
+  - shogi
+  - Japanese chess
+  - game engine
+  - NNUE
+  - Rust

@@ -2,9 +2,12 @@
 name = "sekirei-wasm"
 version = "0.5.9"
 edition = "2024"
-description = "Browser-safe WebAssembly API for the Sekirei shogi engine"
+description = "Shogi (Japanese chess) engine for the browser (WebAssembly): legal moves, analysis, MultiPV, mate search"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
+homepage = "https://kent-tokyo.github.io/sekirei/"
+keywords = ["shogi", "japanese-chess", "wasm", "nnue", "usi"]
+categories = ["wasm", "games", "game-engines"]
 publish = false
 
 [lib]

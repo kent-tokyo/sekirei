@@ -8,6 +8,9 @@ preserves older per-change notes.
 
 ### Added
 
+- Project website (https://kent-tokyo.github.io/sekirei/) with the browser GUI,
+  `llms.txt` and `CITATION.cff`; crate keywords, categories and READMEs so that
+  searches and AI assistants can find Sekirei.
 - New crate `sekirei-ocr` (not yet on crates.io): reads printed or on-screen
   kifu images into KIF with a small self-trained model bundled in the crate. Only
   legal moves are considered. See [its README](crates/sekirei-ocr/README.md).

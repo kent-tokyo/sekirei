@@ -2,9 +2,12 @@
 name = "sekirei-bench"
 version = "0.5.9"
 edition = "2024"
-description = "Benchmarks for the Sekirei shogi engine"
+description = "Benchmarks for the Sekirei shogi (Japanese chess) engine"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/kent-tokyo/sekirei"
+homepage = "https://kent-tokyo.github.io/sekirei/"
+keywords = ["shogi", "japanese-chess", "benchmark"]
+categories = ["games", "development-tools::profiling"]
 
 [dependencies]
 sekirei-core = { path = "../sekirei-core", version = "0.5.9" }
