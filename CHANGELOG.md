@@ -27,6 +27,10 @@ preserves older per-change notes.
 
 ### Added
 
+- New unpublished crate `sekirei-lab`: a ledger that imports match runs without
+  writing to them, re-checks their verdicts with `sekirei-stats`, and reports
+  unfinished, invalid and finished runs apart. See
+  [its README](crates/sekirei-lab/README.md).
 - New unpublished crate `sekirei-next-opponent` for research on opponent
   modelling and traps. Phase 0 records which moves an engine chooses as its
   node budget grows. The engine is unchanged. See
