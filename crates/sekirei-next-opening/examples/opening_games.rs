@@ -14,15 +14,22 @@ use std::process::{Command, Stdio};
 use std::time::Instant;
 
 use sekirei_book::{BuildConfig, Builder, Outcome};
+use sekirei_core::board::Board;
 use sekirei_core::color::Color;
-use sekirei_core::movegen::is_in_check;
+use sekirei_core::movegen::{generate_legal_moves, is_in_check};
+use sekirei_core::mv::Move;
+use sekirei_core::piece::PieceKind;
 use sekirei_core::search::{MATE_SCORE, SearchConfig, Searcher};
-use sekirei_core::sfen::{RepetitionOutcome, board_to_sfen, move_to_usi};
+use sekirei_core::sfen::{
+    PositionHistory, RepetitionOutcome, board_to_sfen, move_from_usi, move_to_usi,
+};
 use sekirei_core::tt::Tt;
 use support::{command, load_weights, manifest, option, parallel, position, sha256};
 
 const USAGE: &str = "usage: opening_games WEIGHTS.bin SEKIREI_BIN OUT_DIR [--games 600] \
-[--held-out 100] [--seed 1] [--jobs 1]";
+[--held-out 100] [--seed 1] [--jobs 1] [--ranging 0] [--book BOOK.jsonl]\n\
+--ranging: chance in percent that a side is made to swing its rook.\n\
+--book: replay every game against this book instead of building one.";
 /// Until this ply, a close second-best move is sometimes played.
 const VARIED_PLIES: usize = 24;
 const VARIED_NODES: u64 = 8_000;
@@ -32,6 +39,9 @@ const BEST_PERCENT: u64 = 75;
 /// How far below the best move an alternative may be.
 const MARGIN_CP: i32 = 50;
 const MAX_PLIES: usize = 256;
+/// A forced ranging rook must swing before this ply, and not cost more.
+const SWING_PLIES: usize = 20;
+const SWING_FLOOR_CP: i32 = -300;
 /// A side this far ahead is taken to have won.
 const WIN_CP: i32 = 2_000;
 /// Positions of a held-out game shown to the book.
@@ -63,8 +73,37 @@ fn for_black(side: Color, side_wins: bool) -> &'static str {
     }
 }
 
-fn play(id: usize, seed: u64) -> Game {
+/// The rook of `side` moving along its back rank to `file`, counted from the
+/// right as that side sees the board, if that is legal and not too costly.
+fn swing(board: &Board, history: &PositionHistory, file: u8) -> Option<Move> {
+    let usi = match board.side_to_move {
+        Color::Black => format!("2h{file}h"),
+        Color::White => format!("8b{}b", 10 - file),
+    };
+    let mv = move_from_usi(&usi, board).ok()?;
+    if mv.piece_kind != PieceKind::Hisha || !generate_legal_moves(&mut board.clone()).contains(&mv) {
+        return None;
+    }
+    let config = SearchConfig {
+        max_depth: 32,
+        node_limit: Some(VARIED_NODES),
+        ..SearchConfig::default()
+    };
+    let info = Searcher::new(Tt::new(16)).search_root_move_with_history(
+        &mut board.clone(),
+        config,
+        mv,
+        history,
+    );
+    (info.score >= SWING_FLOOR_CP).then_some(mv)
+}
+
+fn play(id: usize, seed: u64, ranging: u64) -> Game {
     let mut rng = seed.wrapping_mul(0x1_0000_0001).wrapping_add(id as u64);
+    // The file each side still has to swing its rook to.
+    let mut targets = [Color::Black, Color::White].map(|_| {
+        (ranging > 0 && random(&mut rng) % 100 < ranging).then(|| 5 + (random(&mut rng) % 4) as u8)
+    });
     let searcher = Searcher::new(Tt::new(16));
     let (mut board, mut history) = position(&[]);
     let mut moves = Vec::new();
@@ -107,6 +146,13 @@ fn play(id: usize, seed: u64) -> Game {
                 best = close[(random(&mut rng) % close.len() as u64) as usize].root_move;
             }
         }
+        let target = &mut targets[side as usize];
+        if let Some(file) = target.filter(|_| moves.len() < SWING_PLIES)
+            && let Some(mv) = swing(&board, &history, file)
+        {
+            best = mv;
+            *target = None;
+        }
         board.do_move(best);
         let check = is_in_check(&board, board.side_to_move);
         history.push_after_move(board.hash(), side, check);
@@ -131,7 +177,7 @@ fn build_book(games: &[Game], out: &Path) -> usize {
                 _ => Outcome::Failure,
             };
             builder.add(&board_to_sfen(&board), usi, outcome, None);
-            let mv = sekirei_core::sfen::move_from_usi(usi, &board).expect("legal game");
+            let mv = move_from_usi(usi, &board).expect("legal game");
             board.do_move(mv);
         }
     }
@@ -198,15 +244,25 @@ fn main() {
     let jobs = option(&args, "--jobs", 1) as usize;
     let out = Path::new(&args[2]);
     std::fs::create_dir_all(out).expect("create OUT_DIR");
+    let ranging = option(&args, "--ranging", 0);
+    let given_book = args.iter().position(|a| a == "--book").map(|i| {
+        let path = args.get(i + 1).expect("--book needs a file");
+        std::path::absolute(path).unwrap()
+    });
+    let for_book = if given_book.is_some() {
+        0
+    } else {
+        count - held_out
+    };
     let started = Instant::now();
     load_weights(&args[0]);
 
-    let mut games = parallel(count, jobs, |i| play(i, seed));
+    let mut games = parallel(count, jobs, |i| play(i, seed, ranging));
     let mut seen = HashSet::new();
     let mut repeated = 0;
     for (i, game) in games.iter_mut().enumerate() {
         // Games that repeat an earlier one are no independent test.
-        game.split = if i < count - held_out {
+        game.split = if i < for_book {
             seen.insert(game.moves.clone());
             "book"
         } else if seen.insert(game.moves.clone()) {
@@ -230,8 +286,14 @@ fn main() {
         })
         .collect();
     std::fs::write(out.join("games.tsv"), lines).expect("write games");
-    let book = std::path::absolute(out.join("book.jsonl")).unwrap();
-    let positions = build_book(&games, &book);
+    let (book, positions) = match given_book {
+        Some(book) => (book, None),
+        None => {
+            let book = std::path::absolute(out.join("book.jsonl")).unwrap();
+            let positions = build_book(&games, &book);
+            (book, Some(positions))
+        }
+    };
     let log = std::path::absolute(out.join("decisions.jsonl")).unwrap();
     assert!(!log.exists(), "{} already exists", log.display());
     decide(&args[1], &book, &log, &games);
@@ -242,7 +304,10 @@ fn main() {
         "engine_sha256": sha256(&args[1]),
         "engine_version": command("git", &["describe", "--tags", "--always"]),
         "games": count,
-        "held_out": held_out,
+        "held_out": count - for_book,
+        "ranging_percent": ranging,
+        "swing_plies": SWING_PLIES,
+        "swing_floor_cp": SWING_FLOOR_CP,
         "held_out_repeated": repeated,
         "black_wins_white_wins_draws": results,
         "seed": seed,

@@ -23,6 +23,14 @@ sekirei-core = { path = "../sekirei-core", version = "0.5.9" }
 name = "opening-report"
 path = "src/bin/opening-report.rs"
 
+[[bin]]
+name = "opening-bench"
+path = "src/bin/opening-bench.rs"
+
+[[example]]
+name = "opening_bench"
+required-features = ["study"]
+
 [[example]]
 name = "opening_games"
 required-features = ["study"]

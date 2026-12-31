@@ -203,42 +203,42 @@ pub fn quantile<T: Copy>(sorted: &[T], q: f64) -> Option<T> {
     sorted.get(rank.max(1) - 1).copied()
 }
 
-/// 95% interval of the share of positions where both searches agree. Whole
-/// games are redrawn, because positions of one game resemble each other.
-pub fn agreement_interval(cases: &[(&Case, Option<Comparison>)]) -> Option<(f64, f64)> {
-    let mut games: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
-    for (case, comparison) in cases {
-        if let Some(c) = comparison {
-            let game = games.entry(&case.position.game_id).or_default();
-            game.0 += u32::from(c.miss.is_none());
-            game.1 += 1;
-        }
+/// 95% interval of a share. Whole groups are redrawn, because positions of one
+/// group resemble each other.
+pub fn resampled_interval<'a>(
+    outcomes: impl IntoIterator<Item = (&'a str, bool)>,
+) -> Option<(f64, f64)> {
+    let mut groups: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+    for (name, hit) in outcomes {
+        let group = groups.entry(name).or_default();
+        group.0 += u32::from(hit);
+        group.1 += 1;
     }
-    let games: Vec<_> = games.into_values().collect();
-    if games.is_empty() {
+    let groups: Vec<_> = groups.into_values().collect();
+    if groups.is_empty() {
         return None;
     }
     // xorshift64 with a fixed seed, so that a report can be repeated.
     let mut state = 0x9e37_79b9_7f4a_7c15_u64;
     let mut shares: Vec<f64> = (0..2_000)
         .map(|_| {
-            let (mut agree, mut total) = (0, 0);
-            for _ in 0..games.len() {
+            let (mut hits, mut total) = (0, 0);
+            for _ in 0..groups.len() {
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
-                let game = games[(state % games.len() as u64) as usize];
-                agree += game.0;
-                total += game.1;
+                let group = groups[(state % groups.len() as u64) as usize];
+                hits += group.0;
+                total += group.1;
             }
-            f64::from(agree) / f64::from(total)
+            f64::from(hits) / f64::from(total)
         })
         .collect();
     shares.sort_by(f64::total_cmp);
     quantile(&shares, 0.025).zip(quantile(&shares, 0.975))
 }
 
-fn percent(part: usize, whole: usize) -> String {
+pub(crate) fn percent(part: usize, whole: usize) -> String {
     if whole == 0 {
         "—".into()
     } else {
@@ -246,7 +246,7 @@ fn percent(part: usize, whole: usize) -> String {
     }
 }
 
-fn shown<T: ToString>(value: Option<T>) -> String {
+pub(crate) fn shown<T: ToString>(value: Option<T>) -> String {
     value.map_or("—".into(), |v| v.to_string())
 }
 
@@ -319,7 +319,10 @@ pub fn report(trace: &Trace, examples: usize) -> String {
         group_row(&mut out, &format!("離脱+{offset}"), group().count(), &rows);
     }
 
-    if let Some((low, high)) = agreement_interval(&compared) {
+    let agreements = compared
+        .iter()
+        .filter_map(|(case, c)| Some((case.position.game_id.as_str(), c.as_ref()?.miss.is_none())));
+    if let Some((low, high)) = resampled_interval(agreements) {
         let _ = writeln!(
             out,
             "\n一致率の95%区間（棋譜単位の再標本化）: {:.1}〜{:.1}%",

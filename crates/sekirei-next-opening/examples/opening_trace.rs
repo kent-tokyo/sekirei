@@ -5,30 +5,29 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "support/games.rs"]
+mod games;
 mod support;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use games::{read_decisions, read_games, score, yardstick_keys};
 use sekirei_book::position_key;
 use sekirei_core::board::Board;
 use sekirei_core::color::Color;
 use sekirei_core::movegen::generate_legal_moves;
 use sekirei_core::mv::Move;
 use sekirei_core::search::{
-    MATE_SCORE, RootPass, SearchBound, SearchConfig, SearchDiagnostics, SearchInfo,
-    SearchIteration, Searcher,
+    MATE_SCORE, RootPass, SearchConfig, SearchDiagnostics, SearchInfo, SearchIteration, Searcher,
 };
-use sekirei_core::sfen::{
-    PositionHistory, board_to_sfen, move_from_usi, move_to_usi, parse_position_cmd_with_history,
-};
+use sekirei_core::sfen::{PositionHistory, board_to_sfen, move_from_usi, move_to_usi};
 use sekirei_core::tt::Tt;
-use sekirei_next_opening::book::{BookPath, BookState, parse_decision};
+use sekirei_next_opening::book::{BookPath, BookState};
 use sekirei_next_opening::trace::{
-    Iteration, Position, Record, Replay, Role, SCHEMA, Score, ScoreBound, ScoreKind, Search, Side,
-    StopReason,
+    Iteration, Position, Record, Replay, Role, SCHEMA, Search, Side, StopReason,
 };
 use support::{load_weights, manifest, option, parallel, position, sha256};
 
@@ -48,32 +47,6 @@ struct Root<'a> {
     history: &'a PositionHistory,
     run_id: &'a str,
     id: &'a str,
-}
-
-fn bound(bound: SearchBound) -> Option<ScoreBound> {
-    match bound {
-        SearchBound::Exact => Some(ScoreBound::Exact),
-        SearchBound::Lower => Some(ScoreBound::Lower),
-        SearchBound::Upper => Some(ScoreBound::Upper),
-        SearchBound::Unknown => None,
-    }
-}
-
-fn score(value: i32, proof: SearchBound) -> Option<Score> {
-    let bound = bound(proof)?;
-    Some(if value.abs() >= MATE_SCORE - 1000 {
-        Score {
-            kind: ScoreKind::Mate,
-            bound,
-            value: value.signum() * (MATE_SCORE - value.abs()),
-        }
-    } else {
-        Score {
-            kind: ScoreKind::Cp,
-            bound,
-            value,
-        }
-    })
 }
 
 impl Root<'_> {
@@ -237,46 +210,6 @@ impl Root<'_> {
     }
 }
 
-/// Start positions of the official sets, only to keep them out of the sample.
-fn yardstick_keys() -> HashSet<String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/yardstick");
-    ["sprt.sfen", "gauge.sfen"]
-        .iter()
-        .flat_map(|name| {
-            let text = std::fs::read_to_string(root.join(name)).expect("yardstick set");
-            text.lines()
-                .filter(|line| !line.trim().is_empty())
-                .map(|line| {
-                    let (board, _) = parse_position_cmd_with_history(line).expect("yardstick");
-                    position_key(&board_to_sfen(&board)).to_string()
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
-struct Game {
-    id: String,
-    moves: Vec<String>,
-}
-
-/// The held-out games of `games.tsv`, in order.
-fn read_games(path: &Path) -> Vec<Game> {
-    let text = std::fs::read_to_string(path).expect("read games");
-    text.lines()
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split('\t').collect();
-            let [id, split, _, moves] = fields[..] else {
-                panic!("broken game line: {line}");
-            };
-            (split == "held_out").then(|| Game {
-                id: id.into(),
-                moves: moves.split_whitespace().map(str::to_string).collect(),
-            })
-        })
-        .collect()
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     assert!(args.len() >= 3, "{USAGE}");
@@ -296,16 +229,7 @@ fn main() {
     );
 
     let games = read_games(&input.join("games.tsv"));
-    let mut states: BTreeMap<String, Vec<BookState>> = BTreeMap::new();
-    let log = std::fs::read_to_string(input.join("decisions.jsonl")).expect("read decisions");
-    for line in log.lines() {
-        // Every replay starts from the initial position.
-        let decision = parse_decision(line, true).expect("book decision");
-        let game = states.entry(decision.game_id).or_default();
-        assert_eq!(game.len(), decision.ply as usize, "a gap in the log");
-        game.push(decision.state);
-    }
-    assert_eq!(states.len(), games.len(), "games in the log");
+    let decisions = read_decisions(&input.join("decisions.jsonl"), games.len());
 
     let official = yardstick_keys();
     let mut exits = HashSet::new();
@@ -313,15 +237,15 @@ fn main() {
     let mut positions = Vec::new();
     let (mut same_exit, mut in_yardstick, mut too_short, mut terminal) = (0, 0, 0, 0);
     let (mut used, mut eligible) = (0, 0);
-    // The engine numbers its games in the order they were sent.
-    for (game, states) in games.iter().zip(states.values()) {
+    for (game, decisions) in games.iter().zip(&decisions) {
+        let states: Vec<BookState> = decisions.iter().map(|d| d.state).collect();
         records.push(Record::Replay(Replay {
             schema: SCHEMA.into(),
             run_id: run_id.clone(),
             game_id: game.id.clone(),
             states: states.clone(),
         }));
-        let Some(exit) = BookPath::new(states).exit else {
+        let Some(exit) = BookPath::new(&states).exit else {
             continue;
         };
         let (board, _) = position(&game.moves[..exit]);

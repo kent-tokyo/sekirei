@@ -7,6 +7,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bench;
 pub mod book;
 pub mod metrics;
+pub mod split;
+pub mod strategy;
 pub mod trace;
