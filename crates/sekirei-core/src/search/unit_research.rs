@@ -148,6 +148,8 @@ fn check_rfp_samples() {
             assert!(cut.eval - cut.margin >= cut.beta && cut.eval >= cut.beta);
             assert_eq!(cut.returned, cut.beta + (cut.eval - cut.beta) / 3);
             assert_eq!(cut.alpha + 1, cut.beta);
+            // Not on the correction history alone.
+            assert!(cut.raw_eval >= cut.beta || cut.eval != cut.corrected_eval);
             let mut board = root.clone();
             for mv in sample.replay_moves(&root).expect("replayable") {
                 board.do_move(mv);
