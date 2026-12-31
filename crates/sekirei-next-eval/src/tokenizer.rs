@@ -136,7 +136,7 @@ impl std::error::Error for TokenError {}
 pub struct Tokens([u8; LEN]);
 
 /// Token index of a square seen by `side`.
-fn square_index(square: Square, side: Color) -> usize {
+pub fn square_index(square: Square, side: Color) -> usize {
     let index = usize::from(square.file() - 1) * 9 + usize::from(square.rank() - 1);
     match side {
         Color::Black => index,

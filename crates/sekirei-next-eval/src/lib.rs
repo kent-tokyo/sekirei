@@ -14,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod dataset;
 pub mod input;
 pub mod outcome;
 pub mod predict;
