@@ -53,6 +53,8 @@ preserves older per-change notes.
   loses games ([record](docs/next-opening/phase-7.md)). Phase 8 keeps a ledger
   of moves no known game played and tries to refute them; none is adopted
   ([record](docs/next-opening/phase-8.md)).
+  Phase 6b guesses plans better with short looks ahead, which hardly helps to
+  predict the moves ([record](docs/next-opening/phase-6b.md)).
 - New unpublished crate `sekirei-next-eval` for research on evaluation methods
   beyond the current NNUE, and the `rfp_study` example of `sekirei-core`
   (feature `tune`). Phase 0 searches positions that reverse futility pruning

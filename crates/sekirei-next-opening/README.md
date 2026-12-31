@@ -15,6 +15,7 @@
 - Phase 4：定跡の手の見直しと、反証された手を外した候補版（[記録と手順](../../docs/next-opening/phase-4.md)）
 - Phase 5：10・20・40手先の評価と勝敗の予測（[記録と手順](../../docs/next-opening/phase-5.md)）
 - Phase 6：数手分の陣形の変化から取り出した構想と、その推定（[記録と手順](../../docs/next-opening/phase-6.md)）
+- Phase 6b：始まる時点の構想を、軽い先読みで当てる（[記録と手順](../../docs/next-opening/phase-6b.md)）
 - Phase 7：手作りの構想が勧める手を読む探索と、その対局（[記録と手順](../../docs/next-opening/phase-7.md)）
 - Phase 8：既知の棋譜にない手の発見、反証、候補台帳（[記録と手順](../../docs/next-opening/phase-8.md)）
 
