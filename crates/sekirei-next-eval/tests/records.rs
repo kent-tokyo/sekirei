@@ -63,7 +63,9 @@ fn searches_to_the_same_depth_stay_out_of_the_main_table() {
     let records = parse(&format!("{FIXTURE}{control}\n{deeper}\n")).unwrap();
     assert_eq!(Table::new(&records, 2).total.decided(), 4);
     assert_eq!(Table::new(&records, 0).total.overturned, 1);
-    assert!(report(&records).contains("records: 12, other target depths (not counted): 1"));
+    let text = report(&records);
+    assert_eq!(text.matches("## Searched").count(), 3);
+    assert!(text.contains("## Searched 6 plies deeper"));
 }
 
 #[test]
