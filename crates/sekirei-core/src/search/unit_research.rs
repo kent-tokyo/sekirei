@@ -184,6 +184,53 @@ fn check_rfp_samples() {
 
 #[test]
 #[ignore = "other tune tests set process-wide parameters; run alone"]
+fn quiet_samples_are_bounded_repeatable_and_leave_the_search_alone() {
+    super::on_search_stack(|| {
+        let config = SearchConfig {
+            max_depth: 9,
+            node_limit: Some(100_000),
+            ..SearchConfig::default()
+        };
+        let (board, history) =
+            parse_position_cmd_with_history("startpos moves 7g7f 3c3d 2g2f 4c4d 2f2e 2b3c")
+                .expect("position");
+        let search = |observer: &Arc<SearchDiagnostics>| {
+            let info = Searcher::with_diagnostics(Tt::new(4), observer.clone())
+                .search_with_history(&mut board.clone(), config, &history);
+            (info.best_move, info.score, info.nodes, info.pv)
+        };
+        let plain = Arc::new(SearchDiagnostics::counters_only());
+        let observe = |seed| {
+            let seen = SearchDiagnostics::counters_only().with_quiet_samples(6, 5, seed);
+            let seen = Arc::new(seen);
+            assert_eq!(search(&plain), search(&seen));
+            seen.quiet_samples()
+        };
+        let samples = observe(7);
+        let ids = |s: &[super::QuietSample]| -> Vec<(String, i32)> {
+            s.iter().map(|s| (s.sfen.clone(), s.depth)).collect()
+        };
+        assert_eq!(ids(&samples), ids(&observe(7)));
+        assert_ne!(ids(&samples), ids(&observe(8)));
+        for depth in 1..=6 {
+            let n = samples.iter().filter(|s| s.depth == depth).count();
+            assert!((1..=5).contains(&n), "{n} samples at depth {depth}");
+        }
+        for sample in &samples {
+            let mut board = crate::board::Board::from_sfen(&sample.sfen).unwrap();
+            let legal = crate::movegen::generate_legal_moves(&mut board);
+            assert!(sample.quiets.is_sorted_by(|a, b| a.1 >= b.1));
+            for (m, _) in &sample.quiets {
+                assert!(legal.contains(m) && Some(*m) != sample.tt_move);
+                assert!(!super::v2::is_tactical(&board, *m));
+            }
+        }
+        assert!(plain.quiet_samples().is_empty());
+    });
+}
+
+#[test]
+#[ignore = "other tune tests set process-wide parameters; run alone"]
 fn a_root_order_study_moves_quiet_moves_only_and_ends_cleanly() {
     super::on_search_stack(|| {
         let config = SearchConfig {

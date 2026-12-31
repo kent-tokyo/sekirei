@@ -80,6 +80,8 @@ mod eval_samples;
 #[cfg(feature = "tune")]
 mod probcut_study;
 #[cfg(feature = "tune")]
+mod quiet_study;
+#[cfg(feature = "tune")]
 mod rfp_study;
 #[cfg(feature = "tune")]
 mod root_study;
@@ -91,6 +93,8 @@ pub use eval_samples::{
 };
 #[cfg(feature = "tune")]
 pub use probcut_study::{ProbCutOutcome, ProbCutSample};
+#[cfg(feature = "tune")]
+pub use quiet_study::QuietSample;
 #[cfg(feature = "tune")]
 pub use rfp_study::{RfpCut, RfpSample, RfpSamples};
 #[cfg(feature = "tune")]
