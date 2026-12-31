@@ -157,7 +157,8 @@ impl Measurement {
     pub fn target(&self) -> Option<(Trust, BTreeSet<&str>)> {
         let reference = self.reference.bestmove.as_deref()?;
         let mut good = BTreeSet::from([reference]);
-        let Some(top) = self.lines.first().and_then(|line| cp(line.score)) else {
+        // A later line can score above the first one, so take the best of all.
+        let Some(top) = self.lines.iter().filter_map(|line| cp(line.score)).max() else {
             return Some((Trust::Unknown, good));
         };
         let near: BTreeSet<&str> = self

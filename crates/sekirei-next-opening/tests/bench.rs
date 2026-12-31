@@ -267,6 +267,9 @@ fn near_ties_and_unstable_references_are_told_apart() {
     assert_eq!(tie, (Trust::NearTie, vec!["b".into(), "c".into()]));
     let unstable = target(&[("c", cp(50)), ("b", cp(10))]);
     assert_eq!(unstable, (Trust::Unstable, vec!["b".into()]));
+    // The second line may turn out better than the first.
+    let swapped = target(&[("c", cp(0)), ("b", cp(80))]);
+    assert_eq!(swapped, (Trust::Clear, vec!["b".into()]));
     assert_eq!(target(&[]).0, Trust::Unknown);
     assert_eq!(target(&[("b", None)]).0, Trust::Unknown);
     let mut none = measurement("p", "b", &[]);
