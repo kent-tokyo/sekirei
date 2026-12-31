@@ -43,26 +43,42 @@ pub struct Turn<'a> {
     pub last: Option<&'a str>,
 }
 
+/// Why a game ended.
+#[derive(Clone, Copy, Debug)]
+pub enum End {
+    Repetition,
+    PerpetualCheck,
+    TooLong,
+    NoMove,
+    /// A search proved a mate.
+    Mate,
+    /// Both sides saw a decisive score.
+    Agreed,
+}
+
 /// Its move, and the score unless it was not searched.
 pub type Reply = (Option<Move>, Option<i32>);
 
-/// Play on from `opening`: 1, 0 or -1 for Black, and the last ply.
-pub fn play(opening: &[String], mut choose: impl FnMut(&Turn) -> Reply) -> (i32, usize) {
+/// Play on from `opening`: 1, 0 or -1 for Black, the last ply, and why the game
+/// ended.
+pub fn play(opening: &[String], mut choose: impl FnMut(&Turn) -> Reply) -> (i32, usize, End) {
     let (mut board, mut history) = position(opening);
     let mut last = opening.last().cloned();
     let mut ply = opening.len();
     // What the previous mover saw, for Black.
     let mut seen = 0i32;
     let points = |winner: Color| if winner == Color::Black { 1 } else { -1 };
-    let result = loop {
+    let (result, end) = loop {
         let side = board.side_to_move;
         match history.outcome_at_current_position() {
-            Some(RepetitionOutcome::Draw) => break 0,
-            Some(RepetitionOutcome::PerpetualCheck(loser)) => break points(loser.flip()),
+            Some(RepetitionOutcome::Draw) => break (0, End::Repetition),
+            Some(RepetitionOutcome::PerpetualCheck(loser)) => {
+                break (points(loser.flip()), End::PerpetualCheck);
+            }
             None => {}
         }
         if ply >= MAX_PLIES {
-            break 0;
+            break (0, End::TooLong);
         }
         let (mv, score) = choose(&Turn {
             board: &board,
@@ -72,14 +88,17 @@ pub fn play(opening: &[String], mut choose: impl FnMut(&Turn) -> Reply) -> (i32,
             last: last.as_deref(),
         });
         let Some(mv) = mv else {
-            break points(side.flip());
+            break (points(side.flip()), End::NoMove);
         };
         let score = score.unwrap_or(0);
         let for_black = score * points(side);
         let agreed =
             for_black.signum() == seen.signum() && for_black.abs().min(seen.abs()) >= WIN_CP;
-        if agreed || score.abs() >= MATE_SCORE - 1000 {
-            break for_black.signum();
+        if score.abs() >= MATE_SCORE - 1000 {
+            break (for_black.signum(), End::Mate);
+        }
+        if agreed {
+            break (for_black.signum(), End::Agreed);
         }
         seen = for_black;
         board.do_move(mv);
@@ -87,7 +106,7 @@ pub fn play(opening: &[String], mut choose: impl FnMut(&Turn) -> Reply) -> (i32,
         last = Some(move_to_usi(mv));
         ply += 1;
     };
-    (result, ply)
+    (result, ply, end)
 }
 
 fn pair_counts(text: &str) -> Wdl {

@@ -442,7 +442,7 @@ fn game(
     let searchers = [new_searcher(), new_searcher()];
     let mut hits = [0; 2];
     let mut line = Vec::new();
-    let (black, plies) = arena::play(start, |turn: &Turn| {
+    let (black, plies, _) = arena::play(start, |turn: &Turn| {
         let side = turn.side as usize;
         let book = books[side].filter(|_| turn.ply < BOOK_PLIES);
         if let Some(mv) = book.and_then(|b| book_move(b, turn.board, turn.history)) {
