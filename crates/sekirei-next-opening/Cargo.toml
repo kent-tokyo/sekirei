@@ -65,6 +65,10 @@ name = "opening_plan"
 required-features = ["study"]
 
 [[example]]
+name = "opening_guess"
+required-features = ["study"]
+
+[[example]]
 name = "opening_match"
 required-features = ["study"]
 

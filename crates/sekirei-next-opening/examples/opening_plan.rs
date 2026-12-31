@@ -7,6 +7,7 @@
 #[allow(dead_code)]
 mod support;
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use sekirei_core::movegen::{generate_legal_moves, is_in_check};
@@ -36,6 +37,10 @@ struct Decision {
     /// Score of the policy and class of every legal move.
     moves: Vec<(f64, usize)>,
     played: usize,
+    /// Change of the setup without what this move did.
+    rest: Change,
+    /// Group of that change.
+    rest_group: Cell<usize>,
 }
 
 struct Stretch {
@@ -110,7 +115,12 @@ fn stretches(
             let values = policy.scores(&features, &parsed);
             let played = move_from_usi(&moves[ply], &board).expect("a move");
             let played = move_to_usi(played);
+            let after = features.stand_after(read(&played));
+            let now = features.stand();
             decisions.push(Decision {
+                // Completed below, once the whole change is known.
+                rest: std::array::from_fn(|i| after[i] - now[i]),
+                rest_group: Cell::new(0),
                 played: legal
                     .iter()
                     .position(|usi| *usi == played)
@@ -135,12 +145,16 @@ fn stretches(
             });
         }
         let turned = |sfen: &str, ply: usize| other(sfen, ply as u32);
+        let whole = change(&here, &Board::new(&end, None, 0).expect("a position"));
+        for decision in &mut decisions {
+            decision.rest = std::array::from_fn(|i| whole[i] - decision.rest[i]);
+        }
         found.push(Stretch {
             game: id.clone(),
             split,
             line: moves[at..at + length].join(" "),
             clues: clues(&here, Some(&change(&past, &here)), at as u32),
-            change: change(&here, &Board::new(&end, None, 0).expect("a position")),
+            change: whole,
             reply: change(&turned(&sfen, at), &turned(&end, at + length)),
             sfen,
             first: first_class,
@@ -179,6 +193,8 @@ enum Known {
     /// Guessed at the start and corrected by every own move since.
     Updated,
     Given,
+    /// Known from every move of the stretch but the one to be predicted.
+    Rest,
 }
 
 /// Loss of every decision after the first, with its game.
@@ -193,6 +209,12 @@ fn losses<'a>(
         let mut chances = chances.clone();
         for (nth, decision) in stretch.decisions.iter().enumerate() {
             if nth == 0 && known != Known::Updated {
+                continue;
+            }
+            if known == Known::Rest {
+                let group = decision.rest_group.get();
+                let chance = bias.chances(decision, group)[decision.played];
+                losses.push((stretch.game.as_str(), -chance.max(1e-12).ln()));
                 continue;
             }
             let played = |(g, p): (usize, &f64)| {
@@ -255,7 +277,7 @@ impl Arm<'_> {
             turns.sort_by_key(|i| order(epoch as u64, &i.to_string()));
         };
         let mut guess = None;
-        if known != Known::Given {
+        if matches!(known, Known::Guessed | Known::Updated) {
             let mut model = Softmax::new(count, CLUES);
             let mut best = f64::INFINITY;
             for epoch in 0..EPOCHS {
@@ -296,7 +318,11 @@ impl Arm<'_> {
                 // The first move would give away a name that is made from it.
                 let first = usize::from(known != Known::Updated);
                 for decision in &self.train[i].decisions[first..] {
-                    let group = ids[0][i];
+                    let group = if known == Known::Rest {
+                        decision.rest_group.get()
+                    } else {
+                        ids[0][i]
+                    };
                     let now = bias.chances(decision, group);
                     let mut by_class: BTreeMap<usize, f64> = BTreeMap::new();
                     let mut slope = 0.0;
@@ -398,7 +424,51 @@ fn compare(all: &[Stretch], count: usize, split: Split) {
         &one,
         &run(&real, count, Known::Given).0,
     );
+    for decision in all.iter().flat_map(|s| &s.decisions) {
+        decision.rest_group.set(groups.of(&decision.rest));
+    }
+    line(
+        "plan of the other moves",
+        &one,
+        &run(&real, count, Known::Rest).0,
+    );
+    let ids: Vec<usize> = check.iter().map(|s| real(s)).collect();
+    guesses(
+        &ids,
+        &chances,
+        &train.iter().map(|s| real(s)).collect::<Vec<_>>(),
+        count,
+    );
     describe(&check, &groups, &chances, count, &changes);
+}
+
+/// How often the guess at the start is right, and its log loss, next to always
+/// guessing the most frequent plans.
+fn guesses(ids: &[usize], chances: &[Vec<f64>], train: &[usize], count: usize) {
+    let mut usual = vec![1.0; count];
+    train.iter().for_each(|&id| usual[id] += 1.0);
+    let sum: f64 = usual.iter().sum();
+    usual.iter_mut().for_each(|n| *n /= sum);
+    let score = |name: &str, chances: &dyn Fn(usize) -> Vec<f64>| {
+        let (mut first, mut three, mut loss) = (0, 0, 0.0);
+        for (i, &id) in ids.iter().enumerate() {
+            let chances = chances(i);
+            let better = chances.iter().filter(|&&p| p > chances[id]).count();
+            first += usize::from(better == 0);
+            three += usize::from(better < 3);
+            loss -= chances[id].max(1e-9).ln();
+        }
+        let n = ids.len() as f64;
+        println!(
+            "{name}: right {:.1}%, among three {:.1}%, log loss {:.3}",
+            100.0 * f64::from(first as u32) / n,
+            100.0 * f64::from(three as u32) / n,
+            loss / n
+        );
+    };
+    println!();
+    score("usual plans", &|_| usual.clone());
+    score("guess", &|i| chances[i].clone());
 }
 
 fn describe(
@@ -539,7 +609,8 @@ fn main() {
     };
     match args[0].as_str() {
         "tune" => {
-            for length in [4, 8, 12] {
+            let only = option(&args, "--length", 0) as usize;
+            for length in [4, 8, 12].into_iter().filter(|l| only == 0 || only == *l) {
                 let all = load(length);
                 for count in [8, 16, 32] {
                     compare(&all, count, Split::Tune);
