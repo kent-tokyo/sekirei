@@ -88,3 +88,87 @@ fn root_passes_record_the_order_and_leave_the_search_alone() {
         assert!(cut.aborted && cut.searched < cut.order.len());
     });
 }
+
+#[test]
+#[ignore = "other tune tests change process-wide parameters; run alone"]
+fn rfp_samples_are_bounded_seeded_replayable_and_leave_the_search_alone() {
+    super::on_search_stack(check_rfp_samples);
+}
+
+fn check_rfp_samples() {
+    let openings = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/experiments/probcut_see_bound_v0.4.4/own-speed32.sfen"
+    ));
+    let config = SearchConfig {
+        max_depth: 10,
+        node_limit: Some(200_000),
+        ..SearchConfig::default()
+    };
+    let signature = |info: &super::SearchInfo| {
+        (
+            info.best_move,
+            info.score,
+            info.depth,
+            info.nodes,
+            info.pv.clone(),
+        )
+    };
+    let (mut below_null_move, mut revisits, mut deep_events) = (0, 0, 0);
+    let mut chosen_by_seed = [Vec::new(), Vec::new()];
+    for line in openings.lines().take(2) {
+        let (root, history) = parse_position_cmd_with_history(&format!("sfen {line}")).unwrap();
+        let plain =
+            Searcher::new(Tt::new(16)).search_with_history(&mut root.clone(), config, &history);
+        let observe = |seed| {
+            let observer =
+                Arc::new(SearchDiagnostics::counters_only().with_rfp_samples(3, 100, seed));
+            let info = Searcher::with_diagnostics(Tt::new(16), observer.clone())
+                .search_with_history(&mut root.clone(), config, &history);
+            assert_eq!(signature(&plain), signature(&info));
+            observer.rfp_samples()
+        };
+        let first = observe(7);
+        let ids = |s: &super::RfpSamples| {
+            s.samples
+                .iter()
+                .map(|s| (s.sfen.clone(), s.cut.depth, s.cut.beta, s.revisits))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&first), ids(&observe(7)));
+        chosen_by_seed[0].extend(ids(&first));
+        chosen_by_seed[1].extend(ids(&observe(8)));
+        for depth in 1..=3 {
+            let kept = first.samples.iter().filter(|s| s.cut.depth == depth);
+            assert!(kept.count() <= 100);
+        }
+        for sample in &first.samples {
+            let cut = &sample.cut;
+            assert!((1..=3).contains(&cut.depth));
+            assert!(cut.eval - cut.margin >= cut.beta && cut.eval >= cut.beta);
+            assert_eq!(cut.returned, cut.beta + (cut.eval - cut.beta) / 3);
+            assert_eq!(cut.alpha + 1, cut.beta);
+            let mut board = root.clone();
+            for mv in sample.replay_moves(&root).expect("replayable") {
+                board.do_move(mv);
+            }
+            assert_eq!(cut.raw_eval, crate::eval::evaluate(&board));
+            let mut elsewhere = sample.clone();
+            elsewhere.sfen.push('0');
+            assert!(elsewhere.replay_moves(&root).is_none());
+            revisits += sample.revisits;
+        }
+        below_null_move += first.below_null_move;
+        deep_events += first.events_by_depth[4..].iter().sum::<u64>();
+    }
+    assert_ne!(chosen_by_seed[0], chosen_by_seed[1]);
+    assert!(
+        below_null_move > 0 && revisits > 0 && deep_events > 0,
+        "{below_null_move} {revisits} {deep_events}"
+    );
+    // Without sampling there is nothing to read.
+    assert!(SearchDiagnostics::new().rfp_samples().samples.is_empty());
+    let none = SearchDiagnostics::counters_only().with_rfp_samples(3, 100, 7);
+    assert!(none.rfp_samples().samples.is_empty());
+    assert_eq!(none.rfp_samples().events_by_depth.iter().sum::<u64>(), 0);
+}

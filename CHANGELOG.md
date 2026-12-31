@@ -22,6 +22,11 @@ preserves older per-change notes.
   Phase 1 adds a benchmark of 1,000 self-play opening positions with leak-free
   splits ([ledger](bench/next-opening/README.md),
   [record](docs/next-opening/phase-1.md)).
+- New unpublished crate `sekirei-next-eval` for research on evaluation methods
+  beyond the current NNUE, and the `rfp_study` example of `sekirei-core`
+  (feature `tune`). Phase 0 searches positions that reverse futility pruning
+  cut again, two plies deeper. The engine is unchanged. See
+  [the record](docs/experiments/next_eval_phase0.md).
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in

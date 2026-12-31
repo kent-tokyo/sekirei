@@ -78,34 +78,45 @@ impl QuiescenceEvalSample {
     /// The ply/length check rejects null-move paths even if the nulls cancel.
     /// This does not change the supplied root or establish root-score credit.
     pub fn replay_moves(&self, root: &Board) -> Option<Vec<Move>> {
-        if self.line.len() != self.ply as usize || self.line.len() > MAX_LINE_PLY {
+        replay_line(root, &self.line, self.ply, &self.sfen)
+    }
+}
+
+/// Recover the moves of a recorded search line from `root`, or reject it; see
+/// [`QuiescenceEvalSample::replay_moves`].
+pub(super) fn replay_line(
+    root: &Board,
+    line: &[PositionHistoryEntry],
+    ply: u32,
+    sfen: &str,
+) -> Option<Vec<Move>> {
+    if line.len() != ply as usize || line.len() > MAX_LINE_PLY {
+        return None;
+    }
+    let mut board = root.clone();
+    let mut moves = Vec::with_capacity(line.len());
+    for entry in line {
+        if entry.mover != Some(board.side_to_move) {
             return None;
         }
-        let mut board = root.clone();
-        let mut moves = Vec::with_capacity(self.line.len());
-        for entry in &self.line {
-            if entry.mover != Some(board.side_to_move) {
-                return None;
-            }
-            let mut found = None;
-            for mv in generate_legal_moves(&mut board) {
-                let token = board.do_move(mv);
-                let matches = board.hash() == entry.hash
-                    && is_in_check(&board, board.side_to_move) == entry.gave_check;
-                board.undo_move(token);
-                if matches {
-                    if found.is_some() {
-                        return None;
-                    }
-                    found = Some(mv);
+        let mut found = None;
+        for mv in generate_legal_moves(&mut board) {
+            let token = board.do_move(mv);
+            let matches = board.hash() == entry.hash
+                && is_in_check(&board, board.side_to_move) == entry.gave_check;
+            board.undo_move(token);
+            if matches {
+                if found.is_some() {
+                    return None;
                 }
+                found = Some(mv);
             }
-            let mv = found?;
-            board.do_move(mv);
-            moves.push(mv);
         }
-        (board_to_sfen(&board) == self.sfen).then_some(moves)
+        let mv = found?;
+        board.do_move(mv);
+        moves.push(mv);
     }
+    (board_to_sfen(&board) == sfen).then_some(moves)
 }
 
 pub(super) struct Samples {

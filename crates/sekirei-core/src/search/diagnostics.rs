@@ -115,6 +115,8 @@ pub struct SearchDiagnostics {
     pub(super) v2_research: v2_research::V2Research,
     #[cfg(feature = "tune")]
     pub(super) probcut_samples: Option<probcut_study::ProbCutSampler>,
+    #[cfg(feature = "tune")]
+    pub(super) rfp_samples: Option<rfp_study::RfpSampler>,
 }
 
 #[cfg(feature = "tune")]
@@ -701,6 +703,8 @@ impl SearchDiagnostics {
             v2_research: v2_research::V2Research::default(),
             #[cfg(feature = "tune")]
             probcut_samples: None,
+            #[cfg(feature = "tune")]
+            rfp_samples: None,
         }
     }
 

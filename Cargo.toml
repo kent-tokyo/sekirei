@@ -17,6 +17,7 @@ members = [
     "crates/sekirei-verify",
     "crates/sekirei-ocr",
     "crates/sekirei-next-opening",
+    "crates/sekirei-next-eval",
 ]
 resolver = "2"
 
