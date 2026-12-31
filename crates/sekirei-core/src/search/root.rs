@@ -175,6 +175,14 @@ pub(super) fn root_search_with_window(
     } else {
         ordered
     };
+    #[cfg(feature = "tune")]
+    let studied = if depth == 1 && !reused_iteration_order {
+        root_study::reorder(board, ordered, tt_mv)
+    } else {
+        None
+    };
+    #[cfg(feature = "tune")]
+    let ordered: &[Move] = studied.as_deref().unwrap_or(ordered);
     let diversified = diversified_root_order(ordered, root_order_offset, reused_iteration_order);
     let ordered: &[Move] = diversified.as_deref().unwrap_or(ordered);
     let hinted = apply_root_hint(ordered, root_hint.clone());
