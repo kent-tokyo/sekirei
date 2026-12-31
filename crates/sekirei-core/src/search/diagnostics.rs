@@ -710,6 +710,25 @@ impl SearchDiagnostics {
         self.v2_research.snapshot()
     }
 
+    /// Also record every pass over the root moves, with the move order it used.
+    #[cfg(feature = "tune")]
+    pub fn with_root_passes(mut self) -> Self {
+        self.v2_research.root_passes = Some(Default::default());
+        self
+    }
+
+    /// Root passes recorded so far, in search order. Empty without
+    /// [`Self::with_root_passes`].
+    #[cfg(feature = "tune")]
+    pub fn root_passes(&self) -> Vec<RootPass> {
+        self.v2_research
+            .root_passes
+            .as_ref()
+            .and_then(|passes| passes.lock().ok())
+            .map(|passes| passes.clone())
+            .unwrap_or_default()
+    }
+
     #[inline]
     pub(super) fn record_work_sample(&self, hash: u64) {
         if let Some(observer) = &self.work_overlap {

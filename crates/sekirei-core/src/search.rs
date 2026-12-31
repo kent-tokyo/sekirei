@@ -88,7 +88,7 @@ pub use eval_samples::{
 #[cfg(feature = "tune")]
 pub use probcut_study::{ProbCutOutcome, ProbCutSample};
 #[cfg(feature = "tune")]
-pub use v2_research::V2ResearchSnapshot;
+pub use v2_research::{RootPass, V2ResearchSnapshot};
 mod helper_retirement;
 mod heuristics;
 mod late_move;

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::Duration;
 
 use crate::mv::Move;
 use crate::sfen::move_to_usi;
@@ -14,6 +15,34 @@ pub(super) struct V2Research {
     pub(super) probcut: [AtomicU64; 4],
     pub(super) child_tt: [AtomicU64; 4],
     root_move_nodes: Mutex<HashMap<(u32, u32), (Move, u64)>>,
+    /// Filled only after `SearchDiagnostics::with_root_passes`.
+    pub(super) root_passes: Option<Mutex<Vec<RootPass>>>,
+}
+
+/// One pass over the root moves: an iteration, or its repetition with a wider
+/// aspiration window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootPass {
+    /// Iteration depth.
+    pub depth: u32,
+    /// Lower end of the root window.
+    pub alpha: i32,
+    /// Upper end of the root window.
+    pub beta: i32,
+    /// Root moves in search order, after the root mate-safety filter.
+    pub order: Vec<Move>,
+    /// Length of the prefix of `order` whose searches finished.
+    pub searched: usize,
+    /// Last move that raised alpha, if any.
+    pub best_move: Option<Move>,
+    /// Final alpha.
+    pub score: i32,
+    /// Nodes of the whole search at the end of this pass.
+    pub nodes: u64,
+    /// Time since the search started.
+    pub elapsed: Duration,
+    /// Whether the budget ran out during this pass.
+    pub aborted: bool,
 }
 
 /// SEARCH_V2 observations accumulated by one diagnostic observer.
@@ -39,6 +68,12 @@ impl V2Research {
     pub(super) fn record_root_move(&self, depth: u32, mv: Move, nodes: u64) {
         if let Ok(mut counts) = self.root_move_nodes.lock() {
             counts.entry((depth, mv.raw())).or_insert((mv, 0)).1 += nodes;
+        }
+    }
+
+    pub(super) fn record_root_pass(&self, pass: impl FnOnce() -> RootPass) {
+        if let Some(Ok(mut passes)) = self.root_passes.as_ref().map(Mutex::lock) {
+            passes.push(pass());
         }
     }
 

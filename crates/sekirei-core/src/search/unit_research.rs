@@ -44,3 +44,47 @@ fn tuned_research_observers_record_probcut_and_root_work() {
     assert!(research.iter().all(|r| !r.root_move_nodes.is_empty()));
     assert!(research.iter().any(|r| r.probcut[0] > 0));
 }
+
+#[test]
+#[ignore = "other tune tests set process-wide parameters; run alone"]
+fn root_passes_record_the_order_and_leave_the_search_alone() {
+    super::on_search_stack(|| {
+        let config = SearchConfig {
+            max_depth: 20,
+            node_limit: Some(3_000),
+            ..SearchConfig::default()
+        };
+        let (board, history) =
+            parse_position_cmd_with_history("startpos moves 7g7f 3c3d 2g2f 4c4d")
+                .expect("position");
+        let search = |observer: SearchDiagnostics| {
+            let observer = Arc::new(observer);
+            let (info, trace) = Searcher::with_diagnostics(Tt::new(4), observer.clone())
+                .search_with_history_trace(&mut board.clone(), config, &history);
+            let signature = (info.best_move, info.score, info.depth, info.nodes, info.pv);
+            (signature, trace, observer.root_passes())
+        };
+        let (plain, _, none) = search(SearchDiagnostics::counters_only());
+        let (observed, trace, passes) =
+            search(SearchDiagnostics::counters_only().with_root_passes());
+        assert_eq!(plain, observed);
+        assert!(none.is_empty());
+
+        let mut legal = crate::movegen::generate_legal_moves(&mut board.clone());
+        let mut ordered = passes[0].order.clone();
+        legal.sort_unstable_by_key(|m| m.raw());
+        ordered.sort_unstable_by_key(|m| m.raw());
+        assert_eq!(ordered, legal);
+        for iteration in &trace {
+            let last = passes
+                .iter()
+                .rfind(|pass| pass.depth == iteration.depth)
+                .expect("a pass of each iteration");
+            assert_eq!(last.best_move, iteration.best_move);
+            assert_eq!(last.nodes, iteration.nodes);
+            assert_eq!((last.searched, last.aborted), (last.order.len(), false));
+        }
+        let cut = passes.last().expect("a pass");
+        assert!(cut.aborted && cut.searched < cut.order.len());
+    });
+}
