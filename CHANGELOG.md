@@ -20,6 +20,10 @@ preserves older per-change notes.
   (feature `tune`). Phase 0 searches positions that reverse futility pruning
   cut again, two plies deeper. The engine is unchanged. See
   [the record](docs/experiments/next_eval_phase0.md).
+- `sekirei-next-eval` Phase 1: deeper and warm-history repeats in `rfp_study`,
+  `scripts/select_next_eval_roots.py` and the `predict_rfp` example, which
+  compares predictors of overturned cutoffs. The engine is unchanged. See
+  [the record](docs/experiments/next_eval_phase1.md).
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in

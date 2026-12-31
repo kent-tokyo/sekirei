@@ -4,16 +4,18 @@ SekireiのNNUEに代わる評価方式を研究するクレートです。非公
 エンジンにはリンクされません。USIエンジンの指し手・推奨重み・既定値は変わりません。
 研究の段階、結果、次に検証する仮説は[研究ノート](RESEARCH.md)にあります。
 
-現在はPhase 0の解析器です。Reverse Futility Pruning（RFP）は、評価値がβを十分に
+現在はPhase 0・1の解析器です。Reverse Futility Pruning（RFP）は、評価値がβを十分に
 上回る局面で、その先の探索を省略します。省略した局面を別の探索で2手深く読み直し、
-βを下回った件数を数えます。
+βを下回った件数を数え、どの局面が覆るかを予測できるか比べます。
 
 | ファイル | 内容 |
 |---|---|
 | `src/outcome.rs` | 読み直した結果とβの比較（覆った・維持・不明・特殊終局） |
 | `src/input.rs` | 記録の読み込みと検査。破損は行番号付きのエラー |
 | `src/summary.rs` | 深さ、余裕幅、improving、補正前の評価値ごとの集計 |
+| `src/predict.rs` | 覆りの予測（表とロジスティック回帰）を、元の局面単位の交差検証で比較 |
 | `examples/analyze_rfp.rs` | 記録を読んで表を出すコマンド |
+| `examples/predict_rfp.rs` | 予測の比較表を出すコマンド。引数は追加の深さと記録 |
 
 標本の採取と読み直しは、探索を持つ`sekirei-core`の`rfp_study`（`tune` feature専用）が行い、
 ファイルで受け渡します。両クレートの間にCargoの依存はありません。
@@ -33,11 +35,18 @@ cargo run -p sekirei-next-eval --example analyze_rfp -- target/rfp-study/records
 cargo run --release --locked -p sekirei-core --features tune --example rfp_study -- \
   "$R6" docs/experiments/probcut_see_bound_v0.4.4/own-speed32.sfen target/rfp-one \
   --only 'own-speed32.sfen#28/d3/1'
+
+# 6手深くまで、学習履歴を残して読み直し、予測を比べる
+cargo run --release --locked -p sekirei-core --features tune --example rfp_study -- \
+  "$R6" roots.sfen target/rfp-p1 --positions 400 --max-samples 4000 --max-extra 6 \
+  --nodes 3000000 --warm-history true
+cargo run --release -p sekirei-next-eval --example predict_rfp -- 6 target/rfp-p1/records.jsonl
 ```
 
 `rfp_study`は1スレッドで動き、同じ引数なら同じ標本と結果を出します。元の探索を観測あり・なしで
 2回行い、最善手・評価値・深さ・ノード数・読み筋が違えば停止します。標本は局面ファイルの各局面と
 残り深さごとに`--per-depth`件（既定1）を、`--seed`で決まる順位の低い順に選びます。
+`roots.sfen`は`scripts/select_next_eval_roots.py`で自己対局から作ります（Gitには入れません）。
 公式の`sprt.sfen`と`gauge.sfen`は、この調査や調整に使いません。
 
 出力先には次の3つができます。生ログなのでGitには入れません。
@@ -78,5 +87,5 @@ cargo run --release --locked -p sekirei-core --features tune --example rfp_study
   RFPの回数で重み付けした値を別に出します。
 - 詰み・千日手・宣言勝ちは通常の集計に入れません。
 - 読み直しは対象局面をルートにします。ルートはPV局面として読み、RFPの対象になりません。
-  TTと学習履歴は空から始めます。元の探索木の内部ノードとは条件が違います。
-- 深さ`d`の結果は、`d`+2まで反復深化した途中の深さ`d`の結果です。
+  TTは空から始めます。学習履歴も既定では空で、`--warm-history true`なら元の探索の履歴を残します。元の探索木の内部ノードとは条件が違います。
+- 深さ`d`の結果は、`d`+`--max-extra`（既定2）まで反復深化した途中の深さ`d`の結果です。
