@@ -189,11 +189,21 @@ fn artifacts(summary: &Value, base: &Path) -> Vec<Artifact> {
     found
 }
 
+/// The runner's JSON. Python writes `Infinity` and `NaN` for an Elo that
+/// cannot be estimated (no finished pair), which strict JSON does not allow.
+pub fn summary_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .replace(": -Infinity", ": null")
+        .replace(": Infinity", ": null")
+        .replace(": NaN", ": null")
+}
+
 /// Reads a runner's directory without writing to it.
 pub fn read(source: &Path, topic: &str, base: &Path) -> Result<Run, Error> {
     let summary_path = source.join("summary.json");
     let summary_bytes = std::fs::read(&summary_path).map_err(at(&summary_path))?;
-    let summary: Value = serde_json::from_slice(&summary_bytes)
+    let text_summary = summary_text(&summary_bytes);
+    let summary: Value = serde_json::from_str(&text_summary)
         .map_err(|e| Error::new(format!("{}: not valid JSON: {e}", summary_path.display())))?;
     if summary["schema"] != "sekirei.parallel-sprt.v1" {
         return Err(Error::new(format!(
@@ -228,7 +238,6 @@ pub fn read(source: &Path, topic: &str, base: &Path) -> Result<Run, Error> {
         "H1_accepted" | "H0_accepted" | "pairs_limit_reached" | "complete" => State::Completed,
         other => return Err(Error::new(format!("unknown verdict {other:?}"))),
     };
-    let text_summary = String::from_utf8_lossy(&summary_bytes);
     let checked = PairRecords::parse(&text)
         .and_then(|records| verify(&text_summary, &records).map(|report| (records, report)));
 

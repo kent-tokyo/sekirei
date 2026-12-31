@@ -105,6 +105,9 @@ fn env(scratch: &Scratch) -> Env {
         root: None,
         settings: Some(scratch.path("config/root")),
         cwd: scratch.0.clone(),
+        heavy_lock: scratch.path("heavy.lock"),
+        processes: Some("/bin/zsh -c ps\nvim run_parallel_sprt.md\n".into()),
+        free_kib: Some(100 * 1024 * 1024),
     }
 }
 
@@ -222,6 +225,17 @@ fn damaged_and_unknown_records() {
     let run = read(&dir, "t", &scratch.0).unwrap();
     assert_eq!(run.judgement, Judgement::Invalid);
     assert_eq!(run.elo, None);
+
+    // The runner writes Infinity when nothing has finished.
+    write_run(&dir, "interrupted", 0, 0, false);
+    let summary = std::fs::read_to_string(dir.join("summary.json")).unwrap();
+    let extra = "{\"game_elo_ci95\": Infinity, \"a\": -Infinity, \"b\": NaN, ";
+    let summary = summary.replacen('{', extra, 1);
+    std::fs::write(dir.join("summary.json"), summary).unwrap();
+    assert_eq!(
+        read(&dir, "t", &scratch.0).unwrap().state,
+        State::Interrupted
+    );
 
     // No pairs yet.
     write_run(&dir, "running", 0, 0, false);

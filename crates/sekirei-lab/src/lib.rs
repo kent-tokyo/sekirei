@@ -6,6 +6,8 @@
 #![forbid(unsafe_code)]
 
 pub mod cli;
+pub mod guard;
+pub mod plan;
 pub mod report;
 pub mod run;
 pub mod store;
