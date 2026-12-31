@@ -39,12 +39,27 @@ fn main() {
         args.len() >= 2,
         "usage: cut_profile <nn.bin|none> <positions.txt> [count] [depth] [fv_scale] [NAME=value ...] [--nodes=N] [--json]"
     );
+    let king_zone = std::env::var_os("CP_KING_ZONE");
+    #[cfg(not(feature = "king-zone"))]
+    assert!(
+        king_zone.is_none(),
+        "CP_KING_ZONE requires --features king-zone"
+    );
     let evaluator = if args[0] == "none" {
         "material"
     } else {
         load_evaluator(Path::new(&args[0])).expect("load evaluator");
         "nnue"
     };
+    #[cfg(feature = "king-zone")]
+    if let Some(path) = king_zone {
+        assert!(halfkp::is_active(), "CP_KING_ZONE requires HalfKP weights");
+        let text = std::fs::read_to_string(path).expect("king-zone weight file");
+        sekirei_core::king_zone::KingZoneWeights::parse(&text)
+            .expect("parse king-zone weight file")
+            .install()
+            .expect("load king-zone weight file");
+    }
     let text = std::fs::read_to_string(&args[1]).expect("positions");
     let count: usize = args.get(2).map_or(40, |s| s.parse().unwrap());
     let depth: u32 = args.get(3).map_or(10, |s| s.parse().unwrap());
