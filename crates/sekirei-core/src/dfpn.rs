@@ -146,6 +146,8 @@ impl DfpnSolver {
         history: Option<&PositionHistory>,
     ) -> DfpnResult {
         let attacker = board.side_to_move;
+        // One working copy for the whole proof: every move is undone.
+        let mut position = board.clone();
         let mut state = SearchState {
             attacker,
             config,
@@ -156,7 +158,7 @@ impl DfpnSolver {
             thresholded: false,
             abort_signal,
         };
-        let mut numbers = solve_node(board, config.max_depth, &mut state, history);
+        let mut numbers = solve_node(&mut position, config.max_depth, &mut state, history);
         if config.re_search_on_threshold && state.thresholded && !state.aborted {
             let mut retry_config = config;
             retry_config.proof_threshold = INF;
@@ -172,7 +174,12 @@ impl DfpnSolver {
                 thresholded: false,
                 abort_signal,
             };
-            numbers = solve_node(board, retry_config.max_depth, &mut retry_state, history);
+            numbers = solve_node(
+                &mut position,
+                retry_config.max_depth,
+                &mut retry_state,
+                history,
+            );
             state.nodes = state.nodes.saturating_add(retry_state.nodes);
             state.aborted = retry_state.aborted;
             state.cache_hits = state.cache_hits.saturating_add(retry_state.cache_hits);
@@ -198,7 +205,7 @@ impl DfpnSolver {
 }
 
 fn solve_node(
-    board: &Board,
+    board: &mut Board,
     depth_left: u16,
     state: &mut SearchState<'_>,
     history: Option<&PositionHistory>,
@@ -243,8 +250,7 @@ fn solve_node(
         };
     }
 
-    let mut probe = board.clone();
-    let moves = MoveBuffer::legal(&mut probe);
+    let moves = MoveBuffer::legal(board);
     if moves.is_empty() {
         let attacker_won =
             board.side_to_move != state.attacker && is_in_check(board, board.side_to_move);
@@ -301,16 +307,14 @@ fn solve_node(
     let mut complete = true;
     let mut searched = 0;
     for &mv in moves.as_slice() {
-        let mut child = board.clone();
-        child.do_move_for_search(mv);
+        let mover = board.side_to_move;
+        // Proof search never evaluates, so evaluator state stays untouched.
+        let token = board.do_move_without_eval(mv);
         let child_history = history.map(|line| {
-            line.after_move(
-                child.hash(),
-                board.side_to_move,
-                is_in_check(&child, child.side_to_move),
-            )
+            line.after_move(board.hash(), mover, is_in_check(board, board.side_to_move))
         });
-        let numbers = solve_node(&child, depth_left - 1, state, child_history.as_ref());
+        let numbers = solve_node(board, depth_left - 1, state, child_history.as_ref());
+        board.undo_move_without_eval(token);
         searched += 1;
         if is_or {
             if numbers.proof < aggregate.proof {

@@ -6,6 +6,14 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Changed
+
+- The DFPN and MCTS solvers make and undo moves on one working board instead of
+  copying it for every child or simulation. On a small cloud sample with
+  identical results, DFPN ran about 2.4 times as fast, shared-tree MCTS 2.2
+  times, solver MCTS 1.4 times and tree MCTS about the same. The default
+  alpha-beta search is unchanged.
+
 ### Fixed
 
 - `LICENSE-APACHE` now holds the official Apache License 2.0 text; the earlier

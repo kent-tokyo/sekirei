@@ -246,6 +246,8 @@ impl<P: MctsPolicy, V: MctsValue> SolverMcts<P, V> {
         let mut value_cache_hits = 0;
         let mut proof_search = ProofSearch { config, nodes: 0 };
         let mut simulations = 0;
+        // Every simulation undoes its moves, so one working board serves all.
+        let mut board = self.board.clone();
         for _ in 0..config.tree.simulations {
             if abort.load(Ordering::Relaxed) || self.root.solved.is_some() || legal.is_empty() {
                 break;
@@ -261,7 +263,6 @@ impl<P: MctsPolicy, V: MctsValue> SolverMcts<P, V> {
                 abort,
                 proof_search: Some(&mut proof_search),
             };
-            let mut board = self.board.clone();
             if tree_simulate(
                 &mut board,
                 &mut self.root,

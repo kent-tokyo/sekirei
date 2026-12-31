@@ -284,6 +284,8 @@ impl TreeMcts {
         let mut completed = 0;
         let mut value_cache = HashMap::new();
         let mut value_cache_hits = 0;
+        // Every simulation undoes its moves, so one working board serves all.
+        let mut current = board.clone();
         for _ in 0..config.simulations {
             if abort.load(Ordering::Relaxed) {
                 break;
@@ -299,7 +301,6 @@ impl TreeMcts {
                 abort,
                 proof_search: None,
             };
-            let mut current = board.clone();
             if tree_simulate(
                 &mut current,
                 &mut root,
@@ -478,11 +479,12 @@ impl SharedTreeMcts {
                 root_moves.as_slice(),
                 &mut context,
             );
+            // Every simulation undoes its moves, so one working board serves all.
+            let mut current = board.clone();
             for _ in 0..config.simulations {
                 if abort.load(Ordering::Relaxed) {
                     break;
                 }
-                let mut current = board.clone();
                 if shared_simulate(
                     &mut current,
                     0,
@@ -528,10 +530,12 @@ fn shared_expand<P: MctsPolicy, V: MctsValue>(
     context: &mut SharedSearchContext<'_, P, V>,
 ) {
     let mut children = Vec::with_capacity(moves.len());
+    // One scratch copy per expansion; only each child's hash is needed.
+    let mut scratch = board.clone();
     for &mv in moves {
-        let mut next = board.clone();
-        let _token = next.do_move_for_search(mv);
-        let key = (next.hash(), depth_left.saturating_sub(1));
+        let token = scratch.do_move_without_eval(mv);
+        let key = (scratch.hash(), depth_left.saturating_sub(1));
+        scratch.undo_move_without_eval(token);
         let child_index = if context.share_transpositions {
             if let Some(&existing) = context.index.get(&key) {
                 *context.transposition_hits += 1;
