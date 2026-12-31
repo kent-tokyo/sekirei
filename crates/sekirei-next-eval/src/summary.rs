@@ -54,7 +54,7 @@ impl Counts {
 }
 
 fn ratio(part: u64, whole: u64) -> Option<f64> {
-    (whole > 0).then(|| part as f64 / whole as f64)
+    (whole > 0).then_some(part as f64 / whole as f64)
 }
 
 /// Every table for one extra depth.
@@ -170,7 +170,7 @@ impl Table {
                 weight += events as f64;
             }
         }
-        (weight > 0.0).then(|| weighted / weight)
+        (weight > 0.0).then_some(weighted / weight)
     }
 
     fn write(&self, out: &mut String, title: &str) {
