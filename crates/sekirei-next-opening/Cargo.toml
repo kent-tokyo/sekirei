@@ -39,5 +39,9 @@ required-features = ["study"]
 name = "opening_trace"
 required-features = ["study"]
 
+[[example]]
+name = "opening_beam"
+required-features = ["study"]
+
 [lints.rust]
 missing_docs = "warn"
