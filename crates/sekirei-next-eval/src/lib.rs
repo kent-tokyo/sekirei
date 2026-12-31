@@ -1,7 +1,8 @@
 //! Research on evaluation methods that could replace Sekirei's NNUE.
 //!
 //! Nothing here is linked into the engine. [`tokenizer`] turns a position into
-//! the 95 tokens that a Transformer teacher would read. The other modules study
+//! the 95 tokens that a Transformer teacher would read, [`dataset`] stores them
+//! with what the teacher said, and [`policy`] numbers the moves. The other modules study
 //! reverse futility pruning. Phase 0 reads what the search
 //! observed at reverse futility pruning (RFP) cutoffs, together with a deeper
 //! search of each cut position, and counts how often the deeper search
@@ -17,6 +18,7 @@
 pub mod dataset;
 pub mod input;
 pub mod outcome;
+pub mod policy;
 pub mod predict;
 pub mod summary;
 pub mod tokenizer;

@@ -197,7 +197,7 @@ class Transformer(nn.Module):
         self.blocks = nn.ModuleList([Block(64, 4, 128), Block(64, 4, 128)])
         self.norm, self.out = nn.LayerNorm(64), nn.Linear(64, 1)
 
-    def forward(self, tokens: torch.Tensor) -> torch.Tensor:
+    def encode(self, tokens: torch.Tensor) -> torch.Tensor:
         board = self.piece(tokens[:, :81]) + self.square.weight
         hand = self.hand(torch.arange(14) * 19 + tokens[:, 81:])
         x, bias = torch.cat([board, hand], 1), None
@@ -206,7 +206,10 @@ class Transformer(nn.Module):
             bias = more if bias is None else bias + more
         for block in self.blocks:
             x = block(x, bias)
-        return self.out(self.norm(x).mean(1)).squeeze(1)
+        return x
+
+    def forward(self, tokens: torch.Tensor) -> torch.Tensor:
+        return self.out(self.norm(self.encode(tokens)).mean(1)).squeeze(1)
 
 
 MODELS = {"nnue": Nnue, "mlp": Mlp, "transformer": Transformer}
