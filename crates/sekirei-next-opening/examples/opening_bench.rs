@@ -24,7 +24,8 @@ use sekirei_core::search::{MATE_SCORE, SearchConfig, SearchDiagnostics, SearchIn
 use sekirei_core::sfen::{PositionHistory, board_to_sfen, move_from_usi, move_to_usi};
 use sekirei_core::tt::Tt;
 use sekirei_next_opening::bench::{
-    Answer, Line, MEASUREMENT_SCHEMA, Measurement, POSITION_SCHEMA, Phase, Position, check, read,
+    Answer, LESSON_SCHEMA, Lesson, Line, MEASUREMENT_SCHEMA, Measurement, POSITION_SCHEMA, Phase,
+    Position, check, read,
 };
 use sekirei_next_opening::book::{BookPath, BookState, Decision};
 use sekirei_next_opening::split::{self, Candidate, Rules, Split, choose};
@@ -33,6 +34,8 @@ use support::{load_weights, manifest, option, parallel, position, sha256};
 
 const USAGE: &str = "usage: opening_bench select OUT_DIR GAMES_DIR... [--count 1000] [--seed 1]\n\
        opening_bench search WEIGHTS.bin POSITIONS.jsonl OUT_DIR --split train|tune \
+[--nodes 10000] [--skip 0] [--limit 1000000] [--jobs 1]\n\
+       opening_bench teach WEIGHTS.bin OUT_DIR GAMES_DIR... --avoid GAMES_DIR... \
 [--nodes 10000] [--skip 0] [--limit 1000000] [--jobs 1]";
 /// Positions after the last of these plies are no opening here.
 const LAST_PLY: usize = 40;
@@ -454,11 +457,118 @@ fn search(args: &[String]) {
     println!("{text}");
 }
 
+/// Positions of one game to learn from, and how far apart they are.
+const LESSONS_PER_GAME: usize = 6;
+const LESSON_SPACING: usize = 3;
+/// Budget of the scored moves over the short search.
+const TEACHER: u64 = 16;
+
+/// Search positions of other games for training. A position that any game to
+/// avoid reaches is left out, so nothing of the benchmark is learned by heart.
+fn teach(args: &[String]) {
+    let nodes = option(args, "--nodes", 10_000);
+    let skip = option(args, "--skip", 0) as usize;
+    let limit = option(args, "--limit", 1_000_000) as usize;
+    let jobs = option(args, "--jobs", 1) as usize;
+    let dirs = |args: &[String]| -> Vec<String> {
+        let named = args.iter().take_while(|a| !a.starts_with("--"));
+        named.cloned().collect()
+    };
+    let games = dirs(&args[2..]);
+    let avoid = args.iter().position(|a| a == "--avoid").expect(USAGE);
+    let avoid = dirs(&args[avoid + 1..]);
+    let out = Path::new(&args[1]);
+    std::fs::create_dir_all(out).expect("create OUT_DIR");
+    let started = Instant::now();
+    load_weights(&args[0]);
+
+    let mut seen = yardstick_keys();
+    seen.extend(
+        avoid
+            .iter()
+            .flat_map(|dir| load(dir))
+            .flat_map(|s| s.boards),
+    );
+    let mut wanted: Vec<(u64, String, Vec<String>, String)> = Vec::new();
+    let mut avoided = 0;
+    for source in games.iter().flat_map(|dir| load(dir)) {
+        let id = |ply: usize| format!("{}-{}+{ply}", source.name, source.game.id);
+        let last = source.game.moves.len().min(source.boards.len());
+        let mut plies: Vec<usize> = (1..last).collect();
+        plies.sort_by_key(|&ply| split::order(1, &id(ply)));
+        let mut taken: Vec<usize> = Vec::new();
+        for ply in plies {
+            if taken.len() == LESSONS_PER_GAME {
+                break;
+            }
+            if taken.iter().any(|p| p.abs_diff(ply) < LESSON_SPACING) || !source.playable(ply) {
+                continue;
+            }
+            if !seen.insert(source.boards[ply].clone()) {
+                avoided += 1;
+                continue;
+            }
+            taken.push(ply);
+            let moves = source.game.moves[..ply].to_vec();
+            let rank = split::order(2, &id(ply));
+            wanted.push((rank, id(ply), moves, source.boards[ply].clone()));
+        }
+    }
+    wanted.sort();
+    let found = wanted.len();
+    let wanted: Vec<_> = wanted.into_iter().skip(skip).take(limit).collect();
+    let lessons = parallel(wanted.len(), jobs, |i| {
+        let (_, id, moves, key) = &wanted[i];
+        let (board, history) = position(moves);
+        let root = Root {
+            moves,
+            board,
+            history,
+        };
+        Lesson {
+            schema: LESSON_SCHEMA.into(),
+            position_id: id.clone(),
+            key: key.clone(),
+            last_move: moves.last().cloned(),
+            ply: moves.len() as u32,
+            order: root.answer(nodes, true).initial_order,
+            lines: root.lines(nodes * TEACHER),
+        }
+    });
+    let text: String = lessons
+        .iter()
+        .map(|l| serde_json::to_string(l).unwrap() + "\n")
+        .collect();
+    std::fs::write(out.join("lessons.jsonl"), text).expect("write lessons");
+    let hashes = |dirs: &[String]| -> BTreeMap<String, Option<String>> {
+        let hash = |dir: &String| (dir.clone(), sha256(&format!("{dir}/games.tsv")));
+        dirs.iter().map(hash).collect()
+    };
+    let run = manifest(serde_json::json!({
+        "weights_sha256": sha256(&args[0]),
+        "games_sha256": hashes(&games),
+        "avoided_games_sha256": hashes(&avoid),
+        "avoided_positions": avoided,
+        "positions_found": found,
+        "skip": skip,
+        "positions": lessons.len(),
+        "hash_mb": HASH_MB,
+        "jobs": jobs,
+        "nodes": {"order": nodes, "lines": nodes * TEACHER},
+        "multi_pv": LINES,
+        "seconds": started.elapsed().as_secs(),
+    }));
+    let text = serde_json::to_string_pretty(&run).unwrap();
+    std::fs::write(out.join("manifest.json"), &text).expect("write manifest");
+    println!("{text}");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.split_first() {
         Some((mode, rest)) if mode == "select" && rest.len() >= 2 => select(rest),
         Some((mode, rest)) if mode == "search" => search(rest),
+        Some((mode, rest)) if mode == "teach" && rest.len() >= 3 => teach(rest),
         _ => panic!("{USAGE}"),
     }
 }

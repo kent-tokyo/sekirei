@@ -15,6 +15,8 @@ use crate::trace::{Score, ScoreBound, ScoreKind};
 pub const POSITION_SCHEMA: &str = "sekirei-next-opening-position-v1";
 /// Schema of [`Measurement`] lines.
 pub const MEASUREMENT_SCHEMA: &str = "sekirei-next-opening-measurement-v1";
+/// Schema of [`Lesson`] lines.
+pub const LESSON_SCHEMA: &str = "sekirei-next-opening-lesson-v1";
 /// Moves this close to the best one count as equally good.
 pub const NEAR_CP: i32 = 20;
 
@@ -132,6 +134,26 @@ pub struct Measurement {
     pub losses: BTreeMap<String, Option<i32>>,
 }
 
+/// A position to learn from.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lesson {
+    /// Always [`LESSON_SCHEMA`].
+    pub schema: String,
+    /// `<source>-<game>+<ply>`.
+    pub position_id: String,
+    /// Board, side to move and hands.
+    pub key: String,
+    /// The move that led here.
+    pub last_move: Option<String>,
+    /// Moves played before.
+    pub ply: u32,
+    /// Root moves of a short search in the order it started with.
+    pub order: Vec<String>,
+    /// Best moves of a longer search, all scored at one depth.
+    pub lines: Vec<Line>,
+}
+
 /// How much the reference move can be trusted.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Trust {
@@ -145,7 +167,8 @@ pub enum Trust {
     Unknown,
 }
 
-fn cp(score: Option<Score>) -> Option<i32> {
+/// The value of an exact score that is no mate.
+pub(crate) fn cp(score: Option<Score>) -> Option<i32> {
     score
         .filter(|s| s.kind == ScoreKind::Cp && s.bound == ScoreBound::Exact)
         .map(|s| s.value)
@@ -242,7 +265,9 @@ type Pair<'a> = (&'a Position, &'a Measurement);
 
 /// Share of the positions where `hit` holds, with its interval over groups.
 fn share(rows: &[Pair], hit: impl Fn(&Measurement) -> bool) -> String {
-    let outcomes = rows.iter().map(|(p, m)| (p.group_id.as_str(), hit(m)));
+    let outcomes = rows
+        .iter()
+        .map(|(p, m)| (p.group_id.as_str(), f64::from(u8::from(hit(m)))));
     let hits = rows.iter().filter(|(_, m)| hit(m)).count();
     match resampled_interval(outcomes) {
         Some((low, high)) => format!(
@@ -514,6 +539,112 @@ pub fn report(positions: &[Position], measurements: &[Measurement], split: Split
         time(|m| m.warm.elapsed_us),
         time(|m| m.reference.elapsed_us),
     );
+    out
+}
+
+/// An order of the root moves of each position, by name.
+pub struct Order<'a> {
+    /// Name in the table.
+    pub name: &'a str,
+    /// The order at one position.
+    pub of: &'a dyn Fn(&Position, &Measurement) -> Vec<String>,
+}
+
+/// Markdown table of how often each order has the reference move near its top.
+/// The first order is the one the others are compared with.
+pub fn compare_orders(
+    positions: &[Position],
+    measurements: &[Measurement],
+    split: Split,
+    orders: &[Order],
+) -> String {
+    let by_id: BTreeMap<&str, &Measurement> = measurements
+        .iter()
+        .map(|m| (m.position_id.as_str(), m))
+        .collect();
+    let rows: Vec<Pair> = positions
+        .iter()
+        .filter(|p| p.split == split && split != Split::Sealed)
+        .filter_map(|p| Some((p, *by_id.get(p.position_id.as_str())?)))
+        .filter(|(_, m)| m.reference.bestmove.is_some())
+        .collect();
+    // Rank of the reference move and of the best near tie.
+    let ranks: Vec<Vec<[Option<usize>; 2]>> = orders
+        .iter()
+        .map(|order| {
+            rows.iter()
+                .map(|&(p, m)| {
+                    let order = (order.of)(p, m);
+                    [rank(&order, &reference(m)), rank(&order, &good(m))]
+                })
+                .collect()
+        })
+        .collect();
+    let within = |rank: Option<usize>, n: usize| rank.is_some_and(|r| r <= n);
+    let percent_of = |list: &[[Option<usize>; 2]], goal: usize, n: usize| {
+        percent(
+            list.iter().filter(|r| within(r[goal], n)).count(),
+            list.len(),
+        )
+    };
+    let mut out = format!(
+        "{split:?}：{}局面\n\n| 順位 | 1位 | 3位以内 | 5位以内 | 順位の中央値 | 同等の手が3位以内 | \
+         3位以内の差（ポイント、95%区間） |\n|---|---:|---:|---:|---:|---:|---:|\n",
+        rows.len()
+    );
+    for (order, list) in orders.iter().zip(&ranks) {
+        let mut places: Vec<usize> = list.iter().filter_map(|r| r[0]).collect();
+        places.sort_unstable();
+        let gains: Vec<(&str, f64)> = rows
+            .iter()
+            .zip(list.iter().zip(&ranks[0]))
+            .map(|((p, _), (new, old))| {
+                let hit = |r: &[Option<usize>; 2]| f64::from(u8::from(within(r[0], 3)));
+                (p.group_id.as_str(), 100.0 * (hit(new) - hit(old)))
+            })
+            .collect();
+        let mean = gains.iter().map(|g| g.1).sum::<f64>() / gains.len().max(1) as f64;
+        let gain = resampled_interval(gains)
+            .filter(|_| order.name != orders[0].name)
+            .map_or("—".into(), |(low, high)| {
+                format!("{mean:+.1}（{low:+.1}〜{high:+.1}）")
+            });
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} | {} | {} | {} | {gain} |",
+            order.name,
+            percent_of(list, 0, 1),
+            percent_of(list, 0, 3),
+            percent_of(list, 0, 5),
+            shown(quantile(&places, 0.5)),
+            percent_of(list, 1, 3),
+        );
+    }
+    out.push_str("\n5位以内に入らなかった参照手（明確・僅差の局面だけ）\n\n| 戦型 | 局面 |");
+    for order in orders {
+        let _ = write!(out, " {} |", order.name);
+    }
+    let _ = writeln!(out, "\n|---|---:|{}", "---:|".repeat(orders.len()));
+    for opening in [
+        Opening::BothStatic,
+        Opening::Opposed,
+        Opening::BothRanging,
+        Opening::Unknown,
+    ] {
+        let members: Vec<usize> = (0..rows.len())
+            .filter(|&i| rows[i].0.opening == opening)
+            .filter(|&i| {
+                let trust = rows[i].1.target().map(|(trust, _)| trust);
+                matches!(trust, Some(Trust::Clear | Trust::NearTie))
+            })
+            .collect();
+        let _ = write!(out, "| {} | {} |", opening_name(opening), members.len());
+        for list in &ranks {
+            let missed = members.iter().filter(|&&i| !within(list[i][0], 5)).count();
+            let _ = write!(out, " {} |", percent(missed, members.len()));
+        }
+        out.push('\n');
+    }
     out
 }
 

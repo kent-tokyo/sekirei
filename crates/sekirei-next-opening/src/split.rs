@@ -77,7 +77,7 @@ pub struct Rules {
 }
 
 /// SplitMix64 of FNV-1a: a fixed pseudo-random order that needs no state.
-fn order(seed: u64, text: &str) -> u64 {
+pub fn order(seed: u64, text: &str) -> u64 {
     let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64 ^ seed, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });

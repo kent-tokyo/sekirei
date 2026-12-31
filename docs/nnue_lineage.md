@@ -158,6 +158,18 @@ redistributable fonts, so it contains no game records, engine output or
 third-party images. Recipe, fonts and hashes:
 [model card](../crates/sekirei-ocr/model/README.md).
 
+## Opening move policy (not an evaluation weight)
+
+Research weights of `sekirei-next-opening` Phase 2 that order moves; the engine
+does not load them. [Record](next-opening/phase-2.md).
+
+| Item | Value |
+|---|---|
+| Data | 4,000 self-play games of the public r6, r7, r8 and r9 (2026-12-31, cloud), 21,000 positions searched with the public r6 |
+| Third-party data | None |
+| Weights | `policy-C` SHA-256 `bdf9fb705106fa8f54a829b41320740e786643bcd415e2be9984229995a56450`, `policy-CA` `cf186fda86b82690cd7704445b0b96af626cd1e199260419d58ce9e142419220` |
+| Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-uyuapu`, `next-opening-policy-20261231/raw.tar.xz` (commit `b939e993`, hash verified by cloning it again). SSD copy pending |
+
 ## Known gaps
 
 - The initial parameters of `nn_gen0` are not recorded. The Mac trainer of that
