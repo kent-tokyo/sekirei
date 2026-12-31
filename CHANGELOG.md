@@ -19,6 +19,9 @@ preserves older per-change notes.
   Phase 0 measures which moves a short search misses right after the book ends
   ([record](docs/next-opening/phase-0.md)). `SearchDiagnostics` can record the
   root move order of every pass in `tune` builds. The engine is unchanged.
+  Phase 1 adds a benchmark of 1,000 self-play opening positions with leak-free
+  splits ([ledger](bench/next-opening/README.md),
+  [record](docs/next-opening/phase-1.md)).
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in
