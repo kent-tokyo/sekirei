@@ -1,0 +1,16 @@
+//! Research on evaluation methods that could replace Sekirei's NNUE.
+//!
+//! Nothing here is linked into the engine. Phase 0 reads what the search
+//! observed at reverse futility pruning (RFP) cutoffs, together with a deeper
+//! search of each cut position, and counts how often the deeper search
+//! disagrees with the cutoff:
+//!
+//! - [`input`] reads and checks the JSON Lines records,
+//! - [`outcome`] decides what one repeated search says about beta,
+//! - [`summary`] counts the outcomes by depth, slack and `improving`.
+
+#![forbid(unsafe_code)]
+
+pub mod input;
+pub mod outcome;
+pub mod summary;

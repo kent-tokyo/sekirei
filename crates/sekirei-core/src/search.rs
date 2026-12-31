@@ -80,6 +80,8 @@ mod eval_samples;
 #[cfg(feature = "tune")]
 mod probcut_study;
 #[cfg(feature = "tune")]
+mod rfp_study;
+#[cfg(feature = "tune")]
 mod v2_research;
 pub use eval_samples::{
     MAX_QUIESCENCE_EVAL_SAMPLES, MAX_ROOT_CHILD_EVAL_SAMPLES, QuiescenceEvalSample,
@@ -87,6 +89,8 @@ pub use eval_samples::{
 };
 #[cfg(feature = "tune")]
 pub use probcut_study::{ProbCutOutcome, ProbCutSample};
+#[cfg(feature = "tune")]
+pub use rfp_study::{RfpCut, RfpSample, RfpSamples};
 #[cfg(feature = "tune")]
 pub use v2_research::V2ResearchSnapshot;
 mod helper_retirement;
