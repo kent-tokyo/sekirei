@@ -18,6 +18,7 @@ Phase 0・1の解析器です。解析器の対象は次のとおりです。Rev
 | `src/tokenizer.rs` | 局面と95トークンの相互変換、外部入力の検査、左右反転 |
 | `src/dataset.rs` | 教師データの固定長の記録（トークン、対局結果、評価値、最善手、局面のキー） |
 | `examples/tokenize_gensfen.rs` | 対局単位で分けた`gensfen`の出力を記録に変換し、件数と除外理由を出すコマンド（[T1の記録](../../docs/experiments/next_eval_t1.md)） |
+| `scripts/train_next_eval_teacher.py`、`scripts/compare_next_eval_teachers.py`（リポジトリ直下） | 小型の価値モデルの学習と比較表（[T2の記録](../../docs/experiments/next_eval_t2.md)） |
 | `examples/inspect_tokens.rs` | SFENのファイルを変換し、逆変換の一致と時間を出すコマンド。`--print`でトークンも表示 |
 | `examples/analyze_rfp.rs` | 記録を読んで表を出すコマンド |
 | `examples/predict_rfp.rs` | 予測の比較表を出すコマンド。引数は追加の深さと記録 |

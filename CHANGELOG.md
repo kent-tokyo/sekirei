@@ -68,6 +68,9 @@ preserves older per-change notes.
 - `sekirei-next-eval` T1: `tokenize_gensfen` turns a split of self-play lines
   into teacher records, and `scripts/check_next_eval_records.py` checks them.
   See [the record](docs/experiments/next_eval_t1.md).
+- `sekirei-next-eval` T2: `scripts/train_next_eval_teacher.py` compares a small
+  Transformer, an NNUE-form network and an MLP on the teacher records. The
+  engine is unchanged. See [the record](docs/experiments/next_eval_t2.md).
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in
