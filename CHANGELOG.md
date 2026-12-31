@@ -23,6 +23,10 @@ preserves older per-change notes.
 
 ### Added
 
+- A suite of 34 bishop-drop positions modelled on AWAKE's B*2h (2015) and
+  `scripts/measure_trap_suite.py`, which counts how often an engine plays the
+  drop at each node count. Diagnostic only; the engine is unchanged. See
+  [the suite](scripts/fixtures/bishop_drop_traps_v1.md).
 - New unpublished crate `sekirei-next-eval` for research on evaluation methods
   beyond the current NNUE, and the `rfp_study` example of `sekirei-core`
   (feature `tune`). Phase 0 searches positions that reverse futility pruning
