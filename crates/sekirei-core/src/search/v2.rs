@@ -37,6 +37,8 @@ use super::params as p;
 #[cfg(feature = "tune")]
 use super::probcut_study::{ProbCutOutcome, Trial};
 #[cfg(feature = "tune")]
+use super::quiet_study::QuietSample;
+#[cfg(feature = "tune")]
 use super::rfp_study::RfpCut;
 use super::{
     MATE_SCORE, SearchHistory, SearchState, TtEntry, current_move_at, cut_at, evaluate_for_search,
@@ -2515,6 +2517,20 @@ fn node(
                         if let Some(c) = state.counters() {
                             c.move_stages[2]
                                 .fetch_add((list.len() - start) as u64, Ordering::Relaxed);
+                        }
+                        #[cfg(feature = "tune")]
+                        if excluded.is_none()
+                            && let Some(sampler) =
+                                state.counters().and_then(|c| c.quiet_samples.as_ref())
+                        {
+                            sampler.record(board, depth, |sfen| QuietSample {
+                                sfen,
+                                depth,
+                                beta,
+                                cut_node,
+                                tt_move,
+                                quiets: list[start..].iter().map(|&(s, m, _, _)| (m, s)).collect(),
+                            });
                         }
                         if !lazy_sort {
                             partial_sort_quiets(&mut list[start..], depth);

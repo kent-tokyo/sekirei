@@ -15,6 +15,9 @@ use sekirei_types::square::Square;
 #[allow(dead_code)]
 mod list_legal_moves;
 use list_legal_moves::{row, sfen};
+#[path = "../examples/quiet_records.rs"]
+#[allow(dead_code)]
+mod quiet_records;
 
 fn record(board: &Board, best: u16) -> Record {
     let position = Position {
@@ -101,4 +104,16 @@ fn legal_moves_survive_the_trip_through_a_record() {
 fn an_illegal_best_move_is_refused() {
     let board = Board::from_sfen("4k4/9/9/9/9/9/9/9/4K4 b - 1").unwrap();
     assert!(row(&record(&board, (81 * 81 + 40) * 2)).is_err());
+}
+
+#[test]
+fn quiet_samples_get_tokens_and_numbers() {
+    let line = r#"{"sfen":"lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL w - 1","quiets":["3c3d","8c8d"],"best":"8c8d"}"#;
+    let out = quiet_records::convert(line).unwrap();
+    let black = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
+    let expected = ["7g7f", "2g2f"].map(|usi| number(black, usi));
+    assert_eq!(out["numbers"], serde_json::json!(expected));
+    assert_eq!(out["best_number"], serde_json::json!(expected[1]));
+    assert_eq!(out["tokens"].as_array().unwrap().len(), 95);
+    assert!(quiet_records::convert(&line.replace("8c8d", "8c8b")).is_err());
 }

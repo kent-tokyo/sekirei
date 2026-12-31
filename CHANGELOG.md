@@ -75,6 +75,10 @@ preserves older per-change notes.
   them for the teacher records and `scripts/train_next_eval_policy.py` learns to
   rank them. The engine is unchanged. See
   [the record](docs/experiments/next_eval_t4.md).
+- `quiet_study` (feature `tune`) samples the live order of quiet moves, and
+  `scripts/compare_next_eval_ordering.py` compares it with learned rankings.
+  Normal builds are unchanged. See
+  [the record](docs/experiments/next_eval_t4_order.md).
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in

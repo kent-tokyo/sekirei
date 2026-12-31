@@ -78,6 +78,10 @@ name = "probcut_study"
 required-features = ["tune"]
 
 [[example]]
+name = "quiet_study"
+required-features = ["tune"]
+
+[[example]]
 name = "rfp_study"
 required-features = ["tune"]
 
