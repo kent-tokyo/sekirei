@@ -57,6 +57,7 @@ move quality, and playing strength require different evidence.
 | Does the check-only tsume solver agree with cshogi 1.3.3 on a fixed hold-out? | `compare_cshogi_mate_oracle.py`, `build_tsume_holdout.py` ([hold-out](fixtures/tsume_gen_v5_holdout_v1.md)) |
 | How do selected NNUE moves compare? | `compare_selected_nnue_moves.py`, `classify_selected_move_outcomes.py`, `nnue_screen_robustness.py` |
 | What happens along a tactical line? | `run_tactical_line_diagnostic.py` |
+| Does an engine fall for bishop-drop traps (AWAKE's B*2h)? | `measure_trap_suite.py` ([suite](fixtures/bishop_drop_traps_v1.md)) |
 | Where does search spend work? | `run_q26_search_profile.py`, `q21_same_time_profile.py`, `q21_residual_ablation.py` |
 | Do LMR parameters change reduced searches at equal node budgets? | `cut_profile` example with `--nodes=N`, an r6 evaluator and a `tune` build |
 | Can a source-identical PGO build help? | `build_pgo_lane.py` |
