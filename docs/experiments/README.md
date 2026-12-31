@@ -17,6 +17,7 @@
 | 局面の95トークン表現（next-eval T0） | [2026-12-31の診断](next_eval_t0.md) |
 | 読みの量で変わる指し手と罠（next-opponent Phase 0） | [2026-12-31の診断](next_opponent_phase0.md) |
 | 指し手から相手の読みの量を推定（next-opponent Phase 1） | [2026-12-31の診断](next_opponent_phase1.md) |
+| 指した後の局面の確認で罠を見つける（next-opponent Phase 3） | [2026-12-31の診断](next_opponent_phase3.md) |
 | 95トークンの教師データと分割（next-eval T1） | [2026-12-31の診断](next_eval_t1.md) |
 | Floodgateの5敗と手選択 | [初回](floodgate_v054_r6_rescue_2026-11-16/RESULTS.md)、[再分析](floodgate_v054_r6_rescue_2026-11-16/REANALYSIS.md)、[CSA](floodgate_v054_r6_rescue_2026-11-16/CSA_CHOICE.md) |
 | 公開詰み問題の証明・通常探索 | [11月14日](public_tsume_2026-11-14/PLAN.md)、[11月15日](public_tsume_2026-11-15/PLAN.md) |
