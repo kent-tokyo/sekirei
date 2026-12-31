@@ -453,7 +453,7 @@ pub(super) fn root_search_inner_tracked(
         if state.budget.should_abort() {
             break;
         }
-        if v2_root {
+        if v2_root || cfg!(feature = "tune") {
             searched_len = i + 1;
         }
 
@@ -470,6 +470,21 @@ pub(super) fn root_search_inner_tracked(
             }
             break;
         }
+    }
+    #[cfg(feature = "tune")]
+    if let Some(observer) = state.counters() {
+        observer.v2_research.record_root_pass(|| RootPass {
+            depth,
+            alpha: lo,
+            beta: hi,
+            order: ordered.to_vec(),
+            searched: searched_len,
+            best_move,
+            score: alpha,
+            nodes: state.budget.nodes(),
+            elapsed: state.budget.elapsed(),
+            aborted: state.budget.should_abort(),
+        });
     }
     if v2_root
         && !state.budget.should_abort()

@@ -740,6 +740,18 @@ dependencies = [
 name = "sekirei-next-eval"
 version = "0.5.9"
 dependencies = [
+ "sekirei-core",
+ "sekirei-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "sekirei-next-opening"
+version = "0.5.9"
+dependencies = [
+ "sekirei-book",
+ "sekirei-core",
  "serde",
  "serde_json",
 ]

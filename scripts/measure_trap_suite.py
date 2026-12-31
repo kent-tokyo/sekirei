@@ -75,6 +75,8 @@ class Engine:
         if self.process.poll() is None:
             self.process.kill()
         self.process.wait()
+        for pipe in (self.process.stdin, self.process.stdout):
+            pipe.close()
 
     def send(self, line: str) -> None:
         self.process.stdin.write(line + "\n")

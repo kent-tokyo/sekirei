@@ -246,31 +246,29 @@ fn row(out: &mut String, name: &str, c: Counts) {
     );
 }
 
-/// The report the `analyze_rfp` example prints: the main table, then the
-/// same-depth control.
+/// The report the `analyze_rfp` example prints: the main table, the same-depth
+/// control, then a table for each other target depth.
 pub fn report(records: &[Record]) -> String {
-    let main = Table::new(records, MAIN_EXTRA_DEPTH);
-    let control = Table::new(records, 0);
+    let mut extras = vec![MAIN_EXTRA_DEPTH, 0];
+    for extra in records.iter().map(|r| r.target_depth - r.depth) {
+        if !extras.contains(&extra) {
+            extras.push(extra);
+        }
+    }
+    extras[2..].sort_unstable();
     let mut out = String::new();
-    main.write(&mut out, "Searched two plies deeper (main)");
-    control.write(&mut out, "Searched to the same depth (control)");
-    let used = main.total.count() + control.total.count();
-    let _ = writeln!(
-        out,
-        "records: {}, other target depths (not counted): {}",
-        records.len(),
-        records.len() as u64 - used
-    );
+    for extra in extras {
+        let title = match extra {
+            MAIN_EXTRA_DEPTH => "Searched two plies deeper (main)".into(),
+            0 => "Searched to the same depth (control)".into(),
+            _ => format!("Searched {extra} plies deeper"),
+        };
+        Table::new(records, extra).write(&mut out, &title);
+    }
     let _ = writeln!(
         out,
         "The rate is disagreement with the repeated search, not a proven error rate.\n\
          (few): fewer than {FEW} decided samples."
     );
     out
-}
-
-impl Counts {
-    fn count(self) -> u64 {
-        self.decided() + self.unknown + self.terminal
-    }
 }

@@ -23,11 +23,8 @@ use sekirei_core::sfen::{PositionHistory, move_to_usi, parse_position_cmd_with_h
 use sekirei_core::tt::Tt;
 
 const USAGE: &str = "usage: rfp_study WEIGHTS.bin POSITIONS OUT_DIR [--positions 32] [--depth 12] \
-[--max-rfp-depth 8] [--per-depth 1] [--nodes 1000000] [--seed 1] [--fv-scale 24] [--only SAMPLE_ID]";
-/// Samples of one run, over all roots.
-const MAX_SAMPLES: usize = 256;
-/// The main comparison searches this much deeper than the cutoff.
-const EXTRA_DEPTH: u32 = 2;
+[--max-rfp-depth 8] [--per-depth 1] [--nodes 1000000] [--seed 1] [--fv-scale 24] [--only SAMPLE_ID] \
+[--max-samples 256] [--max-extra 2] [--warm-history true|false]";
 const HASH_MB: usize = 64;
 
 struct Options {
@@ -39,6 +36,13 @@ struct Options {
     seed: u64,
     fv_scale: i32,
     only: Option<String>,
+    /// Samples of one run, over all roots.
+    max_samples: usize,
+    /// Search to `d`, `d + 2`, ... up to `d` plus this.
+    max_extra: u32,
+    /// Start each repeated search with the histories the root search left
+    /// (the table is still empty) instead of empty ones.
+    warm_history: bool,
 }
 
 fn options(args: &[String]) -> Options {
@@ -51,6 +55,9 @@ fn options(args: &[String]) -> Options {
         seed: 1,
         fv_scale: 24,
         only: None,
+        max_samples: 256,
+        max_extra: 2,
+        warm_history: false,
     };
     for pair in args.chunks(2) {
         let [name, value] = pair else {
@@ -66,6 +73,9 @@ fn options(args: &[String]) -> Options {
             "--seed" => o.seed = number(),
             "--fv-scale" => o.fv_scale = number().try_into().expect(USAGE),
             "--only" => o.only = Some(value.clone()),
+            "--max-samples" => o.max_samples = number() as usize,
+            "--max-extra" => o.max_extra = number() as u32,
+            "--warm-history" => o.warm_history = value.parse().expect(USAGE),
             _ => panic!("{USAGE}"),
         }
     }
@@ -167,11 +177,12 @@ fn main() {
     };
     let weights_sha256 = sha256(&args[0]);
     let run_id = format!(
-        "{}-{}-d{}-s{}",
+        "{}-{}-{source}-d{}-s{}{}",
         commit.as_deref().map_or("unknown", |c| &c[..7]),
         weights_sha256.as_deref().map_or("unknown", |c| &c[..8]),
         o.depth,
-        o.seed
+        o.seed,
+        if o.warm_history { "-warm" } else { "" }
     );
     let config = SearchConfig {
         max_depth: o.depth,
@@ -206,7 +217,8 @@ fn main() {
         } else {
             format!("sfen {body}")
         };
-        let (root, history) = parse_position_cmd_with_history(&root_command).expect("position");
+        let (root, root_history) =
+            parse_position_cmd_with_history(&root_command).expect("position");
         roots += 1;
 
         // The observer must not change the search.
@@ -214,7 +226,7 @@ fn main() {
         let plain = Searcher::new(Tt::new(HASH_MB)).search_with_history(
             &mut root.clone(),
             config,
-            &history,
+            &root_history,
         );
         plain_time.push(clock.elapsed().as_secs_f64());
         let observer = Arc::new(SearchDiagnostics::counters_only().with_rfp_samples(
@@ -224,7 +236,7 @@ fn main() {
         ));
         let clock = Instant::now();
         let observed = Searcher::with_diagnostics(Tt::new(HASH_MB), observer.clone())
-            .search_with_history(&mut root.clone(), config, &history);
+            .search_with_history(&mut root.clone(), config, &root_history);
         observed_time.push(clock.elapsed().as_secs_f64());
         assert_eq!(
             signature(&plain),
@@ -244,7 +256,7 @@ fn main() {
             let cut = sample.cut;
             let depth = cut.depth as u32;
             ordinals[depth as usize] += 1;
-            if kept == MAX_SAMPLES {
+            if kept == o.max_samples {
                 over_cap += 1;
                 continue;
             }
@@ -253,10 +265,11 @@ fn main() {
             if o.only.as_ref().is_some_and(|id| *id != sample_id) {
                 continue;
             }
-            let rebuilt = rebuild(&root_command, &root, &history, &sample);
-            let mut verdicts: [Verdict; 2] = [(false, None, None, "history_mismatch"); 2];
+            let rebuilt = rebuild(&root_command, &root, &root_history, &sample);
+            let targets: Vec<u32> = (0..=o.max_extra).step_by(2).map(|e| depth + e).collect();
+            let mut verdicts: Vec<Verdict> =
+                vec![(false, None, None, "history_mismatch"); targets.len()];
             let mut trace_json = String::new();
-            let targets = [depth, depth + EXTRA_DEPTH];
             if let Some((_, board, history)) = &rebuilt {
                 let ended = if history.outcome_at_current_position().is_some() {
                     Some("repetition")
@@ -266,22 +279,30 @@ fn main() {
                     None
                 };
                 if let Some(reason) = ended {
-                    verdicts = [(true, None, None, reason); 2];
+                    verdicts.fill((true, None, None, reason));
                 } else {
-                    // Fresh table and histories; the cut node becomes the
-                    // root, where RFP does not apply.
-                    let (info, trace) = Searcher::new(Tt::new(HASH_MB))
+                    // The cut node becomes the root, where RFP does not apply.
+                    let tt = Tt::new(HASH_MB);
+                    let searcher = Searcher::new(tt.clone());
+                    if o.warm_history {
+                        searcher.search_with_history(&mut root.clone(), config, &root_history);
+                        tt.clear();
+                    }
+                    let (info, trace) = searcher
                         .search_with_history_trace_without_root_mate_safety(
                             &mut board.clone(),
                             SearchConfig {
-                                max_depth: depth + EXTRA_DEPTH,
+                                max_depth: depth + o.max_extra,
                                 node_limit: Some(o.nodes),
                                 ..SearchConfig::default()
                             },
                             history,
                         );
                     research_nodes += info.nodes;
-                    verdicts = targets.map(|target| verdict(&info, &trace, target));
+                    verdicts = targets
+                        .iter()
+                        .map(|&target| verdict(&info, &trace, target))
+                        .collect();
                     for it in &trace {
                         let pv: Vec<String> = it.pv.iter().map(|&m| move_to_usi(m)).collect();
                         let _ = write!(
@@ -354,7 +375,7 @@ fn main() {
 \"fv_scale\": {},\n  \"positions_file\": {},\n  \"positions_sha256\": {},\n  \"roots\": {roots},\n  \
 \"roots_stopped_by_node_limit\": {incomplete_roots},\n  \"threads\": 1,\n  \"hash_mb\": {HASH_MB},\n  \
 \"search_depth\": {},\n  \"node_limit\": {},\n  \"seed\": {},\n  \"max_rfp_depth\": {},\n  \
-\"samples_per_root_and_depth\": {},\n  \"samples\": {kept},\n  \"samples_over_cap\": {over_cap},\n  \
+\"samples_per_root_and_depth\": {},\n  \"max_extra\": {},\n  \"warm_history\": {},\n  \"samples\": {kept},\n  \"samples_over_cap\": {over_cap},\n  \
 \"history_mismatches\": {mismatched},\n  \"rfp_cutoffs_by_depth\": {events:?},\n  \
 \"rfp_cutoffs_below_null_move\": {below_null},\n  \"observation_changed_search\": false,\n  \
 \"plain_seconds\": {:.3},\n  \"observed_seconds\": {:.3},\n  \"research_nodes\": {research_nodes},\n  \
@@ -376,6 +397,8 @@ fn main() {
         o.seed,
         o.max_rfp_depth,
         o.per_depth,
+        o.max_extra,
+        o.warm_history,
         sum(&plain_time),
         sum(&observed_time),
         started.elapsed().as_secs_f64(),

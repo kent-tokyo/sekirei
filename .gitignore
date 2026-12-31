@@ -7,6 +7,7 @@ target/
 data/floodgate/
 .DS_Store
 results/
+/runs/
 sprint_gate_runs/
 __pycache__/
 round5_repro_fixed/

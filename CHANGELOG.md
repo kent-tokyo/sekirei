@@ -27,11 +27,28 @@ preserves older per-change notes.
   `scripts/measure_trap_suite.py`, which counts how often an engine plays the
   drop at each node count. Diagnostic only; the engine is unchanged. See
   [the suite](scripts/fixtures/bishop_drop_traps_v1.md).
+- New unpublished crate `sekirei-next-opening` for research on opening play.
+  Phase 0 measures which moves a short search misses right after the book ends
+  ([record](docs/next-opening/phase-0.md)). `SearchDiagnostics` can record the
+  root move order of every pass in `tune` builds. The engine is unchanged.
+  Phase 1 adds a benchmark of 1,000 self-play opening positions with leak-free
+  splits ([ledger](bench/next-opening/README.md),
+  [record](docs/next-opening/phase-1.md)).
 - New unpublished crate `sekirei-next-eval` for research on evaluation methods
   beyond the current NNUE, and the `rfp_study` example of `sekirei-core`
   (feature `tune`). Phase 0 searches positions that reverse futility pruning
   cut again, two plies deeper. The engine is unchanged. See
   [the record](docs/experiments/next_eval_phase0.md).
+- `sekirei-next-eval` Phase 1: deeper and warm-history repeats in `rfp_study`,
+  `scripts/select_next_eval_roots.py` and the `predict_rfp` example, which
+  compares predictors of overturned cutoffs. The engine is unchanged. See
+  [the record](docs/experiments/next_eval_phase1.md).
+- `sekirei-next-eval` T0: `tokenizer` turns a position into 95 tokens
+  (`s95-v1`) and back, as input for a Transformer teacher. The engine is
+  unchanged. See [the record](docs/experiments/next_eval_t0.md).
+- `sekirei-next-eval` T1: `tokenize_gensfen` turns a split of self-play lines
+  into teacher records, and `scripts/check_next_eval_records.py` checks them.
+  See [the record](docs/experiments/next_eval_t1.md).
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in
