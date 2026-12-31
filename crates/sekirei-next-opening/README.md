@@ -12,6 +12,7 @@
   （[台帳と手順](../../bench/next-opening/README.md)）
 - Phase 2：合法手を並べ替える小さなモデル（[記録と手順](../../docs/next-opening/phase-2.md)）
 - Phase 3：その順番と追加探索を、研究用ビルドの探索に入れた対局（[記録と手順](../../docs/next-opening/phase-3.md)）
+- Phase 4：定跡の手の見直しと、反証された手を外した候補版（[記録と手順](../../docs/next-opening/phase-4.md)）
 
 | ファイル | 内容 |
 |---|---|
@@ -24,6 +25,7 @@
 | `src/features.rs` | 手番側から見た指し手の特徴 |
 | `src/model.rs` | 線形モデルと小型MLP、検査付きの重みファイル |
 | `src/rank.rs` | 指し手の並べ替え。失敗したら元の順のまま |
+| `src/review.rs` | 定跡手の反証の判定、候補版の作成、対局結果との結合 |
 | `src/train.rs` | 教師局面からの学習 |
 | `src/bin/opening-policy.rs` | 学習（`train`）、順番の比較（`report`）、時間の測定（`time`） |
 | `src/bin/opening-bench.rs` | ベンチマークの検査（`check`）と表（`report`） |
@@ -31,6 +33,7 @@
 | `examples/opening_games.rs` | 自己対局、開発用定跡の作成、エンジンによる定跡判定 |
 | `examples/opening_trace.rs` | 離脱局面の探索と記録（Phase 0） |
 | `examples/opening_bench.rs` | ベンチマークの局面の選択（`select`）と探索（`search`）、教師局面の作成（`teach`） |
+| `examples/opening_book.rs` | 開発用定跡の作成（`build`）、見直し（`review`）、候補版（`prune`）、エンジンとの照合（`check`）、定跡どうしの対局（`match`） |
 | `examples/opening_match.rs` | 順番の効き方の診断（`observe`）と、入れた側と入れない側の対局（`match`） |
 
 クレート本体は`serde`だけに依存します。`examples/`は`sekirei-core`と`sekirei-book`を使い、

@@ -37,6 +37,10 @@ name = "opening_bench"
 required-features = ["study"]
 
 [[example]]
+name = "opening_book"
+required-features = ["study"]
+
+[[example]]
 name = "opening_games"
 required-features = ["study"]
 
