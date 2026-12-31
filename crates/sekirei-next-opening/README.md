@@ -5,12 +5,13 @@
 長期の目標は、数手単位の構想をAI自身が見つけ、その構想を単位に探索できるようにすることです。
 段階と次の仮説は[現在の状態](../../docs/next-opening/status.md)にあります。
 
-現在あるのは測定と、オフラインの順位予測だけです。
+現在あるのは測定、オフラインの順位予測、研究用ビルドの対局実験だけです。
 
 - Phase 0：定跡手がなくなった直後の局面を短い探索と8倍の探索で読み、短い探索が見落とした手と理由を数える
 - Phase 1：戦型と手数を散らし、訓練・調整・封印に分けた1,000局面のベンチマーク
   （[台帳と手順](../../bench/next-opening/README.md)）
 - Phase 2：合法手を並べ替える小さなモデル（[記録と手順](../../docs/next-opening/phase-2.md)）
+- Phase 3：その順番と追加探索を、研究用ビルドの探索に入れた対局（[記録と手順](../../docs/next-opening/phase-3.md)）
 
 | ファイル | 内容 |
 |---|---|
@@ -30,6 +31,7 @@
 | `examples/opening_games.rs` | 自己対局、開発用定跡の作成、エンジンによる定跡判定 |
 | `examples/opening_trace.rs` | 離脱局面の探索と記録（Phase 0） |
 | `examples/opening_bench.rs` | ベンチマークの局面の選択（`select`）と探索（`search`）、教師局面の作成（`teach`） |
+| `examples/opening_match.rs` | 順番の効き方の診断（`observe`）と、入れた側と入れない側の対局（`match`） |
 
 クレート本体は`serde`だけに依存します。`examples/`は`sekirei-core`と`sekirei-book`を使い、
 `study` feature（`sekirei-core/tune`）が必要です。

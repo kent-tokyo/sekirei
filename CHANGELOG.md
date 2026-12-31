@@ -38,7 +38,9 @@ preserves older per-change notes.
   Phase 1 adds a benchmark of 1,000 self-play opening positions with leak-free
   splits ([ledger](bench/next-opening/README.md),
   [record](docs/next-opening/phase-1.md)). Phase 2 adds a small model that
-  ranks legal moves offline ([record](docs/next-opening/phase-2.md)).
+  ranks legal moves offline ([record](docs/next-opening/phase-2.md)). Phase 3
+  tries that order and longer searches in research builds only
+  ([record](docs/next-opening/phase-3.md)).
 - New unpublished crate `sekirei-next-eval` for research on evaluation methods
   beyond the current NNUE, and the `rfp_study` example of `sekirei-core`
   (feature `tune`). Phase 0 searches positions that reverse futility pruning

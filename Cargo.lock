@@ -752,6 +752,7 @@ version = "0.5.9"
 dependencies = [
  "sekirei-book",
  "sekirei-core",
+ "sekirei-stats",
  "serde",
  "serde_json",
 ]
