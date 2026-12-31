@@ -36,6 +36,10 @@ bash scripts/check_rust_coverage.sh
 ```
 
 `cargo-llvm-cov 0.8.7`、`llvm-tools-preview`、`jq`が必要です。
+PRの変更が文書（`*.md`、`docs/`の`.md`）と研究クレート（`sekirei-next-*`、`bench/next-opening/`）だけのときは、
+`ci.yml`の代わりに`ci-light.yml`が、文書の検査と研究クレートのclippy・テストだけを動かします。
+それ以外のPRと、mainへのマージ後は、すべてのCIが動きます。対象の一覧は両方のファイルで揃えます
+（`scripts/test_ci_scope.py`が確かめます）。
 CIでは`sekirei-core`の公開APIをv0.3.73と比較します。
 WASM固有の検証は[WASM README](../crates/sekirei-wasm/README.md)を参照してください。
 

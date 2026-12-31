@@ -4,6 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+    # A PR that changes only these files runs ci-light.yml instead; every push
+    # to main still runs this workflow. No engine crate, script or build
+    # setting may be listed. Keep the list equal to the two in ci-light.yml
+    # (scripts/test_ci_scope.py checks it).
+    paths-ignore:
+      - "*.md"
+      - "docs/**/*.md"
+      - "bench/next-opening/**"
+      - "crates/sekirei-next-*/*.md"
+      - "crates/sekirei-next-*/Cargo.toml"
+      - "crates/sekirei-next-*/src/**"
+      - "crates/sekirei-next-*/tests/**"
+      - "crates/sekirei-next-*/examples/**"
 
 # A newer push to the same PR or branch makes the older run obsolete. Cancel it
 # so it stops holding hosted-runner slots; runs queue behind each other
@@ -441,6 +454,8 @@ jobs:
             scripts/test_compare_selected_nnue_moves.py \
             scripts/test_nnue_screen_robustness.py \
             scripts/test_export_opening_identity_exclusions.py
+      - name: CI scope lists agree
+        run: python3 -B -m unittest scripts/test_ci_scope.py
       - name: MCP bundle builder tests
         run: python3 -B -m unittest scripts/test_build_mcpb.py
       - name: Check the trap suite and its measurement script
