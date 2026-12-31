@@ -442,3 +442,5 @@ jobs:
             scripts/test_export_opening_identity_exclusions.py
       - name: MCP bundle builder tests
         run: python3 -B -m unittest scripts/test_build_mcpb.py
+      - name: Check the trap suite and its measurement script
+        run: python3 -B -m unittest scripts/test_measure_trap_suite.py
