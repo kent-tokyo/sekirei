@@ -6,6 +6,13 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- `LICENSE-APACHE` now holds the official Apache License 2.0 text; the earlier
+  file differed in wording. The short `LICENSE` notice was removed (the dual
+  license is stated in the README and `NOTICE`), so license detectors can read
+  the two license files.
+
 ### Added
 
 - The `MCP bundle` workflow lists a released bundle in the official MCP
