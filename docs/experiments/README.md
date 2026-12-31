@@ -14,6 +14,7 @@
 | r6固定の探索改善の基準値 | [v0.5.8のM4計測、枝刈り統計、#280の再現](search_baseline_v0.5.8.md) |
 | RFPで省いた局面の読み直し（next-eval Phase 0） | [2026-12-31の診断](next_eval_phase0.md) |
 | RFPの判断の覆りの予測（next-eval Phase 1） | [2026-12-31の診断](next_eval_phase1.md) |
+| 履歴補正だけではRFPで打ち切らない（next-eval Phase 2） | [2026-12-31の標準SPRT](next_eval_phase2.md) |
 | 局面の95トークン表現（next-eval T0） | [2026-12-31の診断](next_eval_t0.md) |
 | 読みの量で変わる指し手と罠（next-opponent Phase 0） | [2026-12-31の診断](next_opponent_phase0.md) |
 | 指し手から相手の読みの量を推定（next-opponent Phase 1） | [2026-12-31の診断](next_opponent_phase1.md) |

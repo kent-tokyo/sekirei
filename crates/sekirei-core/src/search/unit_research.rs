@@ -122,7 +122,8 @@ fn check_rfp_samples() {
     };
     let (mut below_null_move, mut revisits, mut deep_events) = (0, 0, 0);
     let mut chosen_by_seed = [Vec::new(), Vec::new()];
-    for line in openings.lines().take(2) {
+    // The first and the seventh; the latter has cutoffs below null moves.
+    for line in openings.lines().step_by(6).take(2) {
         let (root, history) = parse_position_cmd_with_history(&format!("sfen {line}")).unwrap();
         let plain =
             Searcher::new(Tt::new(16)).search_with_history(&mut root.clone(), config, &history);
@@ -154,6 +155,8 @@ fn check_rfp_samples() {
             assert!(cut.eval - cut.margin >= cut.beta && cut.eval >= cut.beta);
             assert_eq!(cut.returned, cut.beta + (cut.eval - cut.beta) / 3);
             assert_eq!(cut.alpha + 1, cut.beta);
+            // Not on the correction history alone.
+            assert!(cut.raw_eval >= cut.beta || cut.eval != cut.corrected_eval);
             let mut board = root.clone();
             for mv in sample.replay_moves(&root).expect("replayable") {
                 board.do_move(mv);
