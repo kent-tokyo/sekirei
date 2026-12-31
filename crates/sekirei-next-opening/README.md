@@ -13,6 +13,8 @@
 - Phase 2：合法手を並べ替える小さなモデル（[記録と手順](../../docs/next-opening/phase-2.md)）
 - Phase 3：その順番と追加探索を、研究用ビルドの探索に入れた対局（[記録と手順](../../docs/next-opening/phase-3.md)）
 - Phase 4：定跡の手の見直しと、反証された手を外した候補版（[記録と手順](../../docs/next-opening/phase-4.md)）
+- Phase 5：10・20・40手先の評価と勝敗の予測（[記録と手順](../../docs/next-opening/phase-5.md)）
+- Phase 6：数手分の陣形の変化から取り出した構想と、その推定（[記録と手順](../../docs/next-opening/phase-6.md)）
 
 | ファイル | 内容 |
 |---|---|
@@ -26,14 +28,19 @@
 | `src/model.rs` | 線形モデルと小型MLP、検査付きの重みファイル |
 | `src/rank.rs` | 指し手の並べ替え。失敗したら元の順のまま |
 | `src/review.rs` | 定跡手の反証の判定、候補版の作成、対局結果との結合 |
+| `src/horizon.rs` | 先の評価と勝敗の予測、予測区間、next-evalへ渡す記録 |
+| `src/plan.rs` | 構想のまとまり、開始時の推定、達成と中止の判定 |
 | `src/train.rs` | 教師局面からの学習 |
 | `src/bin/opening-policy.rs` | 学習（`train`）、順番の比較（`report`）、時間の測定（`time`） |
+| `src/bin/opening-horizon.rs` | 先の予測の比較（`tune`）と1回だけの測定（`test`） |
 | `src/bin/opening-bench.rs` | ベンチマークの検査（`check`）と表（`report`） |
 | `src/bin/opening-report.rs` | 記録を読んで表を出すコマンド |
 | `examples/opening_games.rs` | 自己対局、開発用定跡の作成、エンジンによる定跡判定 |
 | `examples/opening_trace.rs` | 離脱局面の探索と記録（Phase 0） |
 | `examples/opening_bench.rs` | ベンチマークの局面の選択（`select`）と探索（`search`）、教師局面の作成（`teach`） |
 | `examples/opening_book.rs` | 開発用定跡の作成（`build`）、見直し（`review`）、候補版（`prune`）、エンジンとの照合（`check`）、定跡どうしの対局（`match`） |
+| `examples/opening_horizon.rs` | 自己対局と、先の評価・勝敗の記録 |
+| `examples/opening_plan.rs` | 構想の抽出と、後続の手の予測の比較 |
 | `examples/opening_match.rs` | 順番の効き方の診断（`observe`）と、入れた側と入れない側の対局（`match`） |
 
 クレート本体は`serde`だけに依存します。`examples/`は`sekirei-core`と`sekirei-book`を使い、

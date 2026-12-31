@@ -6,6 +6,8 @@
 //! leak-free splits ([`split`]). Phase 2 ranks the legal moves of a position
 //! ([`rank`]) with a small model ([`model`]) of cheap features ([`features`]).
 //! Phase 4 reviews the moves of an opening book ([`review`]).
+//! Phase 5 predicts what a position is worth many plies later ([`horizon`]).
+//! Phase 6 groups what a side does over several moves into plans ([`plan`]).
 //! The engine does not link this crate.
 
 #![forbid(unsafe_code)]
@@ -13,8 +15,10 @@
 pub mod bench;
 pub mod book;
 pub mod features;
+pub mod horizon;
 pub mod metrics;
 pub mod model;
+pub mod plan;
 pub mod rank;
 pub mod review;
 pub mod split;

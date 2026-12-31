@@ -29,6 +29,10 @@ name = "opening-bench"
 path = "src/bin/opening-bench.rs"
 
 [[bin]]
+name = "opening-horizon"
+path = "src/bin/opening-horizon.rs"
+
+[[bin]]
 name = "opening-policy"
 path = "src/bin/opening-policy.rs"
 
@@ -42,6 +46,14 @@ required-features = ["study"]
 
 [[example]]
 name = "opening_games"
+required-features = ["study"]
+
+[[example]]
+name = "opening_horizon"
+required-features = ["study"]
+
+[[example]]
+name = "opening_plan"
 required-features = ["study"]
 
 [[example]]

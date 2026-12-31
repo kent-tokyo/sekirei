@@ -13,6 +13,9 @@ const ENEMY: u8 = 14;
 const EMPTY: u8 = 28;
 const WALL: u8 = 29;
 
+/// One more than the largest number of [`Board::placement`].
+pub const PLACES: usize = EMPTY as usize * 81 + 2 * 7 * 4;
+
 /// What an SFEN piece letter becomes when it promotes.
 fn promoted(kind: u8) -> Option<u8> {
     Some(match kind {
@@ -22,6 +25,27 @@ fn promoted(kind: u8) -> Option<u8> {
         _ => return None,
     })
 }
+
+/// What the numbers of [`Board::stand`] are. Files count from the right, ranks
+/// from the own edge, and steps of a pawn from where it started.
+pub const STAND: [&str; 16] = [
+    "king file",
+    "king rank",
+    "guards beside the king",
+    "pawn steps, right",
+    "pawn steps, centre",
+    "pawn steps, left",
+    "rook file",
+    "rook rank",
+    "bishop reach",
+    "bishops in hand",
+    "pawns in hand",
+    "other pieces in hand",
+    "ranks of golds and silvers",
+    "ranks of knights and lances",
+    "attacks",
+    "pawn steps, edges",
+];
 
 /// A move in turned coordinates.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,6 +144,64 @@ impl Board {
             board.last = Some(board.turn(square(*b.get(2)?, *b.get(3)?)?));
         }
         Some(board)
+    }
+
+    /// Append where every piece stands and what is in hand, as numbers below
+    /// [`PLACES`].
+    pub fn placement(&self, out: &mut Vec<u32>) {
+        for (at, &piece) in self.squares.iter().enumerate() {
+            if piece < EMPTY {
+                out.push(u32::from(piece) * 81 + at as u32);
+            }
+        }
+        for (side, hand) in self.hands.iter().enumerate() {
+            for (kind, &count) in hand.iter().enumerate() {
+                let first = u32::from(EMPTY) * 81 + (side * 7 + kind) as u32 * 4;
+                out.extend((0..u32::from(count.min(4))).map(|n| first + n));
+            }
+        }
+    }
+
+    /// The setup of the side to move in plain numbers; see [`STAND`].
+    pub fn stand(&self) -> [f64; STAND.len()] {
+        let mut stand = [0.0; STAND.len()];
+        let king = self.king(0);
+        for at in 0..81u8 {
+            let piece = self.squares[usize::from(at)];
+            if piece >= ENEMY {
+                continue;
+            }
+            let (file, up) = (at % 9, f64::from(8 - at / 9));
+            self.attacks(at, |_| stand[14] += 1.0);
+            match piece {
+                0 => {
+                    let wing = if file < 3 {
+                        3
+                    } else {
+                        4 + usize::from(file > 5)
+                    };
+                    stand[wing] += up - 2.0;
+                    if file == 0 || file == 8 {
+                        stand[15] += up - 2.0;
+                    }
+                }
+                1 | 2 => stand[13] += up,
+                KING => (stand[0], stand[1]) = (f64::from(file), up),
+                ROOK | 13 => (stand[6], stand[7]) = (f64::from(file), up),
+                BISHOP | 12 => self.attacks(at, |_| stand[8] += 1.0),
+                _ => {
+                    stand[12] += up;
+                    if king.is_some_and(|king| distance(at, king) <= 2) {
+                        stand[2] += 1.0;
+                    }
+                }
+            }
+        }
+        let hand = self.hands[0].map(f64::from);
+        stand[9] = hand[5];
+        stand[10] = hand[0];
+        stand[11] = hand[1..5].iter().sum();
+        stand
     }
 
     fn turn(&self, square: u8) -> u8 {
@@ -231,6 +313,13 @@ impl Mv {
         }
     }
 
+    /// Kind of the piece, whether it is dropped, and the ninth of the board it
+    /// goes to, as a number below [`CLASSES`].
+    pub fn class(self) -> usize {
+        let ninth = self.to / 27 * 3 + self.to % 9 / 3;
+        self.mover() as usize * 9 + usize::from(ninth)
+    }
+
     /// Kind of a moved piece, or 14 plus the kind of a dropped one.
     fn mover(self) -> u32 {
         u32::from(self.kind) + if self.from.is_none() { 14 } else { 0 }
@@ -291,6 +380,8 @@ pub mod group {
 
 const MOVERS: u32 = 21;
 const DELTA: u32 = 17 * 17;
+/// One more than the largest number of [`Mv::class`].
+pub const CLASSES: usize = MOVERS as usize * 9;
 /// First index of each table, in the order they are used in `extract`.
 const TABLES: [u32; 20] = [
     MOVERS * 81,      // mover, to

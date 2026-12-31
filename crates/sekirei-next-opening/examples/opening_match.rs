@@ -291,7 +291,7 @@ fn play(models: &Rc<Models>, opening: &[String], studied: Color, nodes: u64) -> 
     let used = Rc::new(Cell::new(0));
     let mut banks = [MAIN; 2];
     let mut turns = [0; 2];
-    let (black, plies) = arena::play(opening, |turn| {
+    let (black, plies, _) = arena::play(opening, |turn| {
         let own = turn.side as usize;
         let searcher = &searchers[own];
         searcher.new_search();
