@@ -16,6 +16,7 @@
 | RFPの判断の覆りの予測（next-eval Phase 1） | [2026-12-31の診断](next_eval_phase1.md) |
 | 履歴補正だけではRFPで打ち切らない（next-eval Phase 2） | [2026-12-31の標準SPRT](next_eval_phase2.md) |
 | 局面の95トークン表現（next-eval T0） | [2026-12-31の診断](next_eval_t0.md) |
+| 強化ループの工程別の待ち時間（sekirei-lab Phase 0） | [2027-01-01の計測](lab_baseline.md) |
 | 読みの量で変わる指し手と罠（next-opponent Phase 0） | [2026-12-31の診断](next_opponent_phase0.md) |
 | 指し手から相手の読みの量を推定（next-opponent Phase 1） | [2026-12-31の診断](next_opponent_phase1.md) |
 | 指した後の局面の確認で罠を見つける（next-opponent Phase 3） | [2026-12-31の診断](next_opponent_phase3.md) |
