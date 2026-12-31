@@ -116,7 +116,8 @@ fn check_rfp_samples() {
     };
     let (mut below_null_move, mut revisits, mut deep_events) = (0, 0, 0);
     let mut chosen_by_seed = [Vec::new(), Vec::new()];
-    for line in openings.lines().take(2) {
+    // The first and the seventh; the latter has cutoffs below null moves.
+    for line in openings.lines().step_by(6).take(2) {
         let (root, history) = parse_position_cmd_with_history(&format!("sfen {line}")).unwrap();
         let plain =
             Searcher::new(Tt::new(16)).search_with_history(&mut root.clone(), config, &history);
