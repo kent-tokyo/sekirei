@@ -63,6 +63,27 @@ pub enum Stability {
     Moved,
 }
 
+impl Stability {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Holds => "参照手のまま",
+            Self::Reverted => "短い探索の手に戻る",
+            Self::Moved => "別の手",
+        }
+    }
+}
+
+/// A loss above this is listed as clear.
+pub const CLEAR_LOSS_CP: i32 = 50;
+
+impl Comparison {
+    /// Whether the reference move is better by more than [`CLEAR_LOSS_CP`] and
+    /// a longer search agrees with it.
+    pub fn is_clear_miss(&self) -> bool {
+        self.loss > Some(CLEAR_LOSS_CP) && self.stability == Some(Stability::Holds)
+    }
+}
+
 /// The short search of one position against its reference.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Comparison {
@@ -182,6 +203,41 @@ pub fn quantile<T: Copy>(sorted: &[T], q: f64) -> Option<T> {
     sorted.get(rank.max(1) - 1).copied()
 }
 
+/// 95% interval of the share of positions where both searches agree. Whole
+/// games are redrawn, because positions of one game resemble each other.
+pub fn agreement_interval(cases: &[(&Case, Option<Comparison>)]) -> Option<(f64, f64)> {
+    let mut games: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+    for (case, comparison) in cases {
+        if let Some(c) = comparison {
+            let game = games.entry(&case.position.game_id).or_default();
+            game.0 += u32::from(c.miss.is_none());
+            game.1 += 1;
+        }
+    }
+    let games: Vec<_> = games.into_values().collect();
+    if games.is_empty() {
+        return None;
+    }
+    // xorshift64 with a fixed seed, so that a report can be repeated.
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut shares: Vec<f64> = (0..2_000)
+        .map(|_| {
+            let (mut agree, mut total) = (0, 0);
+            for _ in 0..games.len() {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                let game = games[(state % games.len() as u64) as usize];
+                agree += game.0;
+                total += game.1;
+            }
+            f64::from(agree) / f64::from(total)
+        })
+        .collect();
+    shares.sort_by(f64::total_cmp);
+    quantile(&shares, 0.025).zip(quantile(&shares, 0.975))
+}
+
 fn percent(part: usize, whole: usize) -> String {
     if whole == 0 {
         "—".into()
@@ -263,14 +319,23 @@ pub fn report(trace: &Trace, examples: usize) -> String {
         group_row(&mut out, &format!("離脱+{offset}"), group().count(), &rows);
     }
 
-    out.push_str("\n## 見落としの原因\n\n| 原因 | 件数 | 同じ深さで参照手が上 | 同じ深さで同点以下 | 比較不能 | 長い探索でも参照手 | 元の手に戻る | 別の手 |\n|---|---:|---:|---:|---:|---:|---:|---:|\n");
+    if let Some((low, high)) = agreement_interval(&compared) {
+        let _ = writeln!(
+            out,
+            "\n一致率の95%区間（棋譜単位の再標本化）: {:.1}〜{:.1}%",
+            100.0 * low,
+            100.0 * high
+        );
+    }
+
+    out.push_str("\n## 見落としの原因\n\n| 原因 | 件数 | 同じ深さで参照手が上 | 同じ深さで同点以下 | 比較不能 | 長い探索でも参照手 | 元の手に戻る | 別の手 | 明確な見落とし |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
     for cause in Miss::ALL {
         let rows: Vec<_> = valid.iter().filter(|c| c.miss == Some(cause)).collect();
         let gap = |f: &dyn Fn(Option<i32>) -> bool| rows.iter().filter(|c| f(c.same_depth)).count();
         let kept = |s| rows.iter().filter(|c| c.stability == Some(s)).count();
         let _ = writeln!(
             out,
-            "| {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             cause.label(),
             rows.len(),
             gap(&|g| g.is_some_and(|g| g > 0)),
@@ -279,8 +344,13 @@ pub fn report(trace: &Trace, examples: usize) -> String {
             kept(Stability::Holds),
             kept(Stability::Reverted),
             kept(Stability::Moved),
+            rows.iter().filter(|c| c.is_clear_miss()).count(),
         );
     }
+    let _ = writeln!(
+        out,
+        "\n明確な見落とし：損失が{CLEAR_LOSS_CP} cpを超え、さらに長い探索でも参照手を選んだもの"
+    );
 
     let missed: Vec<(&Case, &Comparison)> = compared
         .iter()
@@ -306,29 +376,37 @@ pub fn report(trace: &Trace, examples: usize) -> String {
         losses.iter().filter(|&&l| l <= 0).count(),
     );
 
-    out.push_str("\n## 損失の大きい例\n");
-    for (case, c) in costly
+    let worst: Vec<_> = costly.iter().filter(|(_, c)| c.loss > Some(0)).collect();
+    let _ = writeln!(out, "\n## 損失の大きい例");
+    for (case, c) in worst.iter().take(examples) {
+        example(&mut out, case, c);
+    }
+    let _ = writeln!(out, "\n## 明確な見落としの例");
+    for (case, c) in worst
         .iter()
-        .filter(|(_, c)| c.loss > Some(0))
+        .filter(|(_, c)| c.is_clear_miss())
         .take(examples)
     {
-        let p = &case.position;
-        let _ = writeln!(
-            out,
-            "\n- `{}`（離脱+{}、{:?}）: 短い探索 {}、参照 {}（初期{}位）、損失 {}、同じ深さ {}、原因 {}、確認 {:?}\n  `position {} moves {}`",
-            p.position_id,
-            p.exit_offset,
-            p.book_state,
-            c.short,
-            c.reference,
-            shown(c.initial_rank),
-            shown(c.loss),
-            shown(c.same_depth),
-            c.miss.unwrap_or(Miss::Unknown).label(),
-            c.stability,
-            p.start_sfen,
-            p.moves_usi,
-        );
+        example(&mut out, case, c);
     }
     out
+}
+
+fn example(out: &mut String, case: &Case, c: &Comparison) {
+    let p = &case.position;
+    let _ = writeln!(
+        out,
+        "\n- `{}`（{:?}）: 短い探索 {}、参照 {}（初期{}位）、損失 {}、同じ深さ {}、{}、長い探索では{}\n  `position {} moves {}`",
+        p.position_id,
+        p.book_state,
+        c.short,
+        c.reference,
+        shown(c.initial_rank),
+        shown(c.loss),
+        shown(c.same_depth),
+        c.miss.unwrap_or(Miss::Unknown).label(),
+        c.stability.map_or("不明", Stability::label),
+        p.start_sfen,
+        p.moves_usi,
+    );
 }

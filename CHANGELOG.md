@@ -15,6 +15,10 @@ preserves older per-change notes.
 
 ### Added
 
+- New unpublished crate `sekirei-next-opening` for research on opening play.
+  Phase 0 measures which moves a short search misses right after the book ends
+  ([record](docs/next-opening/phase-0.md)). `SearchDiagnostics` can record the
+  root move order of every pass in `tune` builds. The engine is unchanged.
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in

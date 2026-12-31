@@ -1,0 +1,62 @@
+# sekirei-next-opening
+
+定跡を外れた後の序盤を研究するクレートです。非公開（`publish = false`）で、エンジンには
+リンクされません。USIエンジンの指し手・定跡・推奨重み・既定値は変わりません。
+長期の目標は、数手単位の構想をAI自身が見つけ、その構想を単位に探索できるようにすることです。
+段階と次の仮説は[現在の状態](../../docs/next-opening/status.md)にあります。
+
+現在はPhase 0の測定だけです。定跡手がなくなった直後の局面を短い探索と8倍の探索で読み、
+短い探索が見落とした手と、その理由を数えます。
+
+| ファイル | 内容 |
+|---|---|
+| `src/book.rs` | USIエンジンの定跡ログ（`BookDecisionLog`）から、局面ごとの定跡の状態と離脱・再合流を求める |
+| `src/trace.rs` | 記録（版付きJSONL）の型と検査。壊れた行は行番号付きのエラー |
+| `src/metrics.rs` | 一致、初期順位、見落としの原因、損失の集計 |
+| `src/bin/opening-report.rs` | 記録を読んで表を出すコマンド |
+| `examples/opening_games.rs` | 自己対局、開発用定跡の作成、エンジンによる定跡判定 |
+| `examples/opening_trace.rs` | 離脱局面の探索と記録 |
+
+クレート本体は`serde`だけに依存します。`examples/`は`sekirei-core`と`sekirei-book`を使い、
+`study` feature（`sekirei-core/tune`）が必要です。
+
+## 使い方
+
+```bash
+cargo build --release --locked -p sekirei --features opening-book
+cp target/release/sekirei target/sekirei-book-engine
+cargo build --release --locked -p sekirei-next-opening --features study --examples --bin opening-report
+
+# 棋譜・定跡・定跡判定（3並列のクラウドで約4分）
+target/release/examples/opening_games "$R9" target/sekirei-book-engine \
+  runs/next-opening/games --games 1100 --held-out 100 --jobs 3
+# 離脱局面の探索（同、約1分半）
+target/release/examples/opening_trace "$R6" runs/next-opening/games \
+  runs/next-opening/r6-n10k --games 40 --jobs 3
+target/release/opening-report runs/next-opening/r6-n10k/trace.jsonl
+```
+
+`--jobs`は同時に読む局面の数です。1つの探索は常に1スレッドで、局面ごとに置換表と履歴を
+作り直すので、結果は`--jobs`によりません（変わるのは所要時間の欄だけです）。
+出力先の`runs/`はGitに入りません。条件は各ディレクトリの`manifest.json`に残ります。
+
+## 記録
+
+`trace.jsonl`の各行は`record`が`replay`（1局の定跡の状態）、`position`（局面）、
+`search`（1回の探索）のどれかです。評価値はすべて、その局面の手番側から見た値です。
+
+`search`の`role`：
+
+- `short`、`reference`、`confirm`：N、8N、64Nノード。`confirm`は不一致の局面だけ
+- `loss`：1手だけを8Nノードで読む。両方の手が読み終えた深さにそろえる
+- `same_depth`：1手だけを、`short`が読み終えた深さで読む
+
+見落としの原因は、`reference`が`short`と同じ探索の続きであることを確かめたうえで決めます。
+
+- **打ち切られた反復で未到達**：ノードが尽きた反復で参照手が首位になるが、`short`はその手まで
+  進んでいなかった。先に読めば見つけられた可能性がある
+- **打ち切られた反復で再探索待ち**：同じ反復で参照手を読み終えていたが、窓を広げた読み直しの前に尽きた
+- **打ち切られた反復で乗り換え**：参照手が首位だったのに、最後の反復で別の手へ移った
+- **完了した反復で読んだ後に逆転**：`short`が読み終えたすべての反復で参照手も調べ、別の手を選んでいた。
+  参照手が首位になるのはさらに深い反復から
+- **不明**：記録からは決められない
