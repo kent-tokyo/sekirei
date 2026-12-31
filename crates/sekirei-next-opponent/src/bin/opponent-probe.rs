@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use sekirei_next_opponent::estimate::{self, Model};
 use sekirei_next_opponent::record::{self, Position, Record, Role, SCHEMA_VERSION, Score};
 use sekirei_next_opponent::summary;
 use sekirei_next_opponent::usi::{Answer, Engine};
@@ -15,7 +16,9 @@ use sekirei_next_opponent::usi::{Answer, Engine};
 const USAGE: &str = "usage:
   opponent-probe run SUITE OUT.jsonl --engine PATH [--option NAME=VALUE]...
                  [--budgets N,N,...] [--repeats 3] [--verify N] [--jobs 1]
-  opponent-probe report SUITE RECORDS.jsonl [--threshold 0.05]";
+  opponent-probe report SUITE RECORDS.jsonl [--threshold 0.05]
+  opponent-probe estimate SUITE MODEL.jsonl --opponent OPPONENT.jsonl [--trials 2000]
+  (--verify 0 skips the verification searches)";
 
 struct Args {
     engine: Option<String>,
@@ -25,6 +28,8 @@ struct Args {
     verify: u64,
     jobs: usize,
     threshold: f64,
+    opponent: Option<String>,
+    trials: usize,
 }
 
 fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
@@ -42,6 +47,8 @@ fn parse(flags: &[String]) -> Result<Args, String> {
         verify: 10_000_000,
         jobs: 1,
         threshold: 0.05,
+        opponent: None,
+        trials: 2000,
     };
     for pair in flags.chunks(2) {
         let [flag, value] = pair else {
@@ -57,6 +64,8 @@ fn parse(flags: &[String]) -> Result<Args, String> {
             "--verify" => args.verify = number(value)?,
             "--jobs" => args.jobs = number(value)?,
             "--threshold" => args.threshold = number(value)?,
+            "--opponent" => args.opponent = Some(value.clone()),
+            "--trials" => args.trials = number(value)?,
             _ => return Err(USAGE.into()),
         }
     }
@@ -93,7 +102,7 @@ fn probe(engine: &mut Engine, p: &Position, args: &Args) -> Result<Vec<Record>, 
             records.push(record(p, Role::Ladder, budget, nodes, a.mv.clone(), &a));
         }
     }
-    for mv in moves {
+    for mv in moves.into_iter().filter(|_| args.verify > 0) {
         let mut a = engine.search(&p.after(&mv), args.verify);
         // A mated reply has no search to report.
         if a.is_err() {
@@ -158,6 +167,18 @@ fn main_inner(argv: &[String]) -> Result<(), String> {
         "report" => {
             let records = record::parse_records(&read(file)?)?;
             print!("{}", summary::report(&suite, &records, args.threshold));
+            Ok(())
+        }
+        "estimate" => {
+            let model = Model::new(&record::parse_records(&read(file)?)?);
+            let path = args.opponent.as_deref().ok_or(USAGE)?;
+            let opponent = record::parse_records(&read(path)?)?;
+            println!("budgets: {:?}\n", model.budgets());
+            println!("| moves | exact | within one rung |\n|---:|---:|---:|");
+            for moves in [1, 5, 10, 20, 40, 80] {
+                let a = estimate::accuracy(&model, &opponent, moves, args.trials);
+                println!("| {} | {:.3} | {:.3} |", a.moves, a.exact, a.near);
+            }
             Ok(())
         }
         _ => Err(USAGE.into()),

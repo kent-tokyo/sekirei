@@ -4,15 +4,18 @@
 リンクされません。エンジンはUSIで動かします。指し手・推奨重み・既定値は変わりません。
 長期の目標は、相手が間違えやすい局面を見つけて誘導し、同じ道具で自分が罠にかかりそうな
 局面を見つけることです。計画は[研究計画](https://claude.ai/artifact/GszvTS4Wic6Vat2sZDfx5f)、
-結果は[Phase 0の記録](../../docs/experiments/next_opponent_phase0.md)にあります。
+結果は[Phase 0](../../docs/experiments/next_opponent_phase0.md)と
+[Phase 1](../../docs/experiments/next_opponent_phase1.md)の記録にあります。
 
 | ファイル | 内容 |
 |---|---|
 | `src/record.rs` | 局面集と、1回の探索の記録（版付きJSONL） |
 | `src/usi.rs` | 固定ノード探索に必要なUSIだけを扱う |
 | `src/summary.rs` | 指し手ごとの勝率の損と、損の手を選ばなくなるノード数 |
+| `src/estimate.rs` | 指し手から相手の読みの量を推定し、当たる割合を測る |
 | `src/bin/opponent-probe.rs` | 計測と集計のコマンド |
 | `suites/phase0.jsonl` | 「2八角」の再現局面3つと、比較用の自前局面9つ |
+| `suites/phase1.jsonl` | 読みの量の推定に使う自己対局の200局面 |
 
 ## 使い方
 
