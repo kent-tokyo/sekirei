@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::input::Record;
-use crate::outcome::Outcome;
+use crate::outcome::{EndReason, Outcome};
 
 /// Extra depth of the main comparison: a cutoff at depth `d` is searched to
 /// `d + 2`. Searches to `d` itself are reported apart.
@@ -68,6 +68,10 @@ pub struct Table {
     pub by_slack: BTreeMap<usize, Counts>,
     /// By `improving`; `None` when not recorded.
     pub by_improving: BTreeMap<Option<bool>, Counts>,
+    /// By whether the raw evaluation reached beta; `None` when not recorded.
+    pub by_raw: BTreeMap<Option<bool>, Counts>,
+    /// Proven mates for and against the side to move.
+    pub mates: [u64; 2],
     /// By root position.
     pub by_root: BTreeMap<String, Counts>,
     /// RFP cutoffs seen by the search at each depth, over the sampled roots.
@@ -111,6 +115,14 @@ impl Table {
                 .entry(r.improving)
                 .or_default()
                 .add(outcome);
+            table
+                .by_raw
+                .entry(r.raw_reaches_beta())
+                .or_default()
+                .add(outcome);
+            if let (EndReason::Mate, Some((_, score))) = (r.end, r.result) {
+                table.mates[usize::from(score < 0)] += 1;
+            }
             table
                 .by_root
                 .entry(r.root_id.clone())
@@ -179,11 +191,20 @@ impl Table {
             let name = improving.map_or("n/a", |yes| if yes { "yes" } else { "no" });
             row(out, &format!("improving {name}"), counts);
         }
+        for (&raw, &counts) in &self.by_raw {
+            let name = raw.map_or("n/a", |yes| if yes { ">= beta" } else { "< beta" });
+            row(out, &format!("raw eval {name}"), counts);
+        }
         let _ = writeln!(out);
         let _ = writeln!(
             out,
             "- unknown rate: {}",
             percent(self.total.unknown_rate())
+        );
+        let _ = writeln!(
+            out,
+            "- mates: {} for the side to move, {} against",
+            self.mates[0], self.mates[1]
         );
         let _ = writeln!(
             out,

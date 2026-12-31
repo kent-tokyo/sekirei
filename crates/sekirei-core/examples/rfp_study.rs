@@ -303,10 +303,11 @@ fn main() {
                 let _ = writeln!(
                     records,
                     "{{\"schema_version\":1,\"run_id\":\"{run_id}\",\"sample_id\":\"{sample_id}\",\
-\"root_id\":\"{root_id}\",\"depth\":{depth},\"beta\":{},\"eval\":{},\"margin\":{},\"improving\":{},\
+\"root_id\":\"{root_id}\",\"depth\":{depth},\"beta\":{},\"raw_eval\":{},\"eval\":{},\"margin\":{},\"improving\":{},\
 \"stratum_events\":{},\"target_depth\":{target},\"completed\":{completed},\"bound\":{},\"score\":{},\
 \"end_reason\":\"{end}\"}}",
                     cut.beta,
+                    cut.raw_eval,
                     cut.eval,
                     cut.margin,
                     cut.improving,

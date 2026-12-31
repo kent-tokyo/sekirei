@@ -40,6 +40,9 @@ fn the_specified_example_gives_two_two_three() {
     assert_eq!(table.shortfalls, [-1, -1]);
     assert_eq!(table.by_slack[&0].decided(), 2);
     assert_eq!(table.by_slack[&3].decided(), 2);
+    assert_eq!(table.by_raw[&Some(false)].decided(), 2);
+    assert_eq!(table.by_raw[&Some(true)].decided(), 2);
+    assert_eq!(table.mates, [1, 0]);
     assert_eq!(table.by_improving[&Some(true)].overturned, 1);
 }
 
@@ -78,6 +81,7 @@ fn missing_values_are_kept_as_missing() {
     let text = report(&records);
     assert!(text.contains("| slack n/a | 0 | 1 |"));
     assert!(text.contains("| improving n/a | 0 | 1 |"));
+    assert!(text.contains("| raw eval n/a | 0 | 1 |"));
 }
 
 #[test]

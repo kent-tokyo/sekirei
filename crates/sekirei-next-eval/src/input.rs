@@ -26,6 +26,8 @@ pub struct Record {
     pub depth: u32,
     /// Beta at the cutoff, for the side to move.
     pub beta: i32,
+    /// Evaluator output before correction history and TT bounds, if recorded.
+    pub raw_eval: Option<i32>,
     /// Evaluation RFP compared, if recorded.
     pub eval: Option<i32>,
     /// Margin RFP subtracted from it, if recorded; can be negative.
@@ -53,6 +55,12 @@ impl Record {
     /// counts as zero.
     pub fn slack(&self) -> Option<i64> {
         Some(i64::from(self.eval?) - i64::from(self.margin?.max(0)) - i64::from(self.beta))
+    }
+
+    /// Whether the evaluator's own output reached beta. If not, correction
+    /// history or a TT bound lifted it there.
+    pub fn raw_reaches_beta(&self) -> Option<bool> {
+        self.raw_eval.map(|raw| raw >= self.beta)
     }
 
     /// Repeated-search score minus beta.
@@ -94,6 +102,7 @@ struct Raw {
     root_id: String,
     depth: u32,
     beta: i32,
+    raw_eval: Option<i32>,
     eval: Option<i32>,
     margin: Option<i32>,
     improving: Option<bool>,
@@ -172,6 +181,7 @@ fn parse_line(line: &str) -> Result<Record, String> {
         root_id: raw.root_id,
         depth: raw.depth,
         beta: raw.beta,
+        raw_eval: raw.raw_eval,
         eval: raw.eval,
         margin: raw.margin,
         improving: raw.improving,
@@ -191,8 +201,7 @@ type Node = (
     String,
     u32,
     i32,
-    Option<i32>,
-    Option<i32>,
+    [Option<i32>; 3],
     Option<bool>,
     Option<u64>,
 );
@@ -226,8 +235,7 @@ pub fn parse(text: &str) -> Result<Vec<Record>, InputError> {
             r.root_id.clone(),
             r.depth,
             r.beta,
-            r.eval,
-            r.margin,
+            [r.raw_eval, r.eval, r.margin],
             r.improving,
             r.stratum_events,
         );
