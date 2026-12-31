@@ -45,6 +45,10 @@ preserves older per-change notes.
   Phase 5 predicts later scores and the result from the pieces, and Phase 6
   groups moves into plans; neither adds to what is known without them
   ([Phase 5](docs/next-opening/phase-5.md), [Phase 6](docs/next-opening/phase-6.md)).
+  Phase 7 lets a study build read moves that hand-made plans propose, which
+  loses games ([record](docs/next-opening/phase-7.md)). Phase 8 keeps a ledger
+  of moves no known game played and tries to refute them; none is adopted
+  ([record](docs/next-opening/phase-8.md)).
 - New unpublished crate `sekirei-next-eval` for research on evaluation methods
   beyond the current NNUE, and the `rfp_study` example of `sekirei-core`
   (feature `tune`). Phase 0 searches positions that reverse futility pruning

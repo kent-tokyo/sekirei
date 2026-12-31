@@ -8,6 +8,7 @@
 //! Phase 4 reviews the moves of an opening book ([`review`]).
 //! Phase 5 predicts what a position is worth many plies later ([`horizon`]).
 //! Phase 6 groups what a side does over several moves into plans ([`plan`]).
+//! Phase 8 keeps every new idea with what speaks against it ([`ledger`]).
 //! The engine does not link this crate.
 
 #![forbid(unsafe_code)]
@@ -16,6 +17,7 @@ pub mod bench;
 pub mod book;
 pub mod features;
 pub mod horizon;
+pub mod ledger;
 pub mod metrics;
 pub mod model;
 pub mod plan;

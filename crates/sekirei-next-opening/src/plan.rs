@@ -5,7 +5,7 @@
 //! That name is a lesson: during a game only [`Softmax`] may guess it, from the
 //! present position and the past.
 
-use crate::features::{Board, PLACES, STAND};
+use crate::features::{Board, Mv, PLACES, STAND};
 use crate::split::order;
 
 /// Numbers that describe a change.
@@ -97,6 +97,14 @@ impl Groups {
             }
         }
         groups
+    }
+
+    /// No groups, and every number of [`STAND`] weighs the same.
+    pub fn plain() -> Self {
+        Self {
+            scale: [1.0; SIZE],
+            centres: Vec::new(),
+        }
     }
 
     /// Standard deviation of every number of [`STAND`].
@@ -313,5 +321,88 @@ impl StrategySpec {
         } else {
             State::Going(progress)
         }
+    }
+}
+
+/// A plan written by hand, for trying out a search that reads plans.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Handmade {
+    /// What a player would call it.
+    pub name: &'static str,
+    /// Goal and limits; the chance is not used.
+    pub spec: StrategySpec,
+    /// Least and greatest value of numbers of [`STAND`] at which it may start.
+    start: &'static [(usize, f64, f64)],
+}
+
+/// Name, conditions to start, goal.
+type Draft = (
+    &'static str,
+    &'static [(usize, f64, f64)],
+    &'static [(usize, f64)],
+);
+
+const DRAFTS: [Draft; 8] = [
+    // King away from a rook that stays at home, or the other way round.
+    (
+        "castle left",
+        &[(0, 4.0, 6.0), (6, 0.0, 3.0)],
+        &[(0, 2.0), (1, 1.0), (2, 1.0)],
+    ),
+    (
+        "castle right",
+        &[(0, 2.0, 4.0), (6, 4.0, 8.0)],
+        &[(0, -2.0), (1, 1.0), (2, 1.0)],
+    ),
+    ("rook pawn", &[(3, 0.0, 3.0), (6, 0.0, 2.0)], &[(3, 2.0)]),
+    ("silvers forward", &[(12, 0.0, 8.0)], &[(12, 3.0)]),
+    (
+        "bishop exchange",
+        &[(8, 6.0, 16.0), (9, 0.0, 0.0)],
+        &[(9, 1.0)],
+    ),
+    (
+        "ranging rook",
+        &[(6, 1.0, 1.0), (7, 1.0, 1.0), (0, 4.0, 4.0)],
+        &[(6, 4.0)],
+    ),
+    ("edge pawn", &[(15, 0.0, 2.0)], &[(15, 1.0)]),
+    ("centre", &[(4, 0.0, 3.0)], &[(4, 2.0)]),
+];
+
+/// The plans written by hand.
+pub fn handmade() -> Vec<Handmade> {
+    let plan = |(id, &(name, start, goal)): (usize, &Draft)| {
+        let mut aim = [0.0; SIZE];
+        goal.iter().for_each(|&(i, by)| aim[i] = by);
+        let spec = StrategySpec {
+            id,
+            chance: 0.0,
+            goal: aim,
+            plies: 12,
+            loss: 200,
+        };
+        Handmade { name, spec, start }
+    };
+    DRAFTS.iter().enumerate().map(plan).collect()
+}
+
+impl Handmade {
+    /// Whether the plan makes sense here.
+    pub fn fits(&self, now: &Board) -> bool {
+        let stand = now.stand();
+        let holds = |&(i, least, most): &(usize, f64, f64)| (least..=most).contains(&stand[i]);
+        self.start.iter().all(holds)
+    }
+
+    /// Indexes of the moves that lead toward the goal.
+    pub fn moves(&self, now: &Board, moves: &[Mv]) -> Vec<usize> {
+        let (stand, plain) = (now.stand(), Groups::plain());
+        let toward = |mv: Mv| {
+            let after = now.stand_after(mv);
+            let change = std::array::from_fn(|i| after[i] - stand[i]);
+            self.spec.progress(&change, &plain) > 0.1
+        };
+        (0..moves.len()).filter(|&i| toward(moves[i])).collect()
     }
 }

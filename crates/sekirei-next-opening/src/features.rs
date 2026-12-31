@@ -204,6 +204,29 @@ impl Board {
         stand
     }
 
+    /// [`Board::stand`] after an own move, before the enemy replies.
+    pub fn stand_after(&self, mv: Mv) -> [f64; STAND.len()] {
+        let mut next = self.after(mv);
+        if mv.from.is_none() {
+            let count = &mut next.hands[0][usize::from(mv.kind)];
+            *count = count.saturating_sub(1);
+        }
+        let captured = self.squares[usize::from(mv.to)];
+        if (ENEMY..EMPTY).contains(&captured) {
+            // A promoted piece comes to hand as what it was.
+            let kind = match captured - ENEMY {
+                kind @ 8..=11 => kind - 8,
+                12 => BISHOP,
+                13 => ROOK,
+                kind => kind,
+            };
+            if kind < KING {
+                next.hands[0][usize::from(kind)] += 1;
+            }
+        }
+        next.stand()
+    }
+
     fn turn(&self, square: u8) -> u8 {
         if self.turned { 80 - square } else { square }
     }

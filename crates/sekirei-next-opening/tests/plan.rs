@@ -3,7 +3,7 @@
 use sekirei_next_opening::features::{Board, CLASSES, STAND};
 use sekirei_next_opening::plan::{
     CLUES, Change, Groups, SIZE, Seen, Softmax, State, Stop, StrategySpec, agreement, change,
-    clues, explained,
+    clues, explained, handmade,
 };
 
 const START: &str = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 13";
@@ -146,4 +146,65 @@ fn a_plan_ends_when_it_is_done_or_no_longer_fits() {
     assert_eq!(at(0.5, 4, false, -200), State::Stopped(Stop::Loss));
     assert_eq!(at(-0.5, 4, false, 0), State::Stopped(Stop::Away));
     assert_eq!(at(0.5, 8, false, 0), State::Stopped(Stop::Late));
+}
+
+#[test]
+fn plans_written_by_hand_start_where_they_fit() {
+    let plans = handmade();
+    let now = board(START);
+    let names: Vec<&str> = plans
+        .iter()
+        .filter(|p| p.fits(&now))
+        .map(|p| p.name)
+        .collect();
+    // The bishop has no open diagonal yet.
+    assert!(names.contains(&"castle left") && names.contains(&"ranging rook"));
+    assert!(!names.contains(&"castle right") && !names.contains(&"bishop exchange"));
+
+    let toward = |name: &str, now: &Board, usi: &[&str]| {
+        let moves: Vec<_> = usi.iter().map(|m| now.parse(m).unwrap()).collect();
+        let plan = plans.iter().find(|p| p.name == name).unwrap();
+        plan.moves(now, &moves)
+    };
+    assert_eq!(toward("rook pawn", &now, &["7g7f", "2g2f", "5i6h"]), [1]);
+    assert_eq!(toward("castle left", &now, &["7g7f", "2g2f", "5i6h"]), [2]);
+    assert_eq!(toward("ranging rook", &now, &["2h6h", "2h1h"]), [0]);
+    let open = board("lnsgkgsnl/1r5b1/pppppp1pp/6p2/9/2P6/PP1PPPPPP/1B5R1/LNSGKGSNL b - 3");
+    assert_eq!(toward("bishop exchange", &open, &["8h2b+", "2g2f"]), [0]);
+}
+
+#[test]
+fn a_move_changes_the_hand_too() {
+    let hand = |sfen: &str, usi: &str, name: &str| {
+        let now = board(sfen);
+        now.stand_after(now.parse(usi).unwrap())[number(name)]
+    };
+    let place = "4k4/9/+p1+b1+r4/P1B1R4/9/9/9/9/4K4 b G2P 1";
+    assert_eq!(hand(place, "P*5h", "pawns in hand"), 1.0);
+    assert_eq!(hand(place, "9d9c", "pawns in hand"), 3.0);
+    assert_eq!(hand(place, "G*5h", "other pieces in hand"), 0.0);
+    assert_eq!(
+        hand(
+            "4k4/9/2+b6/2R6/9/9/9/9/4K4 b - 1",
+            "7d7c",
+            "bishops in hand"
+        ),
+        1.0
+    );
+    assert_eq!(
+        hand(
+            "4k4/9/2+r6/2R6/9/9/9/9/4K4 b - 1",
+            "7d7c",
+            "bishops in hand"
+        ),
+        0.0
+    );
+    assert_eq!(
+        hand(
+            "4k4/9/2g6/2R6/9/9/9/9/4K4 b - 1",
+            "7d7c",
+            "other pieces in hand"
+        ),
+        1.0
+    );
 }
