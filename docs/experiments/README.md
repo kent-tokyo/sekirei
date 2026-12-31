@@ -15,6 +15,7 @@
 | RFPで省いた局面の読み直し（next-eval Phase 0） | [2026-12-31の診断](next_eval_phase0.md) |
 | RFPの判断の覆りの予測（next-eval Phase 1） | [2026-12-31の診断](next_eval_phase1.md) |
 | 局面の95トークン表現（next-eval T0） | [2026-12-31の診断](next_eval_t0.md) |
+| 読みの量で変わる指し手と罠（next-opponent Phase 0） | [2026-12-31の診断](next_opponent_phase0.md) |
 | Floodgateの5敗と手選択 | [初回](floodgate_v054_r6_rescue_2026-11-16/RESULTS.md)、[再分析](floodgate_v054_r6_rescue_2026-11-16/REANALYSIS.md)、[CSA](floodgate_v054_r6_rescue_2026-11-16/CSA_CHOICE.md) |
 | 公開詰み問題の証明・通常探索 | [11月14日](public_tsume_2026-11-14/PLAN.md)、[11月15日](public_tsume_2026-11-15/PLAN.md) |
 | 公開「次の一手」 | [索引と最終状態](issue289-published-next-move-2026-11-15.md) |

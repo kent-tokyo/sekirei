@@ -23,6 +23,10 @@ preserves older per-change notes.
 
 ### Added
 
+- New unpublished crate `sekirei-next-opponent` for research on opponent
+  modelling and traps. Phase 0 records which moves an engine chooses as its
+  node budget grows. The engine is unchanged. See
+  [the record](docs/experiments/next_opponent_phase0.md).
 - New unpublished crate `sekirei-next-opening` for research on opening play.
   Phase 0 measures which moves a short search misses right after the book ends
   ([record](docs/next-opening/phase-0.md)). `SearchDiagnostics` can record the

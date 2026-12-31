@@ -58,6 +58,7 @@ checksums, supported formats, and the scope of its qualification.
 | `sekirei-verify` | Exhaustive checks of the board primitives against simple reference models (not published) |
 | [sekirei-next-opening](crates/sekirei-next-opening/README.md) | Research on opening play after the book ends (not published, not used by the engine) |
 | [sekirei-next-eval](crates/sekirei-next-eval/README.md) | Research on evaluation methods beyond the current NNUE (not published, not used by the engine) |
+| [sekirei-next-opponent](crates/sekirei-next-opponent/README.md) | Research on opponent modelling and traps (not published, not used by the engine) |
 | `sekirei-stats` | Paired SPRT and Elo; re-checks a match run against its pair records |
 | [sekirei-mcp](docs/mcp.md) | MCP server: lets AI assistants analyze positions, solve mates and list legal moves through the USI engine |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN, legal moves, bounded single-worker analysis, MultiPV, mate analysis |

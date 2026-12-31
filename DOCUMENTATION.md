@@ -23,6 +23,7 @@
 | 次世代の評価方式を研究する（NNUEと並行） | [sekirei-next-eval](crates/sekirei-next-eval/README.md)、[研究ノート](crates/sekirei-next-eval/RESEARCH.md) |
 | 棋譜の画像を KIF にする | [sekirei-ocr](crates/sekirei-ocr/README.md) |
 | 序盤の指し方を研究する | [sekirei-next-opening](crates/sekirei-next-opening/README.md)、[現在の状態](docs/next-opening/status.md) |
+| 相手の読みと罠を研究する | [sekirei-next-opponent](crates/sekirei-next-opponent/README.md)、[Phase 0の記録](docs/experiments/next_opponent_phase0.md) |
 | 保存済みの解析を閲覧する | [Explorer](explorer/README.md)、[解析レコード仕様](docs/amateur_analysis_benchmark.md) |
 | CSA接続・復旧を確かめる | [ローカルリハーサル](scripts/DENRYU_REHEARSAL.md) |
 | WCSCの規定対応・連続稼働試験・届出を確認する | [WCSC参加準備](docs/wcsc_readiness.md) |

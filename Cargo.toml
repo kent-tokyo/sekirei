@@ -18,6 +18,7 @@ members = [
     "crates/sekirei-ocr",
     "crates/sekirei-next-opening",
     "crates/sekirei-next-eval",
+    "crates/sekirei-next-opponent",
 ]
 resolver = "2"
 
