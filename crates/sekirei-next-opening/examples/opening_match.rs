@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "support/arena.rs"]
+mod arena;
 #[path = "support/games.rs"]
 #[allow(dead_code)]
 mod games;
@@ -13,27 +15,22 @@ mod support;
 
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::io::Write;
 use std::rc::Rc;
-use std::time::Instant;
 
+use arena::{limits, new_searcher};
 use games::{read_games, yardstick_keys};
 use sekirei_book::position_key;
 use sekirei_core::board::Board;
 use sekirei_core::color::Color;
-use sekirei_core::movegen::is_in_check;
 use sekirei_core::mv::Move;
 use sekirei_core::search::{
-    MATE_SCORE, SearchConfig, SearchInfo, SearchIteration, Searcher, set_root_order_study,
-    set_soft_stop_study,
+    SearchConfig, SearchInfo, SearchIteration, set_root_order_study, set_soft_stop_study,
 };
-use sekirei_core::sfen::{PositionHistory, RepetitionOutcome, board_to_sfen, move_to_usi};
-use sekirei_core::tt::Tt;
+use sekirei_core::sfen::{board_to_sfen, move_to_usi};
 use sekirei_next_opening::bench::{POSITION_SCHEMA, Position, read};
 use sekirei_next_opening::features::{Board as Features, Mv};
 use sekirei_next_opening::model::Model;
 use sekirei_next_opening::rank::order;
-use sekirei_stats::{Sprt, Verdict, Wdl};
 use support::{load_weights, manifest, option, parallel, position, sha256};
 
 const USAGE: &str = "\
@@ -47,13 +44,8 @@ COLD ranks moves at the first search of a side, WARM at the later ones.
 --change plays with a clock counted in nodes instead of a fixed number, and
 gives the first side the extra time of Budget instead of the order.
 match appends to OUT.tsv, goes on after its last pair, and stops at the SPRT bound.";
-const HASH_MB: usize = 16;
-const MAX_DEPTH: u32 = 32;
 /// The order is given to searches of positions up to this ply.
 const OPENING_PLIES: usize = 40;
-const MAX_PLIES: usize = 320;
-/// The game ends when both sides see at least this score for the same side.
-const WIN_CP: i32 = 2_000;
 
 /// The clock of `--change`, in nodes: main time and increment.
 const MAIN: u64 = 150_000;
@@ -196,20 +188,6 @@ fn with_order<T>(
     result
 }
 
-fn limits(nodes: u64) -> SearchConfig {
-    SearchConfig {
-        max_depth: MAX_DEPTH,
-        node_limit: Some(nodes),
-        ..SearchConfig::default()
-    }
-}
-
-fn new_searcher() -> Searcher {
-    let mut searcher = Searcher::new(Tt::new(HASH_MB));
-    searcher.set_ybw_split(false);
-    searcher
-}
-
 /// Probability the model gives to each root move, in generation order.
 fn beliefs(model: &Model, board: &Board, last: Option<&str>, ply: usize) -> Beliefs {
     let moves = sekirei_core::movegen::generate_legal_moves(&mut board.clone());
@@ -309,85 +287,45 @@ struct Played {
 }
 
 fn play(models: &Rc<Models>, opening: &[String], studied: Color, nodes: u64) -> Played {
-    let (mut board, mut history): (Board, PositionHistory) = position(opening);
     let searchers = [new_searcher(), new_searcher()];
     let used = Rc::new(Cell::new(0));
     let mut banks = [MAIN; 2];
     let mut turns = [0; 2];
-    let mut last = opening.last().cloned();
-    let mut ply = opening.len();
-    // What the previous mover saw, for Black.
-    let mut seen = 0i32;
-    let points = |winner: Color| if winner == studied { 1 } else { -1 };
-    let result = loop {
-        let side = board.side_to_move;
-        match history.outcome_at_current_position() {
-            Some(RepetitionOutcome::Draw) => break 0,
-            Some(RepetitionOutcome::PerpetualCheck(loser)) => break points(loser.flip()),
-            None => {}
-        }
-        if ply >= MAX_PLIES {
-            break 0;
-        }
-        let searcher = &searchers[side as usize];
+    let (black, plies) = arena::play(opening, |turn| {
+        let own = turn.side as usize;
+        let searcher = &searchers[own];
         searcher.new_search();
-        let search = |config| searcher.search_with_history(&mut board.clone(), config, &history);
-        let treated = side == studied && ply < OPENING_PLIES;
+        let search =
+            |config| searcher.search_with_history(&mut turn.board.clone(), config, turn.history);
+        let treated = turn.side == studied && turn.ply < OPENING_PLIES;
         let info = if let Some(weights) = models.change {
-            let belief =
-                treated.then(|| (weights, beliefs(&models.cold, &board, last.as_deref(), ply)));
-            timed(&mut banks[side as usize], belief, &used, search)
+            let belief = treated.then(|| {
+                (
+                    weights,
+                    beliefs(&models.cold, turn.board, turn.last, turn.ply),
+                )
+            });
+            timed(&mut banks[own], belief, &used, search)
         } else if treated {
-            let warm = turns[side as usize] > 0;
-            with_order(models, warm, last.clone(), ply, &used, || {
+            let last = turn.last.map(str::to_string);
+            with_order(models, turns[own] > 0, last, turn.ply, &used, || {
                 search(limits(nodes))
             })
         } else {
             search(limits(nodes))
         };
-        turns[side as usize] += 1;
-        let Some(mv) = info.best_move else {
-            break points(side.flip());
-        };
-        let for_black = if side == Color::Black {
-            info.score
-        } else {
-            -info.score
-        };
-        let agreed =
-            for_black.signum() == seen.signum() && for_black.abs().min(seen.abs()) >= WIN_CP;
-        if agreed || info.score.abs() >= MATE_SCORE - 1000 {
-            break points(if for_black > 0 {
-                Color::Black
-            } else {
-                Color::White
-            });
-        }
-        seen = for_black;
-        board.do_move(mv);
-        history.push_after_move(board.hash(), side, is_in_check(&board, board.side_to_move));
-        last = Some(move_to_usi(mv));
-        ply += 1;
-    };
+        turns[own] += 1;
+        (info.best_move, Some(info.score))
+    });
     Played {
-        result,
-        plies: ply,
+        result: if studied == Color::Black {
+            black
+        } else {
+            -black
+        },
+        plies,
         used: used.get(),
     }
-}
-
-fn pair_counts(text: &str) -> Wdl {
-    let mut counts = Wdl::default();
-    for line in text.lines() {
-        let fields: Vec<&str> = line.split('\t').collect();
-        let sum = |i: usize| fields[i].parse::<i32>().expect("a result");
-        match (sum(1) + sum(2)).signum() {
-            1 => counts.wins += 1,
-            0 => counts.draws += 1,
-            _ => counts.losses += 1,
-        }
-    }
-    counts
 }
 
 /// Different start positions that are not in the official sets.
@@ -407,66 +345,30 @@ fn openings(dir: &str) -> Vec<Vec<String>> {
 
 fn run_match(args: &[String]) {
     let nodes = option(args, "--nodes", 10_000);
-    let jobs = option(args, "--jobs", 1) as usize;
-    let skip = option(args, "--skip", 0) as usize;
-    let minutes = option(args, "--minutes", 0);
     let change = args.iter().position(|a| a == "--change");
     let change = change.map(|i| args[i + 1].as_str());
     load_weights(&args[0]);
     let openings = openings(&args[3]);
-    let last = openings
-        .len()
-        .min(skip + option(args, "--pairs", 10_000) as usize);
-    let sprt = Sprt::default();
-    let started = Instant::now();
-    let mut text = std::fs::read_to_string(&args[4]).unwrap_or_default();
-    let mut verdict = Verdict::Undecided;
-    // Whole batches are judged, so that short games do not count first.
-    while verdict == Verdict::Undecided
-        && (minutes == 0 || started.elapsed().as_secs() < minutes * 60)
-    {
-        let from = skip + text.lines().count();
-        let batch = last.saturating_sub(from).min(jobs * 25);
-        if batch == 0 {
-            break;
-        }
-        let lines = parallel(batch, jobs, |i| {
-            let models = Rc::new(Models::load(&args[1], &args[2], change));
-            let id = from + i;
-            let games = [Color::Black, Color::White]
-                .map(|studied| play(&models, &openings[id], studied, nodes));
-            let [a, b] = &games;
-            format!(
-                "{id}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-                a.result, b.result, a.plies, b.plies, a.used, b.used
-            )
-        });
-        let lines = lines.concat();
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&args[4])
-            .expect("open OUT.tsv");
-        file.write_all(lines.as_bytes()).expect("write OUT.tsv");
-        text.push_str(&lines);
-        verdict = sprt.judge(pair_counts(&text)).expect("SPRT").verdict;
-    }
-    let counts = pair_counts(&text);
-    let judged = sprt.judge(counts).expect("SPRT");
-    let run = manifest(serde_json::json!({
+    let mut run = arena::run(args, &args[4], openings.len(), |id| {
+        let models = Rc::new(Models::load(&args[1], &args[2], change));
+        let games = [Color::Black, Color::White]
+            .map(|studied| play(&models, &openings[id], studied, nodes));
+        let [a, b] = &games;
+        format!(
+            "{}\t{}\t{}\t{}\t{}\t{}",
+            a.result, b.result, a.plies, b.plies, a.used, b.used
+        )
+    });
+    let inputs = serde_json::json!({
         "weights_sha256": sha256(&args[0]),
         "cold_sha256": sha256(&args[1]),
         "warm_sha256": sha256(&args[2]),
         "change_sha256": change.and_then(sha256),
-        "openings": openings.len(),
         "nodes": nodes,
-        "jobs": jobs,
-        "pairs_won_drawn_lost": [counts.wins, counts.draws, counts.losses],
-        "llr": judged.llr,
-        "verdict": format!("{:?}", judged.verdict),
-        "seconds": started.elapsed().as_secs(),
-    }));
-    println!("{}", serde_json::to_string_pretty(&run).unwrap());
+    });
+    let fields = inputs.as_object().unwrap().clone();
+    run.as_object_mut().unwrap().extend(fields);
+    println!("{}", serde_json::to_string_pretty(&manifest(run)).unwrap());
 }
 
 fn main() {

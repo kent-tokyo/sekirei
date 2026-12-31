@@ -40,7 +40,8 @@ preserves older per-change notes.
   [record](docs/next-opening/phase-1.md)). Phase 2 adds a small model that
   ranks legal moves offline ([record](docs/next-opening/phase-2.md)). Phase 3
   tries that order and longer searches in research builds only
-  ([record](docs/next-opening/phase-3.md)).
+  ([record](docs/next-opening/phase-3.md)). Phase 4 reviews the moves of a
+  development book with searches ([record](docs/next-opening/phase-4.md)).
 - New unpublished crate `sekirei-next-eval` for research on evaluation methods
   beyond the current NNUE, and the `rfp_study` example of `sekirei-core`
   (feature `tune`). Phase 0 searches positions that reverse futility pruning
