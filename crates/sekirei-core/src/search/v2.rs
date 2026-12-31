@@ -1835,6 +1835,9 @@ fn node(
     // Static evaluation.
     #[cfg(feature = "tune")]
     let mut raw_eval = NO_EVAL;
+    // The correction history alone lifted the evaluation to beta: no search
+    // result backs it, and such cutoffs are often overturned.
+    let mut only_corrected = false;
     let mut corr: Option<(CorrKeys, i32)> = None;
     let (static_eval, eval) = if in_check {
         (NO_EVAL, NO_EVAL)
@@ -1855,6 +1858,7 @@ fn node(
         if tt_hit && !is_decisive(tt_score) && (if tt_score > se { has_lower } else { has_upper }) {
             ev = tt_score;
         }
+        only_corrected = ev == se && raw < beta && se >= beta;
         if ply == 1
             && excluded.is_none()
             && let Some(samples) = state
@@ -1960,6 +1964,7 @@ fn node(
             && depth <= p::V2_RFP_DEPTH()
             && eval - margin >= beta
             && eval >= beta
+            && !only_corrected
             && !is_decisive(eval)
             && !is_decisive(beta)
             && (tt_move.is_none() || tt_capture)
