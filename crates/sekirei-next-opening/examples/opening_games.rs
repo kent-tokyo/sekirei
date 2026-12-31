@@ -27,9 +27,10 @@ use sekirei_core::tt::Tt;
 use support::{command, load_weights, manifest, option, parallel, position, sha256};
 
 const USAGE: &str = "usage: opening_games WEIGHTS.bin SEKIREI_BIN OUT_DIR [--games 600] \
-[--held-out 100] [--seed 1] [--jobs 1] [--ranging 0] [--book BOOK.jsonl]\n\
+[--held-out 100] [--seed 1] [--jobs 1] [--ranging 0] [--book BOOK.jsonl] [--plies 256]\n\
 --ranging: chance in percent that a side is made to swing its rook.\n\
---book: replay every game against this book instead of building one.";
+--book: replay every game against this book instead of building one.\n\
+--plies: stop every game here, for start positions.";
 /// Until this ply, a close second-best move is sometimes played.
 const VARIED_PLIES: usize = 24;
 const VARIED_NODES: u64 = 8_000;
@@ -99,7 +100,7 @@ fn swing(board: &Board, history: &PositionHistory, file: u8) -> Option<Move> {
     (info.score >= SWING_FLOOR_CP).then_some(mv)
 }
 
-fn play(id: usize, seed: u64, ranging: u64) -> Game {
+fn play(id: usize, seed: u64, ranging: u64, plies: usize) -> Game {
     let mut rng = seed.wrapping_mul(0x1_0000_0001).wrapping_add(id as u64);
     // The file each side still has to swing its rook to.
     let mut targets = [Color::Black, Color::White].map(|_| {
@@ -109,7 +110,7 @@ fn play(id: usize, seed: u64, ranging: u64) -> Game {
     let (mut board, mut history) = position(&[]);
     let mut moves = Vec::new();
     let mut result = "0.5";
-    while moves.len() < MAX_PLIES {
+    while moves.len() < plies {
         let side = board.side_to_move;
         match history.outcome_at_current_position() {
             Some(RepetitionOutcome::Draw) => break,
@@ -246,6 +247,7 @@ fn main() {
     let out = Path::new(&args[2]);
     std::fs::create_dir_all(out).expect("create OUT_DIR");
     let ranging = option(&args, "--ranging", 0);
+    let plies = option(&args, "--plies", MAX_PLIES as u64) as usize;
     let given_book = args.iter().position(|a| a == "--book").map(|i| {
         let path = args.get(i + 1).expect("--book needs a file");
         std::path::absolute(path).unwrap()
@@ -258,7 +260,7 @@ fn main() {
     let started = Instant::now();
     load_weights(&args[0]);
 
-    let mut games = parallel(count, jobs, |i| play(i, seed, ranging));
+    let mut games = parallel(count, jobs, |i| play(i, seed, ranging, plies));
     let mut seen = HashSet::new();
     let mut repeated = 0;
     for (i, game) in games.iter_mut().enumerate() {
@@ -312,6 +314,7 @@ fn main() {
         "held_out_repeated": repeated,
         "black_wins_white_wins_draws": results,
         "seed": seed,
+        "max_plies": plies,
         "jobs": jobs,
         "varied_plies": VARIED_PLIES,
         "varied_nodes": VARIED_NODES,

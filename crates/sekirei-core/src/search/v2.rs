@@ -328,7 +328,7 @@ fn ft_key(color: Color, m: Move) -> usize {
 /// Tactical moves: captures and pawn promotions (ordered and pruned as
 /// captures; everything else, drops included, is quiet).
 #[inline]
-fn is_tactical(board: &Board, m: Move) -> bool {
+pub(super) fn is_tactical(board: &Board, m: Move) -> bool {
     (m.from.is_some() && board.piece_at(m.to).is_some())
         || (m.promote && m.piece_kind == PieceKind::Fu)
 }

@@ -1,8 +1,14 @@
 //! Coverage for the counters that only search experiments read.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
-use super::{SearchConfig, SearchDiagnostics, Searcher, params};
+use super::{
+    RootOrderStudy, SearchConfig, SearchDiagnostics, Searcher, params, set_root_order_study,
+    set_soft_stop_study,
+};
+use crate::board::Board;
+use crate::mv::Move;
 use crate::sfen::parse_position_cmd_with_history;
 use crate::tt::Tt;
 
@@ -171,4 +177,91 @@ fn check_rfp_samples() {
     let none = SearchDiagnostics::counters_only().with_rfp_samples(3, 100, 7);
     assert!(none.rfp_samples().samples.is_empty());
     assert_eq!(none.rfp_samples().events_by_depth.iter().sum::<u64>(), 0);
+}
+
+#[test]
+#[ignore = "other tune tests set process-wide parameters; run alone"]
+fn a_root_order_study_moves_quiet_moves_only_and_ends_cleanly() {
+    super::on_search_stack(|| {
+        let config = SearchConfig {
+            max_depth: 20,
+            node_limit: Some(3_000),
+            ..SearchConfig::default()
+        };
+        let (board, history) =
+            parse_position_cmd_with_history("startpos moves 7g7f 3c3d 2g2f 4c4d 2f2e 2b3c")
+                .expect("position");
+        let search = || {
+            let observer = Arc::new(SearchDiagnostics::counters_only().with_root_passes());
+            let info = Searcher::with_diagnostics(Tt::new(4), observer.clone())
+                .search_with_history(&mut board.clone(), config, &history);
+            let order = observer.root_passes()[0].order.clone();
+            ((info.best_move, info.score, info.nodes, info.pv), order)
+        };
+        let (plain, before) = search();
+        let tactical = |order: &[Move]| -> Vec<Option<Move>> {
+            let keep = |m: &Move| super::v2::is_tactical(&board, *m).then_some(*m);
+            order.iter().map(keep).collect()
+        };
+
+        set_root_order_study(Some(Rc::new(|_: &Board, moves: &[Move]| {
+            Some(moves.iter().rev().copied().collect())
+        })));
+        let (_, reversed) = search();
+        assert_ne!(reversed, before);
+        assert_eq!(tactical(&reversed), tactical(&before));
+        let quiet = |order: &[Move]| -> Vec<Move> {
+            let quiet = |m: &&Move| !super::v2::is_tactical(&board, **m);
+            order.iter().filter(quiet).copied().collect()
+        };
+        let mut expected = quiet(&before);
+        expected.reverse();
+        assert_eq!(quiet(&reversed), expected);
+
+        // A missing or repeated move, no proposal, and no study change nothing.
+        let broken: [Rc<RootOrderStudy>; 3] = [
+            Rc::new(|_, moves| Some(moves[1..].to_vec())),
+            Rc::new(|_, moves| Some(vec![moves[0]; moves.len()])),
+            Rc::new(|_, _| None),
+        ];
+        for study in broken {
+            set_root_order_study(Some(study));
+            assert_eq!(search(), (plain.clone(), before.clone()));
+        }
+        set_root_order_study(None);
+        assert_eq!(search(), (plain, before));
+    });
+}
+
+#[test]
+#[ignore = "other tune tests set process-wide parameters; run alone"]
+fn a_soft_stop_study_ends_the_search_after_an_iteration() {
+    super::on_search_stack(|| {
+        let config = SearchConfig {
+            max_depth: 20,
+            node_limit: Some(3_000),
+            ..SearchConfig::default()
+        };
+        let (board, history) =
+            parse_position_cmd_with_history("startpos moves 7g7f 3c3d").expect("position");
+        let search = || {
+            Searcher::new(Tt::new(4)).search_with_history_trace(
+                &mut board.clone(),
+                config,
+                &history,
+            )
+        };
+        let (_, all) = search();
+        assert!(all.len() > 4);
+        set_soft_stop_study(Some(Rc::new(|depth, _, _, _| depth == 4)));
+        let (info, cut) = search();
+        assert_eq!((info.depth, cut.len()), (4, 4));
+        assert_eq!(
+            (info.best_move, info.score),
+            (all[3].best_move, all[3].score)
+        );
+        assert_eq!(info.nodes, all[3].nodes);
+        set_soft_stop_study(None);
+        assert_eq!(search().1.len(), all.len());
+    });
 }

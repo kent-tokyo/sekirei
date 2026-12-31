@@ -863,6 +863,8 @@ impl Searcher {
                     )
                 }
             });
+            #[cfg(feature = "tune")]
+            let stop = stop || root_study::stops(depth, state.budget.nodes(), best_move, score);
             if stop {
                 break;
             }
