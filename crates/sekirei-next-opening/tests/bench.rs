@@ -162,10 +162,10 @@ fn the_split_repeats_and_never_leaks() {
 
 #[test]
 fn independent_games_reach_the_wanted_shares() {
-    let set: Vec<Game> = (0..200)
+    let set: Vec<Game> = (0..200usize)
         .map(|i| Game {
             id: format!("g{i}"),
-            class: if i % 4 == 0 { "rare" } else { "usual" }.into(),
+            class: if i.is_multiple_of(4) { "rare" } else { "usual" }.into(),
             keys: vec!["start".into(), format!("p{i}")],
             candidates: vec![Candidate {
                 ply: 1,
@@ -177,7 +177,7 @@ fn independent_games_reach_the_wanted_shares() {
     let count = |split, rare: bool| {
         let of = |p: &&_| {
             let p: &sekirei_next_opening::split::Pick = p;
-            p.split == split && (p.game % 4 == 0) == rare
+            p.split == split && p.game.is_multiple_of(4) == rare
         };
         picks.iter().filter(of).count()
     };
@@ -302,6 +302,7 @@ fn the_report_counts_ranks_losses_and_gaps() {
     assert!(text.contains(all), "{text}");
     assert!(text.contains("| 定跡手の直接採用 | 1 | 0.0% | 0.0% | 60 | 60 | 100.0% | 0.0% |"));
     assert!(text.contains("| 王手 | 1 |"));
+    assert!(text.contains("| c | b | 60 |") && !text.contains("| d | b |"));
     // The reference move is second in the engine's order, first in the other.
     assert!(text.contains("| 参照手 | 0.0%（0.0〜0.0） | 100.0%（100.0〜100.0） |"));
     assert!(text.contains("| B 静的policy | 参照手 | 100.0%（100.0〜100.0） |"));

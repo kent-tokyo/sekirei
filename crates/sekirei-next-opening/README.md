@@ -5,22 +5,30 @@
 長期の目標は、数手単位の構想をAI自身が見つけ、その構想を単位に探索できるようにすることです。
 段階と次の仮説は[現在の状態](../../docs/next-opening/status.md)にあります。
 
-現在はPhase 0の測定だけです。定跡手がなくなった直後の局面を短い探索と8倍の探索で読み、
-短い探索が見落とした手と、その理由を数えます。
+現在あるのは測定だけです。
+
+- Phase 0：定跡手がなくなった直後の局面を短い探索と8倍の探索で読み、短い探索が見落とした手と理由を数える
+- Phase 1：戦型と手数を散らし、訓練・調整・封印に分けた1,000局面のベンチマーク
+  （[台帳と手順](../../bench/next-opening/README.md)）
 
 | ファイル | 内容 |
 |---|---|
 | `src/book.rs` | USIエンジンの定跡ログ（`BookDecisionLog`）から、局面ごとの定跡の状態と離脱・再合流を求める |
 | `src/trace.rs` | 記録（版付きJSONL）の型と検査。壊れた行は行番号付きのエラー |
 | `src/metrics.rs` | 一致、初期順位、見落としの原因、損失の集計 |
+| `src/strategy.rs` | 局面だけから戦型を分ける。根拠がなければ不明 |
+| `src/split.rs` | 局面の選択と、棋譜群ごとの漏れのない分割 |
+| `src/bench.rs` | ベンチマークの局面・測定の型、重複の検査、集計 |
+| `src/bin/opening-bench.rs` | ベンチマークの検査（`check`）と表（`report`） |
 | `src/bin/opening-report.rs` | 記録を読んで表を出すコマンド |
 | `examples/opening_games.rs` | 自己対局、開発用定跡の作成、エンジンによる定跡判定 |
-| `examples/opening_trace.rs` | 離脱局面の探索と記録 |
+| `examples/opening_trace.rs` | 離脱局面の探索と記録（Phase 0） |
+| `examples/opening_bench.rs` | ベンチマークの局面の選択（`select`）と探索（`search`） |
 
 クレート本体は`serde`だけに依存します。`examples/`は`sekirei-core`と`sekirei-book`を使い、
 `study` feature（`sekirei-core/tune`）が必要です。
 
-## 使い方
+## 使い方（Phase 0）
 
 ```bash
 cargo build --release --locked -p sekirei --features opening-book

@@ -18,6 +18,9 @@ pub const MEASUREMENT_SCHEMA: &str = "sekirei-next-opening-measurement-v1";
 /// Moves this close to the best one count as equally good.
 pub const NEAR_CP: i32 = 20;
 
+/// Positions listed with their moves.
+const EXAMPLES: usize = 5;
+
 /// Where the position lies relative to the book.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -473,6 +476,27 @@ pub fn report(positions: &[Position], measurements: &[Measurement], split: Split
         &phase(Phase::Rejoined),
         |p, _| p.book_move.as_deref(),
     );
+
+    let mut worst: Vec<(i32, Pair)> = trusted
+        .iter()
+        .filter_map(|&(p, m)| {
+            let loss = m.losses.get(m.warm.bestmove.as_deref()?).copied()??;
+            Some((loss, (p, m)))
+        })
+        .collect();
+    worst.sort_by_key(|&(loss, (p, _))| (std::cmp::Reverse(loss), &p.position_id));
+    out.push_str("\n損失の大きい例（明確・僅差だけ、履歴を引き継ぐ）\n\n");
+    out.push_str("| 局面 | 手順 | 選んだ手 | 参照手 | 損失 |\n|---|---|---|---|---:|\n");
+    for (loss, (p, m)) in worst.iter().take(EXAMPLES) {
+        let _ = writeln!(
+            out,
+            "| {} | `startpos moves {}` | {} | {} | {loss} |",
+            p.position_id,
+            p.moves_usi,
+            m.warm.bestmove.as_deref().unwrap_or_default(),
+            m.reference.bestmove.as_deref().unwrap_or_default(),
+        );
+    }
 
     let time = |f: fn(&Measurement) -> u64| {
         let mut times: Vec<u64> = rows.iter().map(|(_, m)| f(m)).collect();
