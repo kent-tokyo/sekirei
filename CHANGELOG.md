@@ -23,6 +23,13 @@ preserves older per-change notes.
 
 ### Added
 
+- New unpublished crate `sekirei-next-opening` for research on opening play.
+  Phase 0 measures which moves a short search misses right after the book ends
+  ([record](docs/next-opening/phase-0.md)). `SearchDiagnostics` can record the
+  root move order of every pass in `tune` builds. The engine is unchanged.
+  Phase 1 adds a benchmark of 1,000 self-play opening positions with leak-free
+  splits ([ledger](bench/next-opening/README.md),
+  [record](docs/next-opening/phase-1.md)).
 - New unpublished crate `sekirei-next-eval` for research on evaluation methods
   beyond the current NNUE, and the `rfp_study` example of `sekirei-core`
   (feature `tune`). Phase 0 searches positions that reverse futility pruning
