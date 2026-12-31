@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::run::{Run, SCHEMA_VERSION};
-use crate::{Error, at, report};
+use crate::{Error, at, guard, report};
 
 /// What saving a run did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,16 +102,7 @@ impl Store {
 
     /// Takes the ledger's lock. The system releases it if the process dies.
     fn lock(&self) -> Result<File, Error> {
-        let path = self.root.join("lock");
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(at(&path))?;
-        file.try_lock()
-            .map_err(|e| Error::new(format!("another sekirei-lab is writing: {e}")))?;
-        Ok(file)
+        guard::lock(&self.root.join("lock"), "another sekirei-lab is writing")
     }
 
     /// Reads one run.

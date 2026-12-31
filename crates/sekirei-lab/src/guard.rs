@@ -5,6 +5,7 @@
 use std::fs::{File, OpenOptions};
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use crate::{Error, at};
 
@@ -59,16 +60,26 @@ pub fn disk_free(path: &Path) -> Result<u64, Error> {
         .ok_or_else(|| Error::new(format!("cannot read free space of {}", existing.display())))
 }
 
-/// Takes the machine-wide lock for a heavy job. It is released when the
-/// returned file is dropped or the process dies.
-pub fn lock(path: &Path) -> Result<File, Error> {
+/// Takes a lock file. It is released when the returned file is dropped or the
+/// process dies.
+///
+/// It waits up to a second: a child process being started holds a copy of
+/// every descriptor until it has replaced itself, so a lock just released can
+/// look taken for a moment.
+pub fn lock(path: &Path, holder: &str) -> Result<File, Error> {
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(path)
         .map_err(at(path))?;
-    file.try_lock()
-        .map_err(|e| Error::new(format!("another heavy sekirei-lab job is running: {e}")))?;
+    let mut tries = 50;
+    while let Err(e) = file.try_lock() {
+        tries -= 1;
+        if tries == 0 {
+            return Err(Error::new(format!("{holder}: {e}")));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
     Ok(file)
 }

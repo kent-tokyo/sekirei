@@ -251,7 +251,7 @@ fn verify(args: &Args, env: &Env, id: &str, out: &mut dyn Write) -> Result<u8, E
 
 /// Checks that a heavy job may start here, and holds the lock while it runs.
 fn admit(env: &Env, out_dir: &Path) -> Result<std::fs::File, Error> {
-    let lock = guard::lock(&env.heavy_lock)?;
+    let lock = guard::lock(&env.heavy_lock, "another heavy sekirei-lab job is running")?;
     let processes = match &env.processes {
         Some(list) => list.clone(),
         None => guard::processes()?,

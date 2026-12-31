@@ -303,7 +303,7 @@ fn heavy_jobs_wait_their_turn() {
     env.free_kib = Some(1024);
     assert!(call(&env, &with("run-match", "m")).1.contains("MiB free"));
     env.free_kib = Some(u64::MAX);
-    let lock = guard::lock(&env.heavy_lock).unwrap();
+    let lock = guard::lock(&env.heavy_lock, "test").unwrap();
     assert!(
         call(&env, &with("run-match", "m"))
             .1
@@ -521,8 +521,7 @@ fn defaults_come_from_the_surroundings() {
     );
     assert_eq!(code, 0, "{text}");
     // An import that cannot take the lock is an error, not a refusal.
-    let lock = std::fs::File::open(scratch.path("ledger/lock")).unwrap();
-    lock.try_lock().unwrap();
+    let _lock = guard::lock(&scratch.path("ledger/lock"), "test").unwrap();
     std::fs::write(scratch.path("m/pairs.jsonl"), "").unwrap();
     let (code, text) = call(&env, &["import-match", "../m"]);
     assert_eq!(code, 2, "{text}");

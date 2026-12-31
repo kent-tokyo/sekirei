@@ -323,11 +323,8 @@ fn an_unfinished_run_updates_and_a_finished_one_does_not() {
     let id = id_of(&added);
     let more = std::fs::read_to_string(dir.join("pairs.jsonl")).unwrap() + &pair(2, 1, 1);
     std::fs::write(dir.join("pairs.jsonl"), more).unwrap();
-    assert!(
-        call(&env, &["import-match", "run"])
-            .1
-            .starts_with("updated ")
-    );
+    let (_, text) = call(&env, &["import-match", "run"]);
+    assert!(text.starts_with("updated "), "{text}");
     let store = Store::open(&scratch.path("ledger")).unwrap();
     assert_eq!(store.events(&id).unwrap()[1].seq, 2);
 
@@ -359,8 +356,7 @@ fn the_ledger_protects_itself() {
     let run_dir = store.run_dir(&run.id).unwrap();
 
     // Another writer holds the lock.
-    let lock = std::fs::File::open(scratch.path("ledger/lock")).unwrap();
-    lock.try_lock().unwrap();
+    let lock = sekirei_lab::guard::lock(&scratch.path("ledger/lock"), "test").unwrap();
     assert!(
         store
             .save(&run)
