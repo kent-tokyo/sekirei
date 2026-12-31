@@ -2,7 +2,7 @@
 //!
 //! Phase 0 replays games, records the root move order and every iteration of a
 //! short and a long search ([`trace`]), and counts which moves the short search
-//! missed and why ([`metrics`]). Phase 1 fixes a benchmark ([`bench`]) with
+//! missed and why ([`metrics`]). Phase 1 fixes a benchmark ([`mod@bench`]) with
 //! leak-free splits ([`split`]). Phase 2 ranks the legal moves of a position
 //! ([`rank`]) with a small model ([`model`]) of cheap features ([`features`]).
 //! The engine does not link this crate.
