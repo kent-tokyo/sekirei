@@ -32,6 +32,7 @@ SELFPLAY_MANIFEST = ROOT / "crates/sekirei-selfplay/Cargo.toml"
 VERIFY_MANIFEST = ROOT / "crates/sekirei-verify/Cargo.toml"
 NEXT_OPENING_MANIFEST = ROOT / "crates/sekirei-next-opening/Cargo.toml"
 NEXT_EVAL_MANIFEST = ROOT / "crates/sekirei-next-eval/Cargo.toml"
+NEXT_OPPONENT_MANIFEST = ROOT / "crates/sekirei-next-opponent/Cargo.toml"
 WORKSPACE_MANIFESTS = {
     **PUBLISHED_MANIFESTS,
     "sekirei-wasm": WASM_MANIFEST,
@@ -41,6 +42,7 @@ WORKSPACE_MANIFESTS = {
     "sekirei-verify": VERIFY_MANIFEST,
     "sekirei-next-opening": NEXT_OPENING_MANIFEST,
     "sekirei-next-eval": NEXT_EVAL_MANIFEST,
+    "sekirei-next-opponent": NEXT_OPPONENT_MANIFEST,
 }
 
 
