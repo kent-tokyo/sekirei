@@ -1,0 +1,82 @@
+name: CI light
+
+# For pull requests that change only documents and the research crates, which no
+# engine crate depends on. Everything else runs ci.yml. The path list here, the
+# one in the scope step and paths-ignore in ci.yml must stay equal
+# (scripts/test_ci_scope.py checks it).
+on:
+  pull_request:
+    paths:
+      - "*.md"
+      - "docs/**/*.md"
+      - "bench/next-opening/**"
+      - "crates/sekirei-next-*/*.md"
+      - "crates/sekirei-next-*/Cargo.toml"
+      - "crates/sekirei-next-*/src/**"
+      - "crates/sekirei-next-*/tests/**"
+      - "crates/sekirei-next-*/examples/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Keep hosted runners independent of the local target-cpu=native setting.
+  RUSTFLAGS: ""
+
+jobs:
+  light:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The merge commit and its parents, for the scope step.
+          fetch-depth: 2
+      - name: scope
+        id: scope
+        # full=true: another file changed too, so ci.yml runs and covers it all.
+        run: |
+          others=$(git diff --name-only HEAD^1 HEAD -- . \
+            ':(exclude,glob)*.md' \
+            ':(exclude,glob)docs/**/*.md' \
+            ':(exclude,glob)bench/next-opening/**' \
+            ':(exclude,glob)crates/sekirei-next-*/*.md' \
+            ':(exclude,glob)crates/sekirei-next-*/Cargo.toml' \
+            ':(exclude,glob)crates/sekirei-next-*/src/**' \
+            ':(exclude,glob)crates/sekirei-next-*/tests/**' \
+            ':(exclude,glob)crates/sekirei-next-*/examples/**')
+          research=$(git diff --name-only HEAD^1 HEAD -- crates bench)
+          if [ -n "$others" ]; then
+            echo "The full CI covers this pull request:"
+            echo "$others"
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$research" ]; then
+            echo "research=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: documents and public contracts
+        if: ${{ steps.scope.outputs.full != 'true' }}
+        run: |
+          bash scripts/test_public_contracts.sh
+          python3 scripts/check_public_surface.py
+          python3 scripts/validate_rshogi_capability_audit.py
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        if: ${{ steps.scope.outputs.research == 'true' }}
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: ${{ steps.scope.outputs.research == 'true' }}
+      - name: fmt
+        if: ${{ steps.scope.outputs.research == 'true' }}
+        run: cargo fmt --check
+      - name: clippy
+        if: ${{ steps.scope.outputs.research == 'true' }}
+        run: cargo clippy --locked -p 'sekirei-next-*' --all-targets -- -D warnings
+      - name: doc
+        if: ${{ steps.scope.outputs.research == 'true' }}
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --locked -p 'sekirei-next-*' --no-deps
+      - name: test
+        if: ${{ steps.scope.outputs.research == 'true' }}
+        run: cargo test --locked --release -p 'sekirei-next-*'
