@@ -7,6 +7,7 @@
 #[path = "support/arena.rs"]
 #[allow(dead_code)]
 mod arena;
+#[allow(dead_code)]
 mod support;
 
 use std::collections::HashSet;
@@ -298,7 +299,7 @@ impl Reader {
             let loss = self.judge(&network, tune, uses).loss;
             if loss < best.0 {
                 best = (loss, network.clone(), epoch + 1);
-            } else if epoch >= best.2 + 1 {
+            } else if epoch > best.2 {
                 break;
             }
         }
