@@ -87,30 +87,126 @@ class Block(nn.Module):
         self.qkv, self.join = nn.Linear(width, 3 * width), nn.Linear(width, width)
         self.ffn = nn.Sequential(nn.Linear(width, hidden), nn.GELU(), nn.Linear(hidden, width))
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, bias: torch.Tensor | None = None) -> torch.Tensor:
         n, length, width = x.shape
         q, k, v = self.qkv(self.norm1(x)).view(n, length, 3, self.heads, -1).permute(2, 0, 3, 1, 4)
-        seen = nn.functional.scaled_dot_product_attention(q, k, v)  # no causal mask
+        seen = nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=bias)  # no causal mask
         x = x + self.join(seen.transpose(1, 2).reshape(n, length, width))
         return x + self.ffn(self.norm2(x))
 
 
-class Transformer(nn.Module):
-    """Embedding 64, two pre-norm blocks, four heads, FFN 128, mean pooling."""
+def distance_edges() -> torch.Tensor:
+    """1 + the file and rank offset between two squares; 0 with a hand slot."""
+    file, rank = torch.arange(81) // 9, torch.arange(81) % 9
+    edges = torch.zeros(1, 95, 95, dtype=torch.long)
+    edges[0, :81, :81] = 1 + (file[None] - file[:, None] + 8) * 17 + rank[None] - rank[:, None] + 8
+    return edges
 
-    def __init__(self) -> None:
+
+def ray_tables() -> tuple[torch.Tensor, torch.Tensor]:
+    """For each pair of squares, the kind of line (0 none, 1 file or rank,
+    2 diagonal), and which squares lie strictly between them."""
+    line, between = torch.zeros(81, 81, dtype=torch.long), torch.zeros(81, 81, 81)
+    for a in range(81):
+        for df, dr in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            passed, f, r = [], a // 9 + df, a % 9 + dr
+            while 0 <= f < 9 and 0 <= r < 9:
+                b = f * 9 + r
+                line[a, b] = 1 + (df != 0 and dr != 0)
+                between[a, b, passed] = 1
+                passed.append(b)
+                f, r = f + df, r + dr
+    return line, between
+
+
+LINE, BETWEEN = ray_tables()
+UP = (torch.arange(81)[:, None] // 9 == torch.arange(81)[None] // 9) & (torch.arange(81)[:, None] > torch.arange(81)[None])
+
+
+def ray_edges(tokens: torch.Tensor) -> torch.Tensor:
+    """Which slider reaches which square, stopping at the first piece: 1-3 own
+    rook, bishop, lance (promoted ones too), 4-6 the opponent's; 7-12 the same
+    seen from the reached square; 0 otherwise."""
+    board = tokens[:, :81]
+    clear = ((board > 0).float() @ BETWEEN.view(-1, 81).T).view(-1, 81, 81) == 0
+    edges = torch.zeros(len(tokens), 95, 95, dtype=torch.long)
+    reach = edges[:, :81, :81]
+    for owner, up in ((0, UP), (1, UP.T)):
+        for kind, codes, line in ((1, (7, 14), LINE == 1), (2, (6, 13), LINE == 2), (3, (2,), up)):
+            slider = torch.isin(board, torch.tensor(codes) + 14 * owner)
+            reach[slider[:, :, None] & clear & line] = kind + 3 * owner
+    back = reach.transpose(1, 2).clone()
+    reach[(reach == 0) & (back > 0)] = back[(reach == 0) & (back > 0)] + 6
+    return edges
+
+
+def king_edges(tokens: torch.Tensor) -> torch.Tensor:
+    """Squares one or two steps from a king: 1-2 own, 3-4 the opponent's, from
+    the king to the square; 5-8 back."""
+    file, rank = torch.arange(81) // 9, torch.arange(81) % 9
+    steps = torch.maximum((file[None] - file[:, None]).abs(), (rank[None] - rank[:, None]).abs())
+    ring = torch.where(steps <= 2, steps, 0)
+    edges = torch.zeros(len(tokens), 95, 95, dtype=torch.long)
+    each = torch.arange(len(tokens))
+    for owner in (1, 0):  # the own king wins where the rings of both kings meet
+        king = (tokens[:, :81] == KING + 14 * owner).int().argmax(1)
+        near = torch.where(ring[king] > 0, ring[king] + 2 * owner, 0)
+        edges[each, king, :81] = near
+        edges[each, :81, king] = torch.where(near > 0, near + 4, edges[each, :81, king])
+    return edges
+
+
+def drop_edges(tokens: torch.Tensor) -> torch.Tensor:
+    """Hand slots and the empty squares they can be dropped on: 1 own, 2 the
+    opponent's, 3-4 back. Two pawns on a file and dead squares are excluded;
+    check and mate by a pawn drop are not looked at."""
+    board, rank = tokens[:, :81], torch.arange(81) % 9
+    edges = torch.zeros(len(tokens), 95, 95, dtype=torch.long)
+    for owner in (0, 1):
+        depth = rank if owner == 0 else 8 - rank
+        pawns = (board == 1 + 14 * owner).view(-1, 9, 9).any(2).repeat_interleave(9, 1)
+        for slot in range(7):
+            legal = (board == 0) & (depth >= {0: 1, 1: 1, 2: 2}.get(slot, 0))
+            legal &= tokens[:, 81 + 7 * owner + slot, None] > 0
+            if slot == 0:
+                legal &= ~pawns
+            edges[:, 81 + 7 * owner + slot, :81] = legal * (1 + owner)
+            edges[:, :81, 81 + 7 * owner + slot] = legal * (3 + owner)
+    return edges
+
+
+# Name: function of the tokens and number of edge kinds.
+BIASES = {"distance": (lambda _: DISTANCE, 290), "rays": (ray_edges, 13), "king": (king_edges, 9), "drops": (drop_edges, 5)}
+DISTANCE = distance_edges()
+
+
+class Transformer(nn.Module):
+    """Embedding 64, two pre-norm blocks, four heads, FFN 128, mean pooling. Each
+    name in `biases` adds a learned number per head to the attention of the
+    pairs it marks, starting at zero."""
+
+    def __init__(self, biases: tuple[str, ...] = ()) -> None:
         super().__init__()
+        self.biases = nn.ModuleDict({name: nn.Embedding(BIASES[name][1], 4) for name in biases})
+        for table in self.biases.values():
+            nn.init.zeros_(table.weight)
         self.piece, self.square = nn.Embedding(29, 64), nn.Embedding(81, 64)
         self.hand = nn.Embedding(14 * 19, 64)  # owner, kind and count together
         for table in (self.piece, self.square, self.hand):
             nn.init.normal_(table.weight, std=0.1)
-        self.blocks = nn.Sequential(Block(64, 4, 128), Block(64, 4, 128))
+        self.blocks = nn.ModuleList([Block(64, 4, 128), Block(64, 4, 128)])
         self.norm, self.out = nn.LayerNorm(64), nn.Linear(64, 1)
 
     def forward(self, tokens: torch.Tensor) -> torch.Tensor:
         board = self.piece(tokens[:, :81]) + self.square.weight
         hand = self.hand(torch.arange(14) * 19 + tokens[:, 81:])
-        return self.out(self.norm(self.blocks(torch.cat([board, hand], 1))).mean(1)).squeeze(1)
+        x, bias = torch.cat([board, hand], 1), None
+        for name, table in self.biases.items():
+            more = table(BIASES[name][0](tokens)).permute(0, 3, 1, 2)
+            bias = more if bias is None else bias + more
+        for block in self.blocks:
+            x = block(x, bias)
+        return self.out(self.norm(x).mean(1)).squeeze(1)
 
 
 MODELS = {"nnue": Nnue, "mlp": Mlp, "transformer": Transformer}
@@ -158,6 +254,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--model", choices=MODELS, required=True)
+    parser.add_argument("--bias", action="append", choices=BIASES, default=[],
+                        help="shogi relation added to the attention (transformer only; repeatable)")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--examples", type=int, default=1_500_000)
     parser.add_argument("--batch", type=int, default=512)
@@ -166,7 +264,8 @@ def main() -> None:
     parser.add_argument("--limit", type=int, help="use only this many training records (overfitting test)")
     parser.add_argument("--save", type=Path, required=True, help="output prefix")
     args = parser.parse_args()
-    torch.manual_seed(args.seed)
+    if args.bias and args.model != "transformer":
+        parser.error("--bias needs --model transformer")
     records, validation = load(args.directory / "train.bin"), load(args.directory / "validation.bin")
     scale = teacher_scale(records)
     rng = np.random.default_rng(args.seed)
@@ -175,12 +274,14 @@ def main() -> None:
     unseen = validation[validation["flags"] == 0]
     teacher = lambda rec: 1 / (1 + np.exp(-rec["score"].astype(np.float64) / scale))
     target = args.mix * outcome(records) + (1 - args.mix) * teacher(records)
-    model = MODELS[args.model]()
+    make = (lambda: Transformer(tuple(args.bias))) if args.model == "transformer" else MODELS[args.model]
+    torch.manual_seed(args.seed)
+    model = make()
     seconds = train(model, records["tokens"], torch.from_numpy(target).float(), args.examples, args.batch,
                     args.rate, rng, lambda *x: print("step %d loss %.4f %.0fs" % x, flush=True))
     args.save.parent.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), args.save.with_suffix(".pt"))
-    copy = MODELS[args.model]()
+    copy = make()
     copy.load_state_dict(torch.load(args.save.with_suffix(".pt"), weights_only=True))
     start = time.time()
     p = predict(model, unseen["tokens"])
@@ -191,7 +292,7 @@ def main() -> None:
     fitted = losses(predict(model, records["tokens"][:50_000]), target[:50_000])
     brier, log_loss = losses(p, outcome(unseen))
     report = {
-        "model": args.model, "seed": args.seed, "examples": args.examples, "records": len(records),
+        "model": args.model, "bias": args.bias, "seed": args.seed, "examples": args.examples, "records": len(records),
         "batch": args.batch, "rate": args.rate, "mix": args.mix, "teacher_scale": scale,
         "parameters": sum(x.numel() for x in model.parameters()), "threads": torch.get_num_threads(),
         "train_seconds": round(seconds, 1), "inference_us": round(inference * 1e6, 1),
