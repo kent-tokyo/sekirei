@@ -32,6 +32,9 @@ preserves older per-change notes.
   `scripts/select_next_eval_roots.py` and the `predict_rfp` example, which
   compares predictors of overturned cutoffs. The engine is unchanged. See
   [the record](docs/experiments/next_eval_phase1.md).
+- `sekirei-next-eval` T0: `tokenizer` turns a position into 95 tokens
+  (`s95-v1`) and back, as input for a Transformer teacher. The engine is
+  unchanged. See [the record](docs/experiments/next_eval_t0.md).
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in

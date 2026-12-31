@@ -4,7 +4,8 @@ SekireiのNNUEに代わる評価方式を研究するクレートです。非公
 エンジンにはリンクされません。USIエンジンの指し手・推奨重み・既定値は変わりません。
 研究の段階、結果、次に検証する仮説は[研究ノート](RESEARCH.md)にあります。
 
-現在はPhase 0・1の解析器です。Reverse Futility Pruning（RFP）は、評価値がβを十分に
+いまあるのは、局面を95トークンに変換する`s95-v1`（[T0の記録](../../docs/experiments/next_eval_t0.md)）と、
+Phase 0・1の解析器です。解析器の対象は次のとおりです。Reverse Futility Pruning（RFP）は、評価値がβを十分に
 上回る局面で、その先の探索を省略します。省略した局面を別の探索で2手深く読み直し、
 βを下回った件数を数え、どの局面が覆るかを予測できるか比べます。
 
@@ -14,15 +15,22 @@ SekireiのNNUEに代わる評価方式を研究するクレートです。非公
 | `src/input.rs` | 記録の読み込みと検査。破損は行番号付きのエラー |
 | `src/summary.rs` | 深さ、余裕幅、improving、補正前の評価値ごとの集計 |
 | `src/predict.rs` | 覆りの予測（表とロジスティック回帰）を、元の局面単位の交差検証で比較 |
+| `src/tokenizer.rs` | 局面と95トークンの相互変換、外部入力の検査、左右反転 |
+| `examples/inspect_tokens.rs` | SFENのファイルを変換し、逆変換の一致と時間を出すコマンド。`--print`でトークンも表示 |
 | `examples/analyze_rfp.rs` | 記録を読んで表を出すコマンド |
 | `examples/predict_rfp.rs` | 予測の比較表を出すコマンド。引数は追加の深さと記録 |
 
 標本の採取と読み直しは、探索を持つ`sekirei-core`の`rfp_study`（`tune` feature専用）が行い、
-ファイルで受け渡します。両クレートの間にCargoの依存はありません。
+ファイルで受け渡します。
+`sekirei-core`はテストとexampleだけが使い、エンジンからこのクレートへの依存はありません。
 
 ## 使い方
 
 ```bash
+# 局面をトークンに変換して確かめる
+cargo run --release -p sekirei-next-eval --example inspect_tokens -- \
+  docs/experiments/probcut_see_bound_v0.4.4/own-speed32.sfen
+
 # 合成データ
 cargo run -p sekirei-next-eval --example analyze_rfp -- crates/sekirei-next-eval/tests/fixtures/rfp.jsonl
 
