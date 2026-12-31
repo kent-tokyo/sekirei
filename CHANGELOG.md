@@ -42,6 +42,9 @@ preserves older per-change notes.
 - `sekirei-next-eval` T0: `tokenizer` turns a position into 95 tokens
   (`s95-v1`) and back, as input for a Transformer teacher. The engine is
   unchanged. See [the record](docs/experiments/next_eval_t0.md).
+- `sekirei-next-eval` T1: `tokenize_gensfen` turns a split of self-play lines
+  into teacher records, and `scripts/check_next_eval_records.py` checks them.
+  See [the record](docs/experiments/next_eval_t1.md).
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in
