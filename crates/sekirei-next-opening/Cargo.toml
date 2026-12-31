@@ -27,6 +27,10 @@ path = "src/bin/opening-report.rs"
 name = "opening-bench"
 path = "src/bin/opening-bench.rs"
 
+[[bin]]
+name = "opening-policy"
+path = "src/bin/opening-policy.rs"
+
 [[example]]
 name = "opening_bench"
 required-features = ["study"]
