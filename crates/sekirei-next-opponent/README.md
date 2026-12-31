@@ -5,7 +5,9 @@
 長期の目標は、相手が間違えやすい局面を見つけて誘導し、同じ道具で自分が罠にかかりそうな
 局面を見つけることです。計画は[研究計画](https://claude.ai/artifact/GszvTS4Wic6Vat2sZDfx5f)、
 結果は[Phase 0](../../docs/experiments/next_opponent_phase0.md)と
-[Phase 1](../../docs/experiments/next_opponent_phase1.md)の記録にあります。
+[Phase 1](../../docs/experiments/next_opponent_phase1.md)、
+[Phase 3](../../docs/experiments/next_opponent_phase3.md)の記録にあります。
+Phase 2は[Phase 1の記録](../../docs/experiments/next_opponent_phase1.md)の追試2です。
 
 | ファイル | 内容 |
 |---|---|
