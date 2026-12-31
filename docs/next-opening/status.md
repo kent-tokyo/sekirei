@@ -45,3 +45,8 @@
 - `docs/yardstick`の局面は照合して除くだけで、標本・教師・調整には使わない。
 - [sekirei-next-eval](https://github.com/kent-tokyo/sekirei/pull/547)とは独立に進め、
   評価関数と静的な枝刈りには触れない。
+
+## Phase以外の診断
+
+- [ノード配分の比較（successive halving、2手のビーム）](beam-search.md)：改善は確認できず、不採用
+  （2026-12-31）。同じ案は繰り返さない。
