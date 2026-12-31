@@ -394,7 +394,18 @@ pub fn report(positions: &[Position], measurements: &[Measurement], split: Split
         count(Trust::Unstable),
         count(Trust::Unknown),
     );
+    let trusted: Vec<Pair> = rows
+        .iter()
+        .copied()
+        .filter(|(_, m)| {
+            let kind = m.target().map(|(kind, _)| kind);
+            matches!(kind, Some(Trust::Clear | Trust::NearTie))
+        })
+        .collect();
+    out.push_str("全局面\n\n");
     order_table(&mut out, &rows);
+    out.push_str("\n参照手が明確か僅差の局面だけ\n\n");
+    order_table(&mut out, &trusted);
 
     let _ = write!(out, "\n短い探索（定跡OFF）\n\n{CHOICE_HEAD}");
     choice_row(
@@ -406,6 +417,17 @@ pub fn report(positions: &[Position], measurements: &[Measurement], split: Split
     choice_row(&mut out, "全体（履歴なし）", &rows, |_, m| {
         m.cold.bestmove.as_deref()
     });
+    for (label, choice) in [
+        (
+            "明確・僅差だけ（履歴を引き継ぐ）",
+            (|m| &m.warm) as fn(&Measurement) -> &Answer,
+        ),
+        ("明確・僅差だけ（履歴なし）", |m| &m.cold),
+    ] {
+        choice_row(&mut out, label, &trusted, |_, m| {
+            choice(m).bestmove.as_deref()
+        });
+    }
     let mut strata: BTreeMap<String, Vec<Pair>> = BTreeMap::new();
     for &(p, m) in &rows {
         let shape = shape(&p.key);

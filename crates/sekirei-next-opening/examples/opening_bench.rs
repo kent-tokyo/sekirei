@@ -43,6 +43,8 @@ const SPACING: usize = 4;
 const REFERENCE: u64 = 64;
 const LOSS: u64 = 16;
 const LINES: u32 = 5;
+/// Each ranked move gets about as many nodes as the reference.
+const RANKING: u64 = REFERENCE * LINES as u64;
 const HASH_MB: usize = 64;
 const MAX_DEPTH: u32 = 64;
 
@@ -382,7 +384,7 @@ fn measure(target: &Position, run_id: &str, nodes: u64) -> Measurement {
         run_id: run_id.into(),
         position_id: target.position_id.clone(),
         static_order: root.static_order(),
-        lines: root.lines(nodes * REFERENCE),
+        lines: root.lines(nodes * RANKING),
         cold,
         warm,
         reference,
@@ -443,7 +445,7 @@ fn search(args: &[String]) {
         "hash_mb": HASH_MB,
         "jobs": jobs,
         "nodes": {"short": nodes, "reference": nodes * REFERENCE,
-            "lines": nodes * REFERENCE, "loss": nodes * LOSS},
+            "lines": nodes * RANKING, "loss": nodes * LOSS},
         "multi_pv": LINES,
         "seconds": started.elapsed().as_secs(),
     }));

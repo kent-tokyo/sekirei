@@ -81,7 +81,8 @@ fn swing(board: &Board, history: &PositionHistory, file: u8) -> Option<Move> {
         Color::White => format!("8b{}b", 10 - file),
     };
     let mv = move_from_usi(&usi, board).ok()?;
-    if mv.piece_kind != PieceKind::Hisha || !generate_legal_moves(&mut board.clone()).contains(&mv) {
+    if mv.piece_kind != PieceKind::Hisha || !generate_legal_moves(&mut board.clone()).contains(&mv)
+    {
         return None;
     }
     let config = SearchConfig {
