@@ -5,7 +5,7 @@
 [![Ask DeepWiki](docs/assets/ask-deepwiki.svg)](https://deepwiki.com/kent-tokyo/sekirei)
 [![Release](https://img.shields.io/badge/release-v0.5.9-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.9)
 [![crates.io](https://img.shields.io/crates/v/sekirei.svg)](https://crates.io/crates/sekirei)
-[![License](https://img.shields.io/crates/l/sekirei.svg)](LICENSE)
+[![License](https://img.shields.io/crates/l/sekirei.svg)](#license)
 
 [日本語](README_ja.md)
 
