@@ -36,6 +36,8 @@ use super::heuristics::{CorrKeys, HistoryTable};
 use super::params as p;
 #[cfg(feature = "tune")]
 use super::probcut_study::{ProbCutOutcome, Trial};
+#[cfg(feature = "tune")]
+use super::rfp_study::RfpCut;
 use super::{
     MATE_SCORE, SearchHistory, SearchState, TtEntry, current_move_at, cut_at, evaluate_for_search,
     evaluate_with_cached, play, probe_eval_cache, probe_tt_for_search_pv, quiescence_with_pending,
@@ -1831,11 +1833,17 @@ fn node(
     materialize_pending(board, pending);
 
     // Static evaluation.
+    #[cfg(feature = "tune")]
+    let mut raw_eval = NO_EVAL;
     let mut corr: Option<(CorrKeys, i32)> = None;
     let (static_eval, eval) = if in_check {
         (NO_EVAL, NO_EVAL)
     } else {
         let raw = evaluate_with_cached(state, board, cached, probe_mate);
+        #[cfg(feature = "tune")]
+        {
+            raw_eval = raw;
+        }
         let keys = CorrKeys::of(board, stm);
         let mut c = state.history.correction(keys);
         if p::V2_CORR_CONT_W() != 0 {
@@ -1960,7 +1968,32 @@ fn node(
                 c.exit(3);
             }
             diag(state, entry_depth, 3);
-            return beta + (eval - beta) / 3;
+            let score = beta + (eval - beta) / 3;
+            #[cfg(feature = "tune")]
+            if let Some(sampler) = state.counters().and_then(|c| c.rfp_samples.as_ref()) {
+                sampler.record(
+                    board,
+                    history,
+                    RfpCut {
+                        ply,
+                        depth,
+                        entry_depth,
+                        alpha,
+                        beta,
+                        raw_eval,
+                        corrected_eval: static_eval,
+                        eval,
+                        margin,
+                        improving,
+                        opponent_worsening: opp_worsening,
+                        cut_node,
+                        tt_hit,
+                        tt_capture,
+                        returned: score,
+                    },
+                );
+            }
+            return score;
         }
 
         // Null move at expected cut nodes (V2_NMP 1: at every non-PV node).

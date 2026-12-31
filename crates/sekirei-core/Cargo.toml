@@ -77,5 +77,9 @@ path = "src/bin/rule_probe.rs"
 name = "probcut_study"
 required-features = ["tune"]
 
+[[example]]
+name = "rfp_study"
+required-features = ["tune"]
+
 [lints.rust]
 missing_docs = "warn"

@@ -24,6 +24,10 @@ self-play) beat r8 and ships in v0.5.9. The user's tournament goal is a top fini
 [WCSC readiness](docs/wcsc_readiness.md) and [NNUE lineage](docs/nnue_lineage.md)
 current with every change.
 
+Alongside step 3, `sekirei-next-eval` researches evaluation methods that could
+replace the NNUE (user, 2026-12-31). Its stages and next hypothesis are in its
+[research notes](crates/sekirei-next-eval/RESEARCH.md).
+
 Plans in `docs/plans/`, experiment records, the local `ROADMAP.md` and `tasks/`
 are history. Do not resume a "next step" from them unless the user asks.
 

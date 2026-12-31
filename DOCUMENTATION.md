@@ -20,6 +20,7 @@
 | モバイルへ組み込む | [対応範囲と制限](docs/mobile_integration.md) |
 | ブラウザで対局・検討する | [GUI](gui/README.md) |
 | 公式サイトを直す | `site/`（`.github/workflows/pages.yml`が公開） |
+| 次世代の評価方式を研究する（NNUEと並行） | [sekirei-next-eval](crates/sekirei-next-eval/README.md)、[研究ノート](crates/sekirei-next-eval/RESEARCH.md) |
 | 棋譜の画像を KIF にする | [sekirei-ocr](crates/sekirei-ocr/README.md) |
 | 保存済みの解析を閲覧する | [Explorer](explorer/README.md)、[解析レコード仕様](docs/amateur_analysis_benchmark.md) |
 | CSA接続・復旧を確かめる | [ローカルリハーサル](scripts/DENRYU_REHEARSAL.md) |

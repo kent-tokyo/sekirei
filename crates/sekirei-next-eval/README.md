@@ -1,0 +1,82 @@
+# sekirei-next-eval
+
+SekireiのNNUEに代わる評価方式を研究するクレートです。非公開（`publish = false`）で、
+エンジンにはリンクされません。USIエンジンの指し手・推奨重み・既定値は変わりません。
+研究の段階、結果、次に検証する仮説は[研究ノート](RESEARCH.md)にあります。
+
+現在はPhase 0の解析器です。Reverse Futility Pruning（RFP）は、評価値がβを十分に
+上回る局面で、その先の探索を省略します。省略した局面を別の探索で2手深く読み直し、
+βを下回った件数を数えます。
+
+| ファイル | 内容 |
+|---|---|
+| `src/outcome.rs` | 読み直した結果とβの比較（覆った・維持・不明・特殊終局） |
+| `src/input.rs` | 記録の読み込みと検査。破損は行番号付きのエラー |
+| `src/summary.rs` | 深さ、余裕幅、improving、補正前の評価値ごとの集計 |
+| `examples/analyze_rfp.rs` | 記録を読んで表を出すコマンド |
+
+標本の採取と読み直しは、探索を持つ`sekirei-core`の`rfp_study`（`tune` feature専用）が行い、
+ファイルで受け渡します。両クレートの間にCargoの依存はありません。
+
+## 使い方
+
+```bash
+# 合成データ
+cargo run -p sekirei-next-eval --example analyze_rfp -- crates/sekirei-next-eval/tests/fixtures/rfp.jsonl
+
+# 実測（公開r6、32局面、最大256標本）
+cargo run --release --locked -p sekirei-core --features tune --example rfp_study -- \
+  "$R6" docs/experiments/probcut_see_bound_v0.4.4/own-speed32.sfen target/rfp-study
+cargo run -p sekirei-next-eval --example analyze_rfp -- target/rfp-study/records.jsonl
+
+# 1標本だけを再現（読み筋は samples.jsonl の iterations）
+cargo run --release --locked -p sekirei-core --features tune --example rfp_study -- \
+  "$R6" docs/experiments/probcut_see_bound_v0.4.4/own-speed32.sfen target/rfp-one \
+  --only 'own-speed32.sfen#28/d3/1'
+```
+
+`rfp_study`は1スレッドで動き、同じ引数なら同じ標本と結果を出します。元の探索を観測あり・なしで
+2回行い、最善手・評価値・深さ・ノード数・読み筋が違えば停止します。標本は局面ファイルの各局面と
+残り深さごとに`--per-depth`件（既定1）を、`--seed`で決まる順位の低い順に選びます。
+公式の`sprt.sfen`と`gauge.sfen`は、この調査や調整に使いません。
+
+出力先には次の3つができます。生ログなのでGitには入れません。
+
+- `run.json`：コミット、ビルド、CPU、重みと局面のSHA-256、条件、深さ別のRFP件数、除外件数
+- `samples.jsonl`：標本ごとの手順、SFEN、評価値（補正前・補正後・TT反映後）、マージン、読み直しの各深さ
+- `records.jsonl`：`analyze_rfp`の入力
+
+## `records.jsonl`の形式（`schema_version` 1）
+
+1行が1つの読み直しです。スコアは対象局面の手番側から見たcpです。
+
+| 項目 | 必須 | 内容 |
+|---|---|---|
+| `schema_version` | ○ | 1 |
+| `run_id`、`sample_id`、`root_id` | ○ | 実行、標本、元の局面。`run_id`・`sample_id`・`target_depth`の組は一意 |
+| `depth`、`beta` | ○ | RFPが打ち切った時点の残り深さとβ |
+| `raw_eval` | | 履歴補正・TT反映の前の評価値 |
+| `eval` | | RFPが比較に使った評価値 |
+| `margin` | | `eval`から引いたマージン。浅いimprovingの局面では負になる |
+| `improving` | | 2手前の自分の局面より評価が上がったか |
+| `stratum_events` | | 同じ元の局面・同じ深さでRFPが打ち切った回数（再訪を含む） |
+| `target_depth` | ○ | 読み直した深さ。`depth`+2が主集計、`depth`と同じなら対照 |
+| `completed` | ○ | 読み直しが終わったか |
+| `bound` | 完了時 | `exact`、`lower`、`upper`、`unknown` |
+| `score` | 完了時 | 読み直しのスコア |
+| `end_reason` | ○ | `completed`、`node_limit`、`aborted`、`history_mismatch`、`mate`、`repetition`、`declaration` |
+
+取得できない任意項目は省くか`null`にします（0で埋めない）。未知の版・項目、重複、壊れた行、
+完了した記録の値の欠落、同じ標本の食い違いはエラーになります。
+
+## 数字の読み方
+
+- 覆り率は「覆った ÷（覆った＋維持）」です。読み直した探索との不一致の割合で、真の誤りの割合や
+  対局の敗率ではありません。
+- 余裕幅は「`eval` − max(`margin`, 0) − β」です。探索は`eval`がβ以上であることも要求するためです。
+- 標本は深さごとに同数を採るので、全体の覆り率は浅い深さを軽く数えます。
+  RFPの回数で重み付けした値を別に出します。
+- 詰み・千日手・宣言勝ちは通常の集計に入れません。
+- 読み直しは対象局面をルートにします。ルートはPV局面として読み、RFPの対象になりません。
+  TTと学習履歴は空から始めます。元の探索木の内部ノードとは条件が違います。
+- 深さ`d`の結果は、`d`+2まで反復深化した途中の深さ`d`の結果です。
