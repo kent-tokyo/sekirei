@@ -53,6 +53,14 @@ name = "opening_horizon"
 required-features = ["study"]
 
 [[example]]
+name = "opening_discover"
+required-features = ["study"]
+
+[[example]]
+name = "opening_search"
+required-features = ["study"]
+
+[[example]]
 name = "opening_plan"
 required-features = ["study"]
 
