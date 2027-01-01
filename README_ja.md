@@ -3,7 +3,7 @@
 [![CI](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml/badge.svg)](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/kent-tokyo/sekirei/branch/main/graph/badge.svg?flag=rust-engine)](https://codecov.io/gh/kent-tokyo/sekirei)
 [![Ask DeepWiki](docs/assets/ask-deepwiki.svg)](https://deepwiki.com/kent-tokyo/sekirei)
-[![Release](https://img.shields.io/badge/release-v0.5.9-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.9)
+[![Release](https://img.shields.io/badge/release-v0.5.10-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.10)
 [![crates.io](https://img.shields.io/crates/v/sekirei.svg)](https://crates.io/crates/sekirei)
 [![License](https://img.shields.io/crates/l/sekirei.svg)](#ライセンス)
 
@@ -12,7 +12,7 @@
 SekireiはRust(safe Rust)で書かれた、NNUE評価のオープンソース将棋エンジン(将棋AI)です。
 将棋GUI(USI)、Floodgate(CSA)、Rustクレート、WebAssembly、AIアシスタント(MCP)から使えます。
 [公式サイト・ブラウザ対局](https://sekirei.org/ja)。
-実験的な段階で、`0.5.9`はUSIエンジン、
+実験的な段階で、`0.5.10`はUSIエンジン、
 CSAクライアント、対局ランナー、ブラウザAPIを提供します。
 対局には別配布の推奨NNUE重み`nn_r9`を使います。重みがない場合は駒得評価で動きます。
 
@@ -57,7 +57,7 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 | [sekirei-mcp](docs/mcp.md) | MCPサーバー。AIアシスタントからUSIエンジン経由で局面解析・詰み探索・合法手の列挙を行う |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN、合法手、上限付き1ワーカー解析、MultiPV、詰み解析 |
 
-ブラウザ用パッケージは`npm install sekirei-wasm@0.5.9`で導入します。
+ブラウザ用パッケージは`npm install sekirei-wasm@0.5.10`で導入します。
 評価器のバイト列を呼出側から渡せますが、重みは同梱しません。
 配布物の照合は[配布ガイド](docs/releases/npm_wasm.md)にまとめています。
 
@@ -97,7 +97,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 目標は電竜戦での上位入賞です。安く回せる標準の棋力テスト（並列のpaired SPRTと固定YaneuraOuゲージ）は
 整い、それを使った最初の自己対局ネット`nn_r7`をv0.5.6で公開しました。v0.5.7とv0.5.8ではSPSAで
 探索パラメータを再調整し（+12.7±7.6、+22.7±10.6 Elo）、v0.5.8では`nn_r7`に+33.9±17.9 Eloで勝った
-`nn_r8`を公開し、v0.5.9では`nn_r8`に+47.4±22.0 Eloで勝った`nn_r9`を公開しました。現在（2026-12）は探索の改善、共通機能の
+`nn_r8`を公開し、v0.5.9では`nn_r8`に+47.4±22.0 Eloで勝った`nn_r9`を公開しました。v0.5.10は重みを`nn_r9`のまま、
+枝刈りの改善で+43.0±21.0 Elo（`nn_r9`で測定）です。現在（2027-01）は探索の改善、共通機能の
 クレート化、大会運用の準備を進めています（[WCSC参加準備](docs/wcsc_readiness.md)）。
 棋力に影響しうる変更は
 [標準の棋力テスト](docs/strength_testing.md)で採否を決めます。作業ルールは[AGENTS.md](AGENTS.md)、
