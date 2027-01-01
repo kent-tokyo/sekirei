@@ -63,7 +63,6 @@ pub struct DiagCtx {
     pub game_counter: u64,
     pub last_position_cmd: String,
     pub weight_path: String,
-    pub weight_hash: Option<u64>,
     pub threads: u32,
     pub board_hash_at_search_start: u64,
     pub accumulator_hash_at_search_start: u64,
@@ -134,7 +133,6 @@ fn incremental_state_self_consistent(board: &Board) -> bool {
 pub struct ReplayDiagCtx {
     pub game_counter: u64,
     pub weight_path: String,
-    pub weight_hash: Option<u64>,
     pub binary_hash: Option<u64>,
 }
 
@@ -191,7 +189,7 @@ fn dump_replay_failure(
     sekirei_core::elog!("weight path: {}", ctx.weight_path);
     sekirei_core::elog!(
         "weight hash: {}",
-        ctx.weight_hash
+        hash_file(&ctx.weight_path)
             .map(|h| format!("{h:016x}"))
             .unwrap_or_else(|| "unknown".to_string())
     );
@@ -360,7 +358,7 @@ pub fn assert_legal_bestmove(board: &Board, mv: Move, ctx: &DiagCtx) {
     sekirei_core::elog!("weight path: {}", ctx.weight_path);
     sekirei_core::elog!(
         "weight hash: {}",
-        ctx.weight_hash
+        hash_file(&ctx.weight_path)
             .map(|h| format!("{h:016x}"))
             .unwrap_or_else(|| "unknown".to_string())
     );
@@ -384,7 +382,6 @@ mod tests {
             game_counter: 1,
             last_position_cmd: "startpos".to_string(),
             weight_path: "none".to_string(),
-            weight_hash: None,
             threads: 1,
             board_hash_at_search_start: board.hash(),
             accumulator_hash_at_search_start: hash_accumulator(&board.acc),
@@ -409,7 +406,6 @@ mod tests {
             game_counter: 1,
             last_position_cmd: "startpos".to_string(),
             weight_path: "none".to_string(),
-            weight_hash: None,
             threads: 1,
             board_hash_at_search_start: board.hash(),
             accumulator_hash_at_search_start: hash_accumulator(&board.acc),
@@ -484,7 +480,6 @@ mod tests {
         ReplayDiagCtx {
             game_counter: 1,
             weight_path: "none".to_string(),
-            weight_hash: None,
             binary_hash: None,
         }
     }

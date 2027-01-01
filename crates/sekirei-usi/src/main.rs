@@ -147,14 +147,12 @@ fn diagnostic_context(
     game_counter: u64,
     last_position_cmd: &str,
     weight_path: &str,
-    weight_hash: Option<u64>,
     threads: u32,
 ) -> DiagCtx {
     DiagCtx {
         game_counter,
         last_position_cmd: last_position_cmd.to_owned(),
         weight_path: weight_path.to_owned(),
-        weight_hash,
         threads,
         board_hash_at_search_start: board.hash(),
         accumulator_hash_at_search_start: invariant::hash_accumulator(&board.acc),
@@ -182,7 +180,6 @@ fn main() {
     // Optional: load NNUE weights from first command-line argument
     // Usage: cargo run --release -p usi -- weights.bin
     let mut weight_path = String::new();
-    let mut weight_hash: Option<u64> = None;
     if let Some(path) = std::env::args().nth(1) {
         match load_evaluator(Path::new(&path)) {
             Ok(format) => {
@@ -190,7 +187,6 @@ fn main() {
                     "info string NNUE weights loaded from {path} ({})",
                     format.as_str()
                 );
-                weight_hash = invariant::hash_file(&path);
                 weight_path = path;
             }
             Err(e) => sekirei_core::elog!("info string weight load failed ({path}): {e}"),
@@ -202,7 +198,7 @@ fn main() {
 
     let stdin = io::stdin();
 
-    let mut engine = Engine::new(weight_path, weight_hash, binary_hash);
+    let mut engine = Engine::new(weight_path, binary_hash);
     for raw in stdin.lock().lines() {
         let Ok(line) = raw else { break };
         let line = line.trim().to_string();
