@@ -21,6 +21,9 @@ permissions:
 env:
   # Keep hosted runners independent of the local target-cpu=native setting.
   RUSTFLAGS: ""
+  # Unoptimized search tests dominate this job. Level 1 keeps debug assertions
+  # and overflow checks, and source-based coverage still counts every line.
+  CARGO_PROFILE_DEV_OPT_LEVEL: "1"
 
 jobs:
   rust-coverage:

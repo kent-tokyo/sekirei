@@ -40,6 +40,8 @@ PRの変更が文書（`*.md`、`docs/`の`.md`）と研究クレート（`sekir
 `ci.yml`の代わりに`ci-light.yml`が、文書の検査と研究クレートのclippy・テストだけを動かします。
 それ以外のPRと、mainへのマージ後は、すべてのCIが動きます。対象の一覧は両方のファイルで揃えます
 （`scripts/test_ci_scope.py`が確かめます）。
+CIの`test`ジョブは、コンパイル時間を減らすためLTOなし・codegen-units 16でテストします。
+出荷用の設定でのビルドは`features`ジョブが確かめます。カバレッジはopt-level 1で計測します。
 CIでは`sekirei-core`の公開APIをv0.3.73と比較します。
 WASM固有の検証は[WASM README](../crates/sekirei-wasm/README.md)を参照してください。
 
