@@ -5,7 +5,9 @@ use sekirei_core::board::Board;
 use sekirei_core::eval::evaluate;
 use sekirei_core::halfkp::{self, HalfKpNetwork};
 use sekirei_core::movegen::generate_legal_moves;
-use sekirei_core::nnue::{EvalFileFormat, load_evaluator, load_weights};
+use sekirei_core::nnue::{
+    EvalFileFormat, NnueWeights, load_evaluator, load_weights, weights_to_bytes,
+};
 use sekirei_core::sfen::{board_to_sfen, move_from_usi};
 use std::path::PathBuf;
 
@@ -64,10 +66,17 @@ fn halfkp_file_is_detected_and_incremental_updates_stay_exact() {
 
     // A second evaluator of either format is rejected.
     assert!(halfkp::install_network(HalfKpNetwork::random(12)).is_err());
-    let sekirei_weights = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../weights/sekirei-nnue-v0.3.38.bin");
+    let flat_weights =
+        std::env::temp_dir().join(format!("sekirei-flat-{}.bin", std::process::id()));
+    std::fs::write(
+        &flat_weights,
+        weights_to_bytes(&NnueWeights::default_lcg()).unwrap(),
+    )
+    .unwrap();
+    let rejected = load_weights(&flat_weights);
+    std::fs::remove_file(&flat_weights).unwrap();
     assert_eq!(
-        load_weights(&sekirei_weights).unwrap_err().kind(),
+        rejected.unwrap_err().kind(),
         std::io::ErrorKind::AlreadyExists
     );
 

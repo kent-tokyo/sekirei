@@ -1,5 +1,7 @@
 # Sekirei — Rust Shogi Engine
 
+**A shogi engine that learns only from its own games.**
+
 [![CI](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml/badge.svg)](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/kent-tokyo/sekirei/branch/main/graph/badge.svg?flag=rust-engine)](https://codecov.io/gh/kent-tokyo/sekirei)
 [![Ask DeepWiki](docs/assets/ask-deepwiki.svg)](https://deepwiki.com/kent-tokyo/sekirei)
@@ -10,13 +12,26 @@
 [日本語](README_ja.md)
 
 Sekirei is an open-source shogi (Japanese chess) engine written in safe Rust,
-with NNUE evaluation. Use it in a shogi GUI (USI), play on Floodgate (CSA),
+with an NNUE evaluation taught only by its own self-play. Use it in a shogi GUI (USI), play on Floodgate (CSA),
 embed it as a Rust crate or WebAssembly package, or let an AI assistant analyze
 positions through MCP. It is experimental. Version `0.5.10`
 provides a native USI engine, CSA client, match runner, and browser API.
 [Website and browser play](https://sekirei.org/).
 Play with the recommended NNUE weight `nn_r9` (a separate release asset);
 without a weight file the engine falls back to material evaluation.
+
+## Grown from its own games
+
+Every HalfKP network Sekirei uses, including all recommended weights, descends
+from self-play that began with a plain material count. Each generation learned from games played by Sekirei itself,
+with an earlier Sekirei network as the teacher. No other engine's evaluations,
+no human game records and no published training data are used for training. This is a fixed policy, kept even where tournament rules
+allow outside teachers.
+
+The [NNUE lineage](docs/nnue_lineage.md) records the teacher, data and verdict
+of each network, and the gaps in the early records. This covers the evaluation;
+the search uses well-known techniques, and other engines serve only as
+opponents for measuring strength.
 
 ## Run the engine
 
@@ -85,6 +100,9 @@ the binary as a USI engine. See [weight setup](docs/nnue_weights.md).
 `sekirei-wasm` package (JavaScript), or the USI protocol (any language).
 
 **Can an AI assistant use it?** Yes, through the [MCP server](docs/mcp.md).
+
+**Was it trained on another engine or on human games?** No. The recommended
+networks learn only from Sekirei's own self-play ([lineage](docs/nnue_lineage.md)).
 
 **How strong is it?** Versions are compared by paired SPRT and a fixed
 YaneuraOu gauge ([method](docs/strength_testing.md)); no rating against people
