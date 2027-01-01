@@ -59,9 +59,11 @@ are history. Do not resume a "next step" from them unless the user asks.
   document. Do not compare numbers measured under different settings.
 - Node counts, NPS, validation loss and single-position results are diagnostics.
   They can motivate a change but cannot accept one, except as stated above.
-- Train evaluation networks only on Sekirei's own self-play. No external teacher
-  models, labels, positions or game records (user, 2027-01-01). This is a public
-  concept of the project; the README and website state it.
+- Train evaluation networks and build opening books only from Sekirei's own
+  self-play. No external teacher models, labels, positions, game records or books
+  (user, 2027-01-01). Algorithms from papers are fine; other engines are only for
+  measuring. This is a public concept: see the
+  [development principles](docs/principles.md).
 - Suisho5 binaries, weights, evaluations and anything derived from them must not
   be used for training, tuning, candidate selection, defaults or published
   files. They may only be used to measure Sekirei.
