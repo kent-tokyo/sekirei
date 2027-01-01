@@ -45,9 +45,8 @@ CSA_PASSWORD=... scripts/run_tournament_client.sh ~/wcsc37/RUN_ID \
   --threads 4 --hash 1024
 ```
 
-起動前に`--weights`のファイルのSHA-256を照合し、違えば起動しません。スクリプトの既定値は
-前の推奨重み`nn_r8`のままなので、大会用の`nn_r9`を使うときは`WEIGHTS_SHA256`に
-`ce48381b0c09b8cc22ac0099c6882a71a337c1b6e4c81be37a0cdd7e1f39f83f`を指定します。
+起動前に`--weights`のファイルのSHA-256を照合し、違えば起動しません。既定は推奨重みの
+`nn_r9`です。別の重みを使うときは`WEIGHTS_SHA256`に指定します。
 
 `--protocol csa`、`--eval nnue`、`--fv-scale 24`、`--entering-king-rule csa27`、`--loop`、
 `--record-failure continue`はスクリプトが付けます。`--protocol csa`では、Floodgate用の拡張命令
