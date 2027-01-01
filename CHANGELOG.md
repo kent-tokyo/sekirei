@@ -6,8 +6,36 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+## [0.5.10] – 2027-01-01
+
+Version 0.5.10 improves the search with two changes that passed the standard
+SPRT, makes better use of the opponent's time when pondering, and speeds up the
+mate and MCTS solvers. The recommended weight is still `nn_r9` from v0.5.9.
+
 ### Changed
 
+- Reverse futility pruning no longer cuts a node when only the correction
+  history lifts its evaluation to beta. The standard SPRT accepted the change
+  after 1,339 pairs (+19.5±13.2 Elo with r6), and the same test with the
+  recommended r9 weight passed after 532 pairs (+43.0±21.0). See the records
+  for [r6](docs/experiments/next_eval_phase2.md) and
+  [r9](docs/experiments/next_eval_phase2_r9.md).
+- Late move reduction cuts a checking drop next to the enemy king by at most
+  one ply when that king has at most one legal move (`V2_CONTACT_DROP_LMR`).
+  The standard SPRT accepted it after 8,853 pairs (+5.5±5.1 Elo with r6, #421).
+- Pondering (USI and `sekirei-csa --ponder`): when the predicted move is
+  played, the running search continues and its clock starts at that moment; after
+  a wrong prediction the next move may think somewhat longer. The prediction
+  comes from the completed principal variation. Tested by the regression tests
+  and full-clock rehearsal games; the effect on strength was not measured (#525).
+- Lazy SMP compares workers at equal depth only by scores of completed lines.
+  The effect on strength was not measured (#525).
+- A node limit is now exact and shared by all threads; a search used to run
+  slightly past it (#501, #511).
+- DFPN counts replies without listing them and generates checking drops only on
+  checking squares: about 11% faster on 600 positions with identical results
+  (#472, #473).
+- The opening book skips a move that would lose by perpetual check (#504).
 - The DFPN and MCTS solvers make and undo moves on one working board instead of
   copying it for every child or simulation. On a small cloud sample with
   identical results, DFPN ran about 2.4 times as fast, shared-tree MCTS 2.2
@@ -16,6 +44,9 @@ preserves older per-change notes.
 
 ### Fixed
 
+- `sekirei-csa` stops a timed search at its wall-clock deadline (#497), and
+  observes the move limit a server announces with `Max_Moves` instead of sending
+  one move too many (#498).
 - `LICENSE-APACHE` now holds the official Apache License 2.0 text; the earlier
   file differed in wording. The short `LICENSE` notice was removed (the dual
   license is stated in the README and `NOTICE`), so license detectors can read
@@ -23,6 +54,16 @@ preserves older per-change notes.
 
 ### Added
 
+- `sekirei-match --nodes N` plays with a fixed node limit per move.
+- The book generator can filter games by rating gap (`--book-max-rating-gap`)
+  and compare moves within the same pair of players (`--book-min-outcomes`).
+- `sekirei-stats rank` ranks openings or settings with a 95% interval over all
+  of them and the probability of being the best, and names the one to play next.
+- New unpublished crate `sekirei-lab`: a ledger that imports match runs without
+  writing to them, re-checks their verdicts with `sekirei-stats`, and reports
+  unfinished, invalid and finished runs apart. It can also start the standard
+  match and show the command that resumes a cut-off one. See
+  [its README](crates/sekirei-lab/README.md).
 - New unpublished crate `sekirei-next-opponent` for research on opponent
   modelling and traps. Phase 0 records which moves an engine chooses as its
   node budget grows. The engine is unchanged. See
@@ -49,6 +90,8 @@ preserves older per-change notes.
   loses games ([record](docs/next-opening/phase-7.md)). Phase 8 keeps a ledger
   of moves no known game played and tries to refute them; none is adopted
   ([record](docs/next-opening/phase-8.md)).
+  Phase 6b guesses plans better with short looks ahead, which hardly helps to
+  predict the moves ([record](docs/next-opening/phase-6b.md)).
 - New unpublished crate `sekirei-next-eval` for research on evaluation methods
   beyond the current NNUE, and the `rfp_study` example of `sekirei-core`
   (feature `tune`). Phase 0 searches positions that reverse futility pruning
@@ -64,6 +107,17 @@ preserves older per-change notes.
 - `sekirei-next-eval` T1: `tokenize_gensfen` turns a split of self-play lines
   into teacher records, and `scripts/check_next_eval_records.py` checks them.
   See [the record](docs/experiments/next_eval_t1.md).
+- `sekirei-next-eval` T2: `scripts/train_next_eval_teacher.py` compares a small
+  Transformer, an NNUE-form network and an MLP on the teacher records. The
+  engine is unchanged. See [the record](docs/experiments/next_eval_t2.md).
+- `sekirei-next-eval` T4: `policy` numbers the moves, `list_legal_moves` lists
+  them for the teacher records and `scripts/train_next_eval_policy.py` learns to
+  rank them. The engine is unchanged. See
+  [the record](docs/experiments/next_eval_t4.md).
+- `quiet_study` (feature `tune`) samples the live order of quiet moves, and
+  `scripts/compare_next_eval_ordering.py` compares it with learned rankings.
+  Normal builds are unchanged. See
+  [the record](docs/experiments/next_eval_t4_order.md).
 - The `MCP bundle` workflow lists a released bundle in the official MCP
   Registry.
 - MCP Bundle (`sekirei-<version>.mcpb`) for installing `sekirei-mcp` in

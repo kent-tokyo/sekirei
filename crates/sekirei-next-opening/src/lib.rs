@@ -16,6 +16,7 @@
 pub mod bench;
 pub mod book;
 pub mod features;
+pub mod guess;
 pub mod horizon;
 pub mod ledger;
 pub mod metrics;

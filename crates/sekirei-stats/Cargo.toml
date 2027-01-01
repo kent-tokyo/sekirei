@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-stats"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2024"
 description = "Elo estimates and paired SPRT for game engine matches (shogi, chess and similar)"
 license = "MIT OR Apache-2.0"

@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-ocr"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2024"
 description = "Reads Japanese shogi game records (kifu) from images, in Pure Safe Rust"
 license = "MIT OR Apache-2.0"
@@ -22,7 +22,7 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [dependencies]
-sekirei-core = { path = "../sekirei-core", version = "0.5.9" }
+sekirei-core = { path = "../sekirei-core", version = "0.5.10" }
 png = { version = "0.18", optional = true }
 
 [lints.rust]

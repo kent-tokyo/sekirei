@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-core"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2024"
 description = "Shogi (Japanese chess) engine library: move generation, alpha-beta search, mate search, NNUE evaluation, SFEN/USI"
 license = "MIT OR Apache-2.0"
@@ -11,8 +11,8 @@ categories = ["game-engines", "games", "algorithms"]
 
 [dependencies]
 rayon = "1"
-sekirei-nnue = { version = "0.5.9", path = "../sekirei-nnue" }
-sekirei-types = { version = "0.5.9", path = "../sekirei-types" }
+sekirei-nnue = { version = "0.5.10", path = "../sekirei-nnue" }
+sekirei-types = { version = "0.5.10", path = "../sekirei-types" }
 web-time = "1.1"
 
 # cargo-semver-checks cannot follow a re-export into another crate
@@ -75,6 +75,10 @@ path = "src/bin/rule_probe.rs"
 
 [[example]]
 name = "probcut_study"
+required-features = ["tune"]
+
+[[example]]
+name = "quiet_study"
 required-features = ["tune"]
 
 [[example]]

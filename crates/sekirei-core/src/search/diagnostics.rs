@@ -117,6 +117,8 @@ pub struct SearchDiagnostics {
     pub(super) probcut_samples: Option<probcut_study::ProbCutSampler>,
     #[cfg(feature = "tune")]
     pub(super) rfp_samples: Option<rfp_study::RfpSampler>,
+    #[cfg(feature = "tune")]
+    pub(super) quiet_samples: Option<quiet_study::QuietSampler>,
 }
 
 #[cfg(feature = "tune")]
@@ -705,6 +707,8 @@ impl SearchDiagnostics {
             probcut_samples: None,
             #[cfg(feature = "tune")]
             rfp_samples: None,
+            #[cfg(feature = "tune")]
+            quiet_samples: None,
         }
     }
 

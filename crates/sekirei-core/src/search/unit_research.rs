@@ -122,7 +122,8 @@ fn check_rfp_samples() {
     };
     let (mut below_null_move, mut revisits, mut deep_events) = (0, 0, 0);
     let mut chosen_by_seed = [Vec::new(), Vec::new()];
-    for line in openings.lines().take(2) {
+    // The first and the seventh; the latter has cutoffs below null moves.
+    for line in openings.lines().step_by(6).take(2) {
         let (root, history) = parse_position_cmd_with_history(&format!("sfen {line}")).unwrap();
         let plain =
             Searcher::new(Tt::new(16)).search_with_history(&mut root.clone(), config, &history);
@@ -154,6 +155,8 @@ fn check_rfp_samples() {
             assert!(cut.eval - cut.margin >= cut.beta && cut.eval >= cut.beta);
             assert_eq!(cut.returned, cut.beta + (cut.eval - cut.beta) / 3);
             assert_eq!(cut.alpha + 1, cut.beta);
+            // Not on the correction history alone.
+            assert!(cut.raw_eval >= cut.beta || cut.eval != cut.corrected_eval);
             let mut board = root.clone();
             for mv in sample.replay_moves(&root).expect("replayable") {
                 board.do_move(mv);
@@ -177,6 +180,53 @@ fn check_rfp_samples() {
     let none = SearchDiagnostics::counters_only().with_rfp_samples(3, 100, 7);
     assert!(none.rfp_samples().samples.is_empty());
     assert_eq!(none.rfp_samples().events_by_depth.iter().sum::<u64>(), 0);
+}
+
+#[test]
+#[ignore = "other tune tests set process-wide parameters; run alone"]
+fn quiet_samples_are_bounded_repeatable_and_leave_the_search_alone() {
+    super::on_search_stack(|| {
+        let config = SearchConfig {
+            max_depth: 9,
+            node_limit: Some(100_000),
+            ..SearchConfig::default()
+        };
+        let (board, history) =
+            parse_position_cmd_with_history("startpos moves 7g7f 3c3d 2g2f 4c4d 2f2e 2b3c")
+                .expect("position");
+        let search = |observer: &Arc<SearchDiagnostics>| {
+            let info = Searcher::with_diagnostics(Tt::new(4), observer.clone())
+                .search_with_history(&mut board.clone(), config, &history);
+            (info.best_move, info.score, info.nodes, info.pv)
+        };
+        let plain = Arc::new(SearchDiagnostics::counters_only());
+        let observe = |seed| {
+            let seen = SearchDiagnostics::counters_only().with_quiet_samples(6, 5, seed);
+            let seen = Arc::new(seen);
+            assert_eq!(search(&plain), search(&seen));
+            seen.quiet_samples()
+        };
+        let samples = observe(7);
+        let ids = |s: &[super::QuietSample]| -> Vec<(String, i32)> {
+            s.iter().map(|s| (s.sfen.clone(), s.depth)).collect()
+        };
+        assert_eq!(ids(&samples), ids(&observe(7)));
+        assert_ne!(ids(&samples), ids(&observe(8)));
+        for depth in 1..=6 {
+            let n = samples.iter().filter(|s| s.depth == depth).count();
+            assert!((1..=5).contains(&n), "{n} samples at depth {depth}");
+        }
+        for sample in &samples {
+            let mut board = crate::board::Board::from_sfen(&sample.sfen).unwrap();
+            let legal = crate::movegen::generate_legal_moves(&mut board);
+            assert!(sample.quiets.is_sorted_by(|a, b| a.1 >= b.1));
+            for (m, _) in &sample.quiets {
+                assert!(legal.contains(m) && Some(*m) != sample.tt_move);
+                assert!(!super::v2::is_tactical(&board, *m));
+            }
+        }
+        assert!(plain.quiet_samples().is_empty());
+    });
 }
 
 #[test]

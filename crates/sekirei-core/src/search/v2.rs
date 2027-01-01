@@ -37,6 +37,8 @@ use super::params as p;
 #[cfg(feature = "tune")]
 use super::probcut_study::{ProbCutOutcome, Trial};
 #[cfg(feature = "tune")]
+use super::quiet_study::QuietSample;
+#[cfg(feature = "tune")]
 use super::rfp_study::RfpCut;
 use super::{
     MATE_SCORE, SearchHistory, SearchState, TtEntry, current_move_at, cut_at, evaluate_for_search,
@@ -1835,6 +1837,9 @@ fn node(
     // Static evaluation.
     #[cfg(feature = "tune")]
     let mut raw_eval = NO_EVAL;
+    // The correction history alone lifted the evaluation to beta: no search
+    // result backs it, and such cutoffs are often overturned.
+    let mut only_corrected = false;
     let mut corr: Option<(CorrKeys, i32)> = None;
     let (static_eval, eval) = if in_check {
         (NO_EVAL, NO_EVAL)
@@ -1855,6 +1860,7 @@ fn node(
         if tt_hit && !is_decisive(tt_score) && (if tt_score > se { has_lower } else { has_upper }) {
             ev = tt_score;
         }
+        only_corrected = ev == se && raw < beta && se >= beta;
         if ply == 1
             && excluded.is_none()
             && let Some(samples) = state
@@ -1960,6 +1966,7 @@ fn node(
             && depth <= p::V2_RFP_DEPTH()
             && eval - margin >= beta
             && eval >= beta
+            && !only_corrected
             && !is_decisive(eval)
             && !is_decisive(beta)
             && (tt_move.is_none() || tt_capture)
@@ -2510,6 +2517,20 @@ fn node(
                         if let Some(c) = state.counters() {
                             c.move_stages[2]
                                 .fetch_add((list.len() - start) as u64, Ordering::Relaxed);
+                        }
+                        #[cfg(feature = "tune")]
+                        if excluded.is_none()
+                            && let Some(sampler) =
+                                state.counters().and_then(|c| c.quiet_samples.as_ref())
+                        {
+                            sampler.record(board, depth, |sfen| QuietSample {
+                                sfen,
+                                depth,
+                                beta,
+                                cut_node,
+                                tt_move,
+                                quiets: list[start..].iter().map(|&(s, m, _, _)| (m, s)).collect(),
+                            });
                         }
                         if !lazy_sort {
                             partial_sort_quiets(&mut list[start..], depth);

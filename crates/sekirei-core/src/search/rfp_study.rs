@@ -95,7 +95,7 @@ pub(super) struct RfpSampler {
 const EVENT_DEPTHS: usize = 17;
 
 /// SplitMix64 finalizer.
-fn mix(mut z: u64) -> u64 {
+pub(super) fn mix(mut z: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     z ^ (z >> 31)
