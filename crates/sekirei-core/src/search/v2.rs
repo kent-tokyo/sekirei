@@ -2008,6 +2008,7 @@ fn node(
             && (cut_node || (p::V2_NMP() == 1 && !pv))
             && prior.mv.is_some()
             && eval >= beta
+            && !only_corrected
             && static_eval >= beta - p::V2_NMP_EV_PER() * depth + p::V2_NMP_EV_BASE()
             && ply >= d.nmp_min_ply
             && !is_decisive(beta)
