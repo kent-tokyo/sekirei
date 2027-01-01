@@ -79,16 +79,11 @@ pub(crate) struct Engine {
     declaration_waits_for_stop: bool,
     /// Weights the current evaluator came from, and the binary, for diagnostics.
     weight_path: String,
-    weight_hash: Option<u64>,
     binary_hash: Option<u64>,
 }
 
 impl Engine {
-    pub(crate) fn new(
-        weight_path: String,
-        weight_hash: Option<u64>,
-        binary_hash: Option<u64>,
-    ) -> Self {
+    pub(crate) fn new(weight_path: String, binary_hash: Option<u64>) -> Self {
         let hash_mb = DEFAULT_HASH_MB;
         let spec_top_n = DEFAULT_SPEC_TOP_N;
         let threads: u32 = 0;
@@ -178,7 +173,6 @@ impl Engine {
             pending_declaration,
             declaration_waits_for_stop,
             weight_path,
-            weight_hash,
             binary_hash,
         }
     }
@@ -283,7 +277,6 @@ impl Engine {
                     // the backend so its optional NNUE cache observes
                     // the newly active global evaluator.
                     self.board.refresh_acc();
-                    self.weight_hash = invariant::hash_file(path);
                     self.weight_path = path.clone();
                     self.rebuild_searcher();
                     self.loaded_eval_file = Some(path.clone());
@@ -671,7 +664,6 @@ impl Engine {
                     &invariant::ReplayDiagCtx {
                         game_counter: self.game_counter,
                         weight_path: self.weight_path.clone(),
-                        weight_hash: self.weight_hash,
                         binary_hash: self.binary_hash,
                     },
                 );
@@ -806,7 +798,6 @@ impl Engine {
                         self.game_counter,
                         &self.last_position_cmd,
                         &self.weight_path,
-                        self.weight_hash,
                         self.threads,
                     ),
                 );
@@ -835,7 +826,6 @@ impl Engine {
                     self.game_counter,
                     &self.last_position_cmd,
                     &self.weight_path,
-                    self.weight_hash,
                     self.threads,
                 ),
             );
@@ -926,7 +916,6 @@ impl Engine {
             self.game_counter,
             &self.last_position_cmd,
             &self.weight_path,
-            self.weight_hash,
             self.threads,
         )
     }
@@ -1069,7 +1058,7 @@ mod ponder_tests {
 
     #[test]
     fn ponderhit_keeps_the_worker_and_generation() {
-        let mut engine = Engine::new(String::new(), None, None);
+        let mut engine = Engine::new(String::new(), None);
         engine.threads = 1;
         engine.search_mode = SearchMode::Speculative;
         engine.spec_top_n = 0;
@@ -1098,7 +1087,7 @@ mod ponder_tests {
 
     #[test]
     fn alternate_reply_after_ponder_stop_gets_one_soft_extension() {
-        let mut engine = Engine::new(String::new(), None, None);
+        let mut engine = Engine::new(String::new(), None);
         predict_reply(&mut engine);
         engine.stop();
         assert!(engine.ponder_miss == PonderMiss::WaitingForPosition);
@@ -1132,7 +1121,7 @@ mod ponder_tests {
 
     #[test]
     fn only_an_alternate_reply_to_the_predicted_parent_counts() {
-        let mut engine = Engine::new(String::new(), None, None);
+        let mut engine = Engine::new(String::new(), None);
         for position in [
             "startpos moves 7g7f 3c3d",
             "startpos moves 2g2f 8c8d",
