@@ -190,8 +190,7 @@ teacher stored under `fg5e_csa2023_1024_seed42_20260915`; the name suggests
 training on 2023 Floodgate game records, which was not confirmed. No HalfKP
 network descends from it, it was never the recommended current weight, and it
 lost 61 of 64 diagnostic games to material evaluation. Git history and old
-release records still name it. Both files were also removed from the v0.3.38
-GitHub Release.
+release records still name it.
 
 ## Known gaps
 
