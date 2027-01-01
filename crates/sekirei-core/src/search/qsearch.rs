@@ -1,5 +1,7 @@
 //! Quiescence search.
 
+#[cfg(feature = "tune")]
+use super::prune_study::{PruneCut, PruneKind};
 use super::*;
 
 /// Resolve a position to quiescence before calling evaluate. Searches captures
@@ -246,6 +248,31 @@ pub(super) fn quiescence_with_pending(
         }
         stand_pat_value = Some(stand_pat);
         if stand_pat >= beta {
+            #[cfg(feature = "tune")]
+            if let Some(sampler) = state.counters().and_then(|c| c.prune_samples.as_ref()) {
+                sampler.record(
+                    board,
+                    history,
+                    None,
+                    PruneCut {
+                        kind: PruneKind::QsStandPat,
+                        ply,
+                        depth: 0,
+                        alpha,
+                        beta,
+                        raw_eval: raw,
+                        corrected_eval: corrected,
+                        cut_node: false,
+                        improving: false,
+                        tt_hit: tt_here,
+                        tt_depth: 0,
+                        in_check: false,
+                        gives_check: false,
+                        move_count: 0,
+                        reduction: 0,
+                    },
+                );
+            }
             if let Some(diagnostics) = state.counters() {
                 diagnostics.qsearch[3].fetch_add(1, Ordering::Relaxed);
             }
