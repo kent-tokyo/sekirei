@@ -211,6 +211,7 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2027-01-01 | ルートの手への相手の応手（ply 1）だけ、後回しにした手の削減を弱める（r6） | 上限10,000組で未決着（LLR −1.50） → 不採用 | 10,000 | +1.7±4.8 | [記録](experiments/next_opponent_reply_depth.md)（`c64e217` vs `3f39cfa`、GitHub Actions run 53046815456） |
 | 2027-01-01 | 履歴補正だけで評価値がβに届いた局面ではnull moveを打たない（r6） | 上限10,000組で未決着（LLR +1.01） → 不採用 | 10,000 | +3.7±4.8 | [枝刈りの誤判定調査](experiments/prune_study.md)（`a070b40` vs `db7e7eb`、GitHub Actions run 53118860984） |
 | 2027-01-01 | cutノードでrazoringしない（r6） | H0採択（LLR −2.94） → 不採用 | 7,985 | +0.2±5.4 | [枝刈りの誤判定調査](experiments/prune_study.md)（`49f6b75` vs `db7e7eb`、GitHub Actions run 53118863054） |
+| 2027-01-01 | cutノードで駒取りのfutilityをしない（r6） | H0採択（LLR −2.99） → 不採用 | 2,377 | −6.0±9.9 | [枝刈りの誤判定調査](experiments/prune_study.md)（`9cf1672` vs `db7e7eb`、GitHub Actions run 53118897467） |
 
 ## 未決定の項目
 
