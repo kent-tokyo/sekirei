@@ -17,10 +17,10 @@ The user approved this order of work:
    per-experiment pre-contracts, hash-pinned plans or separate confirmation sets.
 3. **Evaluation.** Generate self-play teacher data and train a larger NNUE.
 
-Status (2026-12-26): steps 1 and 2 are done. Step 3's first network, `nn_r7`,
+Status (2027-01-01): steps 1 and 2 are done. Step 3's first network, `nn_r7`,
 beat r6 and shipped in v0.5.6. `nn_r8` (the same data with mirrored positions)
 beat r7 and ships in v0.5.8. `nn_r9` (new r7
-self-play) beat r8 and ships in v0.5.9. The user's tournament goal is a top finish in the Denryu-sen; keep
+self-play) beat r8, shipped in v0.5.9 and stays recommended in v0.5.10. The user's tournament goal is a top finish in the Denryu-sen; keep
 [WCSC readiness](docs/wcsc_readiness.md) and [NNUE lineage](docs/nnue_lineage.md)
 current with every change.
 

@@ -11,6 +11,16 @@ output when moved. Later, each game got its own random stream (so that games can
 be played in parallel and resumed): the same seed no longer reproduces the games
 below, which need the commit given with each dataset.
 
+## Policy
+
+Sekirei's evaluation networks are trained only on Sekirei's own self-play
+(user decision, 2027-01-01). External teacher models, evaluations, position
+sets and game records are not used for training, even where tournament rules
+allow them. This includes distillation from deep-learning engines, relabelling
+Sekirei's positions with another engine, and published training sets. Only the
+user can change this policy. Other engines are used only to measure strength. The older flat
+weight [described below](#historical-flat-weight-v0338) predates this policy.
+
 ## Summary
 
 Every Sekirei HalfKP network descends from self-play that started with the
@@ -169,6 +179,19 @@ does not load them. [Record](next-opening/phase-2.md).
 | Third-party data | None |
 | Weights | `policy-C` SHA-256 `bdf9fb705106fa8f54a829b41320740e786643bcd415e2be9984229995a56450`, `policy-CA` `cf186fda86b82690cd7704445b0b96af626cd1e199260419d58ce9e142419220` |
 | Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-uyuapu`, `next-opening-policy-20261231/raw.tar.xz` (commit `b939e993`, hash verified by cloning it again). SSD copy pending |
+
+## Historical flat weight v0.3.38
+
+`weights/sekirei-nnue-v0.3.38.bin` is not part of the chain above. It has a
+different architecture (flat `SEKIRW01`), no HalfKP network descends from it,
+and it lost 61 of 64 diagnostic games to material evaluation. It was published
+as an optional checkpoint and is kept only for compatibility and experiments.
+
+Its [model card](../weights/sekirei-nnue-v0.3.38.json) names 5,991 positions
+from 64 local self-play games, labelled by a checkpoint stored under
+`fg5e_csa2023_1024_seed42_20260915`. That name suggests the teacher was trained on
+2023 Floodgate game records; the card does not say so, and this has not been
+confirmed. The self-play-only statement therefore does not cover this weight.
 
 ## Known gaps
 

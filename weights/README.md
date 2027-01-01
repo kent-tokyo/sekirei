@@ -3,7 +3,8 @@
 Weights are separate from the executable. From v0.5.7,
 when `EvalFile` is not set, the engine looks for the recommended file in fixed places (below) and loads it;
 if none is there it uses material evaluation. Run the commands below from the repository
-root. Format and release-evidence rules are in [NNUE weights](../docs/nnue_weights.md).
+root. The recommended networks learn only from Sekirei's own self-play
+([policy and lineage](../docs/nnue_lineage.md)). Format and release-evidence rules are in [NNUE weights](../docs/nnue_weights.md).
 
 ## HalfKP r9 (recommended)
 
@@ -51,7 +52,8 @@ isready
 For the CSA client, pass `--eval nnue --weights /absolute/path/sekirei-halfkp-r9-v0.5.9.bin --fv-scale 24`.
 It uses the same HalfKP 256x2-32-32 format as r6 to r8, so any v0.5.x engine loads it.
 It beat r8 in the [standard SPRT](../docs/strength_testing.md) (+47.4±22.0 Elo,
-H1 after 487 pairs). The YaneuraOu gauge has not been run with it. Its teacher
+H1 after 487 pairs) and, in v0.5.9, scored 86.0% against the fixed
+[YaneuraOu gauge](../docs/benchmarks.md#yaneuraouゲージの推移). Its teacher
 data is new Sekirei self-play with r7, with half of the training positions
 mirrored left to right; see [NNUE lineage](../docs/nnue_lineage.md).
 The weight (64 MB) is not embedded in the executables or crates, because the
@@ -126,7 +128,9 @@ sekirei weights/sekirei-nnue-v0.3.38.bin
 
 For a GUI, set `EvalFile` to the absolute path and `NnueOutput=absolute`
 before `isready`. This artifact is retained for compatibility and experiments;
-its historical results do not make it a recommended current weight.
+its historical results do not make it a recommended current weight, and the
+self-play-only policy does not cover its teacher
+([details](../docs/nnue_lineage.md#historical-flat-weight-v0338)).
 
 An initial load failure reports an error and leaves material evaluation active.
 To switch an already loaded weight, restart the engine. It never automatically

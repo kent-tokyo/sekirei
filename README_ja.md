@@ -1,5 +1,7 @@
 # Sekirei — Rust製将棋エンジン
 
+**自分の対局だけで強くなる将棋エンジン。**
+
 [![CI](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml/badge.svg)](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/kent-tokyo/sekirei/branch/main/graph/badge.svg?flag=rust-engine)](https://codecov.io/gh/kent-tokyo/sekirei)
 [![Ask DeepWiki](docs/assets/ask-deepwiki.svg)](https://deepwiki.com/kent-tokyo/sekirei)
@@ -19,11 +21,12 @@ CSAクライアント、対局ランナー、ブラウザAPIを提供します�
 
 ## 自分の対局だけで強くなる
 
-SekireiのNNUEは、駒得だけで指す自己対局から始まりました。以後の世代は、前の世代の
+推奨重みを含むHalfKPネットは、駒得だけで指す自己対局から始まりました。以後の世代は、前の世代の
 Sekireiを教師に、Sekirei自身の対局から学んでいます。他のエンジンの評価値、人間の棋譜、
-公開されている教師データは学習に使いません。
+公開されている教師データは学習に使いません。大会規定が外部の教師を認めていても、この方針は変えません。
 
-各ネットの教師・データ・判定と、初期の記録の欠けは[NNUEの系譜](docs/nnue_lineage.md)にあります。
+各ネットの教師・データ・判定、初期の記録の欠け、この方針より前の実験用重み（v0.3.38）の
+扱いは[NNUEの系譜](docs/nnue_lineage.md)にあります。
 これは評価関数についての方針です。探索には広く知られた手法を使い、他のエンジンは
 棋力を測る対戦相手としてだけ使います。
 
@@ -89,8 +92,8 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 
 **AIアシスタントから使えますか？** [MCPサーバー](docs/mcp.md)経由で使えます。
 
-**他のエンジンや人間の棋譜で学習していますか？** いいえ。Sekirei自身の自己対局だけで
-学習しています（[系譜](docs/nnue_lineage.md)）。
+**他のエンジンや人間の棋譜で学習していますか？** いいえ。推奨重みはSekirei自身の
+自己対局だけで学習しています（[系譜](docs/nnue_lineage.md)）。
 
 **どのくらい強いですか？** 版どうしのpaired SPRTと固定設定のやねうら王で比較しています
 （[方法](docs/strength_testing.md)）。人や他のエンジンに対するレーティングは公表していません。
