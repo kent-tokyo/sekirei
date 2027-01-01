@@ -115,23 +115,6 @@ Confirm the weight-load acknowledgement and `info string FV_SCALE 24`.
 applies to its pinned 1T/4T native builds and conditions. r7, r8 and then r9
 replaced r6 as the recommended weight; r6 has no general external-rating or WASM/mobile qualification.
 
-## Historical flat weight
-
-The repository contains [sekirei-nnue-v0.3.38.bin](sekirei-nnue-v0.3.38.bin)
-and its [model card](sekirei-nnue-v0.3.38.json):
-
-```bash
-shasum -a 256 weights/sekirei-nnue-v0.3.38.bin
-# 154ad1e4c8335b5e51a87af946d50a6789fbaf2d2568af58e85c6431e9d3797a
-sekirei weights/sekirei-nnue-v0.3.38.bin
-```
-
-For a GUI, set `EvalFile` to the absolute path and `NnueOutput=absolute`
-before `isready`. This artifact is retained for compatibility and experiments;
-its historical results do not make it a recommended current weight, and the
-self-play-only policy does not cover its teacher
-([details](../docs/nnue_lineage.md#historical-flat-weight-v0338)).
-
 An initial load failure reports an error and leaves material evaluation active.
 To switch an already loaded weight, restart the engine. It never automatically
 selects a different checkpoint.

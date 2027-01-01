@@ -19,7 +19,6 @@ and game records are not used ([policy and lineage](nnue_lineage.md)).
 | `sekirei-halfkp-r8-v0.5.8.bin` (`nn_r8`, candidate F) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Previous v0.5.8 asset; standard SPRT vs r7 H1 (+33.9±17.9). [Card](../weights/sekirei-halfkp-r8-v0.5.8.json). |
 | `sekirei-halfkp-r7-v0.5.6.bin` (`nn_r7`, candidate A) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Previous v0.5.6 asset; standard SPRT vs r6 H1 (+35.4±13.3), YaneuraOu gauge +200.2±56.9. [Card](../weights/sekirei-halfkp-r7-v0.5.6.json). |
 | `sekirei-halfkp-r6-v0.5.0.bin` (`nn_r6`) | HalfKP(Friend) 256x2-32-32, `FV_SCALE=24` | Previous v0.5.0 asset and teacher of r7; independent 1T/4T gates against material evaluation on a pinned native build. |
-| `sekirei-nnue-v0.3.38.bin` | Flat `SEKIRW01`, `NnueOutput=absolute` | Historical optional artifact for compatibility and experiments; [not covered by the self-play-only policy](nnue_lineage.md#historical-flat-weight-v0338). |
 | `nn_r3` | HalfKP 256x2-32-32, `FV_SCALE=24` | Historical local candidate; binary not distributed in Git. |
 
 Use [weights/README.md](../weights/README.md) for downloads, checksums, and
@@ -29,13 +28,9 @@ loading commands. The teacher lineage of every network is in
 settings, and results. Its material gates do not establish an external rating,
 a default-selection decision, or WASM/mobile qualification.
 
-The flat weight's [model card](../weights/sekirei-nnue-v0.3.38.json) records a
-2026-09-21 diagnostic: 1 win in 32 games at one second per move and 2 wins in
-32 at five seconds against material evaluation. These separate historical
-settings are not measurements of the current checkout. The
+The
 [r3 card](../weights/candidates/sekirei-halfkp-r3.json) and
-[gate record](experiments/nnue_r3_material_gate_v0.3.68/README.md) likewise
-apply only to their recorded builds and conditions.
+[gate record](experiments/nnue_r3_material_gate_v0.3.68/README.md) apply only to their recorded builds and conditions.
 
 ## Loading and compatibility
 
@@ -50,7 +45,7 @@ requires a new engine process.
 
 | Build family | Header | Required layout |
 |---|---|---|
-| Default flat | `SEKIRW01`, legacy `JANOSW03` | 2420 inputs, L1 256, L2 32 |
+| Default flat | `SEKIRW01`, legacy `JANOSW03` | 2420 inputs, L1 256, L2 32; no distributed weight |
 | Experimental `king_relative_b_small` | `SEKIRW02` | 20564 inputs, L1 256, L2 32; no released weight |
 | Experimental flat widths | `SEKIRW01` | Exact selected `nnue_l1_128` / `nnue_l1_384` and `nnue_l2_16` / `nnue_l2_64` dimensions |
 | Experimental `halfkp_l1_512` | HalfKP `0x7AF32F16`, file hash `0x3E5AA02E` | HalfKP 512x2-32-32; no released weight. Train with `train_halfkp.py --half 512` |
