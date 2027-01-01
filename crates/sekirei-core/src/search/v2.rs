@@ -1937,7 +1937,7 @@ fn node(
 
     if !in_check && excluded.is_none() {
         // Razoring.
-        if !pv && !cut_node && eval < alpha - p::V2_RAZOR_BASE() - p::V2_RAZOR_QUAD() * depth * depth {
+        if !pv && eval < alpha - p::V2_RAZOR_BASE() - p::V2_RAZOR_QUAD() * depth * depth {
             let v = qs(
                 state,
                 board,
@@ -2008,7 +2008,6 @@ fn node(
             && (cut_node || (p::V2_NMP() == 1 && !pv))
             && prior.mv.is_some()
             && eval >= beta
-            && !only_corrected
             && static_eval >= beta - p::V2_NMP_EV_PER() * depth + p::V2_NMP_EV_BASE()
             && ply >= d.nmp_min_ply
             && !is_decisive(beta)
@@ -2658,12 +2657,7 @@ fn node(
                 } else {
                     0
                 };
-                if !gives_check
-                    && !cut_node
-                    && lmr_depth < 7
-                    && !in_check
-                    && static_eval != NO_EVAL
-                {
+                if !gives_check && lmr_depth < 7 && !in_check && static_eval != NO_EVAL {
                     let fut = static_eval
                         + p::V2_CFUT_BASE()
                         + p::V2_CFUT_PER() * lmr_depth
