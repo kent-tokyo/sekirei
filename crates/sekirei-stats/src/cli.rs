@@ -5,15 +5,19 @@ use std::path::Path;
 
 use crate::Error;
 use crate::elo::{estimate, estimate_paired};
+use crate::rank::{next_to_play, parse_arms, rank};
 use crate::records::PairRecords;
 use crate::verify::verify;
 
 const USAGE: &str = "usage: sekirei-stats verify <run-dir>
        sekirei-stats positions <run-dir> [count]
+       sekirei-stats rank <file>
 
 verify     recompute pairs, Elo and SPRT from pairs.jsonl and compare them
            with summary.json (exit 1 on any disagreement)
-positions  list the openings with the lowest score for engine1 (default 10)";
+positions  list the openings with the lowest score for engine1 (default 10)
+rank       rank candidates from lines of `name wins draws losses`: score,
+           95% interval and the probability of being the best";
 
 /// Runs one command and writes its report to `out`. `Ok(false)` means the
 /// command ran but `verify` found a disagreement.
@@ -28,6 +32,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<bool, Error> {
             })?;
             positions(Path::new(dir), count, out)
         }
+        (Some("rank"), Some(file), None, None) => rank_file(Path::new(file), out),
         _ => Err(Error::new(USAGE)),
     }
 }
@@ -75,6 +80,23 @@ fn verify_dir(dir: &Path, out: &mut dyn Write) -> Result<bool, Error> {
         written(writeln!(out, "summary.json is reproduced by pairs.jsonl"))?;
     }
     Ok(report.mismatches.is_empty())
+}
+
+fn rank_file(file: &Path, out: &mut dyn Write) -> Result<bool, Error> {
+    let standings = rank(&parse_arms(&read(file)?)?);
+    written(writeln!(out, "name games score 95%-interval P(best)"))?;
+    for s in &standings {
+        written(writeln!(
+            out,
+            "{} {} {:.3} {:.3}-{:.3} {:.3}",
+            s.name, s.games, s.score, s.low, s.high, s.best
+        ))?;
+    }
+    written(match next_to_play(&standings) {
+        Some(name) => writeln!(out, "play more games with: {name}"),
+        None => writeln!(out, "the leader is at least 95% likely to be the best"),
+    })?;
+    Ok(true)
 }
 
 fn positions(dir: &Path, count: usize, out: &mut dyn Write) -> Result<bool, Error> {

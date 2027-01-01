@@ -53,3 +53,20 @@ fn positions_rejects_a_count_that_is_not_a_number() {
     let error = cli::run(&args, &mut Vec::new()).unwrap_err();
     assert!(error.to_string().contains("count must be a number"));
 }
+
+#[test]
+fn rank_prints_a_table_and_the_next_candidate() {
+    let path = std::env::temp_dir().join(format!("sekirei-rank-{}.txt", std::process::id()));
+    let args = ["rank".to_string(), path.to_str().unwrap().to_string()];
+    for (text, last) in [
+        ("a 5 0 5\nb 5 0 5\n", "play more games with: "),
+        ("a 90 0 10\nb 10 0 90\n", "the leader is at least 95%"),
+    ] {
+        std::fs::write(&path, text).unwrap();
+        let mut out = Vec::new();
+        assert!(cli::run(&args, &mut out).unwrap());
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("P(best)") && out.contains(last), "{out}");
+    }
+    let _ = std::fs::remove_file(&path);
+}
