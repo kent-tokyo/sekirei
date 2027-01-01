@@ -1937,7 +1937,7 @@ fn node(
 
     if !in_check && excluded.is_none() {
         // Razoring.
-        if !pv && eval < alpha - p::V2_RAZOR_BASE() - p::V2_RAZOR_QUAD() * depth * depth {
+        if !pv && !cut_node && eval < alpha - p::V2_RAZOR_BASE() - p::V2_RAZOR_QUAD() * depth * depth {
             let v = qs(
                 state,
                 board,
