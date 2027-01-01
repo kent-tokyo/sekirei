@@ -27,6 +27,7 @@
 | 小型MLPを手の並び順に足す（next-eval T4） | [2027-01-01、SPRTで不採用](next_eval_t4_sprt.md) |
 | 詰みの予測の余地（next-eval T5） | [2027-01-01の診断](next_eval_t5_headroom.md) |
 | 一部のノードだけで良い評価値を使う余地（next-eval T6） | [2027-01-01の診断](next_eval_t6_headroom.md) |
+| 玉の周囲の利きと、局面の種類で出力を分ける余地（next-eval Phase 3・4） | [2027-01-01の診断](next_eval_phase3_4_headroom.md) |
 | Floodgateの5敗と手選択 | [初回](floodgate_v054_r6_rescue_2026-11-16/RESULTS.md)、[再分析](floodgate_v054_r6_rescue_2026-11-16/REANALYSIS.md)、[CSA](floodgate_v054_r6_rescue_2026-11-16/CSA_CHOICE.md) |
 | 公開詰み問題の証明・通常探索 | [11月14日](public_tsume_2026-11-14/PLAN.md)、[11月15日](public_tsume_2026-11-15/PLAN.md) |
 | 公開「次の一手」 | [索引と最終状態](issue289-published-next-move-2026-11-15.md) |
