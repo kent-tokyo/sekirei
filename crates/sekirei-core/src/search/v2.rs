@@ -2658,7 +2658,12 @@ fn node(
                 } else {
                     0
                 };
-                if !gives_check && lmr_depth < 7 && !in_check && static_eval != NO_EVAL {
+                if !gives_check
+                    && !cut_node
+                    && lmr_depth < 7
+                    && !in_check
+                    && static_eval != NO_EVAL
+                {
                     let fut = static_eval
                         + p::V2_CFUT_BASE()
                         + p::V2_CFUT_PER() * lmr_depth
