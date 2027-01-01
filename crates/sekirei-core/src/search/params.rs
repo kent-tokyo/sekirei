@@ -732,9 +732,6 @@ search_params! {
     V2_R_CUTOFFS = 1031, 0, 3000;
     /// SEARCH_V2 further extra reduction of V2_R_CUTOFFS at all-nodes.
     V2_R_CUTOFFS_ALL = 800, 0, 3000;
-    /// SEARCH_V2 reduction decrease (1/1024 ply) of the opponent's replies to
-    /// a root move. 0 is off.
-    V2_REPLY_R = 768, 0, 3000;
     /// SEARCH_V2 offset of a tactical move's statistic for its reduction.
     V2_STAT_TACT_OFF = 4500, 0, 12000;
     /// SEARCH_V2 offset of a quiet move's statistic for its reduction.

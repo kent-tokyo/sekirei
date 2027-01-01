@@ -2875,9 +2875,6 @@ fn node(
                     };
             }
             r += p::V2_LMR_MC_BASE() - p::V2_LMR_MC_PER() * move_count as i32;
-            if ply == 1 {
-                r -= p::V2_REPLY_R();
-            }
             if cut_node {
                 r += p::V2_CUT_R()
                     + if tt_move.is_none() {
