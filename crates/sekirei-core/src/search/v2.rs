@@ -37,6 +37,8 @@ use super::params as p;
 #[cfg(feature = "tune")]
 use super::probcut_study::{ProbCutOutcome, Trial};
 #[cfg(feature = "tune")]
+use super::prune_study::{PruneCut, PruneKind};
+#[cfg(feature = "tune")]
 use super::quiet_study::QuietSample;
 #[cfg(feature = "tune")]
 use super::rfp_study::RfpCut;
@@ -1371,6 +1373,31 @@ fn qs2_with_pending(
             samples.record(board, raw, se, sp, ply, qply, history, "v2");
         }
         if sp >= beta {
+            #[cfg(feature = "tune")]
+            if let Some(sampler) = state.counters().and_then(|c| c.prune_samples.as_ref()) {
+                sampler.record(
+                    board,
+                    history,
+                    None,
+                    PruneCut {
+                        kind: PruneKind::QsStandPat,
+                        ply,
+                        depth: 0,
+                        alpha,
+                        beta,
+                        raw_eval: raw,
+                        corrected_eval: se,
+                        cut_node: false,
+                        improving: false,
+                        tt_hit: tt_bound.is_some(),
+                        tt_depth: 0,
+                        in_check,
+                        gives_check: false,
+                        move_count: 0,
+                        reduction: 0,
+                    },
+                );
+            }
             if tt_bound.is_none() && !state.budget.should_abort() {
                 store_tt_for_search_pv(
                     state,
@@ -1902,6 +1929,39 @@ fn node(
     let opp_worsening =
         static_eval != NO_EVAL && prior.eval != NO_EVAL && static_eval > -prior.eval;
 
+    // Offline study of the pruning below; see `prune_study`.
+    macro_rules! study {
+        ($kind:ident, $mv:expr, $check:expr, $count:expr, $red:expr) => {
+            #[cfg(feature = "tune")]
+            if excluded.is_none()
+                && let Some(sampler) = state.counters().and_then(|c| c.prune_samples.as_ref())
+            {
+                sampler.record(
+                    board,
+                    history,
+                    $mv,
+                    PruneCut {
+                        kind: PruneKind::$kind,
+                        ply,
+                        depth,
+                        alpha,
+                        beta,
+                        raw_eval,
+                        corrected_eval: static_eval,
+                        cut_node,
+                        improving,
+                        tt_hit,
+                        tt_depth,
+                        in_check,
+                        gives_check: $check,
+                        move_count: $count,
+                        reduction: $red,
+                    },
+                );
+            }
+        };
+    }
+
     // The opponent's quiet move learns from how the evaluation moved.
     if static_eval != NO_EVAL
         && prior.eval != NO_EVAL
@@ -1953,6 +2013,7 @@ fn node(
                     c.exit(4);
                 }
                 diag(state, entry_depth, 2);
+                study!(Razor, None, false, 0, 0);
                 return v;
             }
         }
@@ -2075,6 +2136,7 @@ fn node(
                         c.exit(6);
                     }
                     diag(state, entry_depth, 4);
+                    study!(NullMove, None, false, 0, 0);
                     return null;
                 }
                 d.nmp_min_ply = ply + 3 * (depth - r).max(0) as u32 / 4;
@@ -2112,6 +2174,7 @@ fn node(
                 }
                 if v >= beta {
                     diag(state, entry_depth, 4);
+                    study!(NullMove, None, false, 0, 0);
                     return null;
                 }
             }
@@ -2270,6 +2333,7 @@ fn node(
                     c.exit(5);
                 }
                 diag(state, entry_depth, 5);
+                study!(ProbCut, None, false, 0, 0);
                 return if is_decisive(v) {
                     v
                 } else {
@@ -2291,6 +2355,7 @@ fn node(
         && !is_decisive(tt_score)
     {
         diag(state, entry_depth, 5);
+        study!(SmallProbCut, None, false, 0, 0);
         return pc2;
     }
 
@@ -2405,6 +2470,12 @@ fn node(
                 #[cfg(feature = "tune")]
                 if let Some(c) = state.counters() {
                     c.record_v2_move_pruning(V2MovePruning::LateMove, n as u64);
+                }
+                #[cfg(feature = "tune")]
+                for e in &list[idx..quiet_end] {
+                    if Some(e.1) != excluded {
+                        study!(MoveCount, Some(e.1), e.2 & 3 == 2, move_count, 0);
+                    }
                 }
                 idx = quiet_end;
                 continue;
@@ -2590,6 +2661,7 @@ fn node(
                 if let Some(c) = state.counters() {
                     c.record_v2_move_pruning(V2MovePruning::LateMove, 1);
                 }
+                study!(MoveCount, Some(m), check_flag & 3 == 2, move_count, 0);
                 continue;
             }
         }
@@ -2668,6 +2740,7 @@ fn node(
                         if let Some(c) = state.counters() {
                             c.record_v2_move_pruning(V2MovePruning::TacticalFutility, 1);
                         }
+                        study!(CaptureFutility, Some(m), gives_check, move_count, 0);
                         continue;
                     }
                 }
@@ -2680,6 +2753,7 @@ fn node(
                     if let Some(c) = state.counters() {
                         c.record_v2_move_pruning(V2MovePruning::TacticalSee, 1);
                     }
+                    study!(CaptureSee, Some(m), gives_check, move_count, 0);
                     continue;
                 }
             } else if !(pv && p::V2_PVQ() != 0) {
@@ -2693,6 +2767,7 @@ fn node(
                     if let Some(c) = state.counters() {
                         c.record_v2_move_pruning(V2MovePruning::QuietHistory, 1);
                     }
+                    study!(QuietHistory, Some(m), gives_check, move_count, 0);
                     continue;
                 }
                 h += 2 * i32::from(d.main[ft]);
@@ -2713,6 +2788,7 @@ fn node(
                         if let Some(c) = state.counters() {
                             c.record_v2_move_pruning(V2MovePruning::QuietFutility, 1);
                         }
+                        study!(QuietFutility, Some(m), gives_check, move_count, 0);
                         continue;
                     }
                 }
@@ -2722,6 +2798,7 @@ fn node(
                     if let Some(c) = state.counters() {
                         c.record_v2_move_pruning(V2MovePruning::QuietSee, 1);
                     }
+                    study!(QuietSee, Some(m), gives_check, move_count, 0);
                     continue;
                 }
             }
@@ -2856,6 +2933,8 @@ fn node(
         d.ss[i + 1].excluded = None;
 
         let mut value;
+        #[cfg(feature = "tune")]
+        let mut failed_low = 0;
         if state.pruning.late_move_reduction && depth >= 2 && move_count > 1 {
             let all_node = !pv && !cut_node;
             // Nodes on (or once on) a principal variation are reduced much
@@ -2955,6 +3034,10 @@ fn node(
                 tok.pending(),
             );
             d.ss[i].reduction = 0;
+            #[cfg(feature = "tune")]
+            if value <= alpha && dd < new_depth && !state.budget.should_abort() {
+                failed_low = new_depth - dd;
+            }
             if value > alpha && dd < new_depth {
                 let deeper = value > best_value + p::V2_DEEPER_BASE() + 2 * new_depth;
                 let shallower = value < best_value + p::V2_SHALLOWER();
@@ -3053,6 +3136,10 @@ fn node(
         tok.undo(board);
         if state.budget.should_abort() {
             return 0;
+        }
+        #[cfg(feature = "tune")]
+        if failed_low > 0 {
+            study!(Lmr, Some(m), gives_check, move_count, failed_low);
         }
 
         if value > best_value {

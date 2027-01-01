@@ -315,3 +315,48 @@ fn a_soft_stop_study_ends_the_search_after_an_iteration() {
         assert_eq!(search().1.len(), all.len());
     });
 }
+
+#[test]
+#[ignore = "other tune tests set process-wide parameters; run alone"]
+fn prune_samples_are_bounded_repeatable_and_leave_the_search_alone() {
+    super::on_search_stack(|| {
+        let config = SearchConfig {
+            max_depth: 10,
+            node_limit: Some(200_000),
+            ..SearchConfig::default()
+        };
+        let (board, history) =
+            parse_position_cmd_with_history("startpos moves 7g7f 3c3d 2g2f 4c4d 2f2e 2b3c")
+                .expect("position");
+        let search = |observer: &Arc<SearchDiagnostics>| {
+            let info = Searcher::with_diagnostics(Tt::new(16), observer.clone())
+                .search_with_history(&mut board.clone(), config, &history);
+            (info.best_move, info.score, info.nodes, info.pv)
+        };
+        let plain = search(&Arc::new(SearchDiagnostics::counters_only()));
+        let observe = |seed| {
+            let observer = Arc::new(SearchDiagnostics::counters_only().with_prune_samples(4, seed));
+            assert_eq!(plain, search(&observer));
+            observer.prune_samples()
+        };
+        let first = observe(1);
+        let ids = |s: &super::PruneSamples| {
+            s.samples
+                .iter()
+                .map(|s| (s.sfen.clone(), s.cut.kind.name(), s.mv, s.cut.depth))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&first), ids(&observe(1)));
+        assert_ne!(ids(&first), ids(&observe(2)));
+        assert_eq!(first.events.len(), super::PruneKind::ALL.len());
+        for kind in super::PruneKind::ALL {
+            let kept = first.samples.iter().filter(|s| s.cut.kind == kind).count();
+            assert!(kept <= 4 && kept as u64 <= first.events[kind as usize]);
+        }
+        assert!(first.samples.len() > 8);
+        for sample in &first.samples {
+            assert!(sample.replay_moves(&board).is_some());
+        }
+        assert!(SearchDiagnostics::new().prune_samples().samples.is_empty());
+    });
+}

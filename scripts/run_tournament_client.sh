@@ -26,8 +26,8 @@ binary=${SEKIREI_CSA:-$root/target/release/sekirei-csa}
 [ -x "$binary" ] || { echo "not executable: $binary" >&2; exit 2; }
 mkdir -p "$out/records" || exit 2
 
-# nn_r8, the recommended weight (see scripts/install_default_weights.sh).
-expected=${WEIGHTS_SHA256:-7fec7bc92b3d11c05f57468f544c959ed0feda0d6ecb7fb8c2dc615aa173f98b}
+# nn_r9, the recommended weight (see scripts/install_default_weights.sh).
+expected=${WEIGHTS_SHA256:-ce48381b0c09b8cc22ac0099c6882a71a337c1b6e4c81be37a0cdd7e1f39f83f}
 weights=
 previous=
 for arg in "$@"; do
