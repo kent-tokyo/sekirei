@@ -10,8 +10,10 @@ preserves older per-change notes.
 
 - Reverse futility pruning no longer cuts a node when only the correction
   history lifts its evaluation to beta. The standard SPRT accepted the change
-  after 1,339 pairs (+19.5±13.2 Elo with r6). See
-  [the record](docs/experiments/next_eval_phase2.md).
+  after 1,339 pairs (+19.5±13.2 Elo with r6), and the same test with the
+  recommended r9 weight passed after 532 pairs (+43.0±21.0). See the records
+  for [r6](docs/experiments/next_eval_phase2.md) and
+  [r9](docs/experiments/next_eval_phase2_r9.md).
 - The DFPN and MCTS solvers make and undo moves on one working board instead of
   copying it for every child or simulation. On a small cloud sample with
   identical results, DFPN ran about 2.4 times as fast, shared-tree MCTS 2.2
