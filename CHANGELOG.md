@@ -27,6 +27,8 @@ preserves older per-change notes.
 
 ### Added
 
+- `sekirei-stats rank` ranks openings or settings with a 95% interval over all
+  of them and the probability of being the best, and names the one to play next.
 - New unpublished crate `sekirei-next-opponent` for research on opponent
   modelling and traps. Phase 0 records which moves an engine chooses as its
   node budget grows. The engine is unchanged. See
