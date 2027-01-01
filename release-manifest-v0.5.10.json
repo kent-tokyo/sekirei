@@ -3,7 +3,7 @@
   "release": "v0.5.10",
   "commit": "741984b083029b3cdfaf824fe58e1fa6abce5850",
   "branch_at_release": "main",
-  "candidate_state": "release preparation; tag, GitHub Release, crates.io and npm publication pending",
+  "candidate_state": "released from the verified release-preparation commit",
   "packages": {
     "sekirei": "0.5.10",
     "sekirei-types": "0.5.10",
@@ -24,9 +24,9 @@
     "sha256": "c3209067795121a3b1f590ea2e8b0e187634196a86f62f196b38cef8fbfed393"
   },
   "publish": {
-    "workflow_run": null,
+    "workflow_run": "53109268167",
     "registry": "crates.io",
-    "status": "planned",
+    "status": "verified",
     "crates": [
       "sekirei",
       "sekirei-types",
@@ -47,8 +47,16 @@
     "registry": "github-release",
     "asset": "sekirei-wasm-0.5.10.tgz",
     "url": "https://github.com/kent-tokyo/sekirei/releases/download/v0.5.10/sekirei-wasm-0.5.10.tgz",
-    "status": "planned",
-    "npm_registry_status": "not_published"
+    "status": "verified",
+    "npm_registry_status": "published",
+    "sha256": "712e3797ffb5d951ed72b07b338c746467cde8f497f113bd4f2ca139e17ce45c",
+    "size": 661427,
+    "npm_publish_attempt": {
+      "workflow_run": "53115764963",
+      "result": "verified"
+    },
+    "npm_registry_version": "0.5.10",
+    "npm_registry_integrity": "sha512-ADmD5+mprP9FUUoQtcWOYDwBx1KOMXJ/9AfzmVXQnqHkWnDkjjvpg5y13QULsQUwu26dbtt4xdZ5giLkaD2kLA=="
   },
   "internal_measurement": {
     "spec_top_n": 0,

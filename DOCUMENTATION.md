@@ -9,6 +9,7 @@
 | 目的 | 文書 |
 |---|---|
 | 重みを選び、読み込む | [NNUE重み](docs/nnue_weights.md)、[ファイル配置](weights/README.md)、[重みの系譜と出所](docs/nnue_lineage.md) |
+| 評価関数の学習方針（自己対局だけで育てる）を確認する | [NNUEの系譜の方針](docs/nnue_lineage.md#policy) |
 | ビルド・テストを行う | [開発手順](docs/development.md) |
 | 停止処理などの形式検証を行う | [形式検証](formal/README.md) |
 | 盤面の基本部品の証明を確認する | [AnTTの証明](verification/rattle/README.md) |

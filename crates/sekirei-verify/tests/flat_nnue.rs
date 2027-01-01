@@ -1,6 +1,6 @@
 //! The flat `SEKIRW01` evaluator: its accumulator uses *saturating* `i16`
 //! arithmetic, which equals a full recomputation only while no lane reaches a
-//! limit. This checks that bound for the weight file in the repository, then
+//! limit. This checks that bound for synthetic weights close to the limit, then
 //! compares incremental updates with a full recomputation over random games.
 //!
 //! The evaluator is process-wide, which is why this file is a test binary of
@@ -8,12 +8,23 @@
 
 use sekirei_core::board::Board;
 use sekirei_core::movegen::generate_legal_moves;
-use sekirei_core::nnue::{L1, load_weights, weights};
+use sekirei_core::nnue::{L1, NnueWeights, install_weights, weights};
 use sekirei_verify::SplitMix64;
-use std::path::Path;
 
 /// Every piece of the set is at most one active feature.
 const PIECES: usize = 40;
+
+/// Scales the default weights (magnitude at most 32), so that a lane may come
+/// close to the `i16` limit without reaching it: 32 * 24 * (PIECES + 1) = 31488.
+const SCALE: i16 = 24;
+
+fn synthetic_weights() -> NnueWeights {
+    let mut w = NnueWeights::default_lcg();
+    for value in w.ft.iter_mut().flatten().chain(&mut w.ft_bias) {
+        *value *= SCALE;
+    }
+    w
+}
 
 /// The largest magnitude any lane can reach, over all positions and all orders
 /// of updates: the bias plus the `PIECES` largest weights of that lane.
@@ -32,8 +43,7 @@ fn worst_lane() -> i32 {
 
 #[test]
 fn incremental_updates_equal_a_full_recomputation() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../weights/sekirei-nnue-v0.3.38.bin");
-    load_weights(&path).expect("the repository's flat weight file");
+    install_weights(synthetic_weights()).expect("no other evaluator is loaded");
     let worst = worst_lane();
     assert!(worst <= i32::from(i16::MAX), "a lane can saturate: {worst}");
 

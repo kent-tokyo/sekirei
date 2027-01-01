@@ -45,8 +45,9 @@ CSA_PASSWORD=... scripts/run_tournament_client.sh ~/wcsc37/RUN_ID \
   --threads 4 --hash 1024
 ```
 
-起動前に`--weights`のファイルのSHA-256を照合し、違えば起動しません。既定は推奨重みの
-`nn_r8`です。別の重みを使うときは`WEIGHTS_SHA256`に指定します。
+起動前に`--weights`のファイルのSHA-256を照合し、違えば起動しません。スクリプトの既定値は
+前の推奨重み`nn_r8`のままなので、大会用の`nn_r9`を使うときは`WEIGHTS_SHA256`に
+`ce48381b0c09b8cc22ac0099c6882a71a337c1b6e4c81be37a0cdd7e1f39f83f`を指定します。
 
 `--protocol csa`、`--eval nnue`、`--fv-scale 24`、`--entering-king-rule csa27`、`--loop`、
 `--record-failure continue`はスクリプトが付けます。`--protocol csa`では、Floodgate用の拡張命令
@@ -216,6 +217,9 @@ pnを合算しないこと、王手だけの生成、評価関数の差分更新
 解析用のMCPサーバー`sekirei-mcp`（[MCP](mcp.md)）は大会では使いません。依存は`sekirei-core`とserde_jsonだけで、上の表に新しいクレートは増えません。配布用のMCPB（`sekirei-<version>.mcpb`）も大会では使わず、中身は同じバイナリと公開済みの推奨重みです。
 
 ソースはMIT OR Apache-2.0、Sekireiが作った評価関数はCC BY 4.0です（[NNUE-LICENSE.md](../NNUE-LICENSE.md)）。
+評価関数はSekirei自身の自己対局だけで育てます（2027-01-01に方針として明文化）。
+第37回の第7条第2項と第7回電竜戦の第7条第2項は、他者のプログラムから作った教師データの利用を
+認めていますが、Sekireiは使いません。
 外部のエンジン・評価関数・定跡は使いません。Suisho5などの他者の成果物は測定以外に使いません。
 
 評価関数の出所（詳細は[NNUEの系譜](nnue_lineage.md)）:
@@ -236,7 +240,7 @@ USIエンジン`sekirei`は`EvalFile`がなければr9（なければr8）を既
 `FV_SCALE`の既定値は24です。大会用の`sekirei-csa`は既定パスを探さないので、
 従来どおり`--eval nnue --weights <r9のパス> --fv-scale 24`を明示し、run manifestに残します。
 
-アピール文書には、教師データがSekirei自身の自己対局であること、r6がその種であること、
+アピール文書では、自己対局だけで育てていることをSekireiの特徴として示します。教師データがSekirei自身の自己対局であること、r6がその種であること、
 外部の評価関数や他者の棋譜を学習に使っていないことを書きます。
 
 ## 大会版の保存

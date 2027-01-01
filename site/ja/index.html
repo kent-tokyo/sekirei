@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sekirei: Rust製の将棋エンジン(将棋AI)</title>
-<meta name="description" content="SekireiはRustで書かれたオープンソースの将棋エンジンです。NNUE評価、USI・CSA対応、WebAssembly API、MCPサーバー、ブラウザGUIがあります。">
+<meta name="description" content="SekireiはRustで書かれたオープンソースの将棋エンジンです。評価関数(NNUE)は自己対局だけで育てています。USI・CSA対応、WebAssembly API、MCPサーバー、ブラウザGUIがあります。">
 <link rel="canonical" href="https://sekirei.org/ja">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Sekirei: Rust製の将棋エンジン(将棋AI)">
-<meta property="og:description" content="SekireiはRustで書かれたオープンソースの将棋エンジンです。NNUE評価、USI・CSA対応、WebAssembly API、MCPサーバー、ブラウザGUIがあります。">
+<meta property="og:description" content="SekireiはRustで書かれたオープンソースの将棋エンジンです。評価関数(NNUE)は自己対局だけで育てています。USI・CSA対応、WebAssembly API、MCPサーバー、ブラウザGUIがあります。">
 <meta property="og:url" content="https://sekirei.org/ja">
 <link rel="stylesheet" href="../style.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareSourceCode", "name": "Sekirei", "description": "SekireiはRustで書かれたオープンソースの将棋エンジンです。NNUE評価、USI・CSA対応、WebAssembly API、MCPサーバー、ブラウザGUIがあります。", "url": "https://sekirei.org/ja", "codeRepository": "https://github.com/kent-tokyo/sekirei", "programmingLanguage": "Rust", "license": ["https://github.com/kent-tokyo/sekirei/blob/main/LICENSE-MIT", "https://github.com/kent-tokyo/sekirei/blob/main/LICENSE-APACHE"], "author": {"@type": "Person", "name": "Kentaro Tanabe", "url": "https://github.com/kent-tokyo"}, "keywords": "shogi, Japanese chess, 将棋, shogi engine, USI, NNUE, Rust, WebAssembly, MCP"}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Sekireiとは何ですか?", "acceptedAnswer": {"@type": "Answer", "text": "Rustで書かれたオープンソースの将棋エンジンです。alpha-beta(PVS)で探索し、NNUEで局面を評価します。"}}, {"@type": "Question", "name": "将棋GUIで使うには?", "acceptedAnswer": {"@type": "Answer", "text": "cargo install sekireiを実行し、できた実行ファイルをUSIエンジンとして登録します。推奨の重みはリポジトリのscripts/install_default_weights.shで入れます。"}}, {"@type": "Question", "name": "重みファイルなしでも動きますか?", "acceptedAnswer": {"@type": "Answer", "text": "動きます。ただし駒得評価だけになり、大幅に弱くなります。"}}, {"@type": "Question", "name": "どのくらい強いですか?", "acceptedAnswer": {"@type": "Answer", "text": "版どうしをpaired SPRTで比べ、固定設定のやねうら王とも比較しています。他のエンジンや人に対するレーティングは公表していません。"}}, {"@type": "Question", "name": "自分のプログラムから使えますか?", "acceptedAnswer": {"@type": "Answer", "text": "使えます。Rustクレート(sekirei)、WebAssemblyパッケージ(sekirei-wasm)、USIプロトコルの3通りがあります。"}}, {"@type": "Question", "name": "AIアシスタントに将棋の局面を解析させられますか?", "acceptedAnswer": {"@type": "Answer", "text": "できます。sekirei-mcpがModel Context Protocolで局面解析、詰み探索、合法手の列挙を提供します。"}}, {"@type": "Question", "name": "ライセンスは?", "acceptedAnswer": {"@type": "Answer", "text": "ソースはMITまたはApache-2.0です。配布するNNUE重みは別の条件です(NNUE-LICENSE.md)。"}}]}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareSourceCode", "name": "Sekirei", "description": "SekireiはRustで書かれたオープンソースの将棋エンジンです。評価関数(NNUE)は自己対局だけで育てています。USI・CSA対応、WebAssembly API、MCPサーバー、ブラウザGUIがあります。", "url": "https://sekirei.org/ja", "codeRepository": "https://github.com/kent-tokyo/sekirei", "programmingLanguage": "Rust", "license": ["https://github.com/kent-tokyo/sekirei/blob/main/LICENSE-MIT", "https://github.com/kent-tokyo/sekirei/blob/main/LICENSE-APACHE"], "author": {"@type": "Person", "name": "Kentaro Tanabe", "url": "https://github.com/kent-tokyo"}, "keywords": "shogi, Japanese chess, 将棋, shogi engine, USI, NNUE, Rust, WebAssembly, MCP"}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Sekireiとは何ですか?", "acceptedAnswer": {"@type": "Answer", "text": "Rustで書かれたオープンソースの将棋エンジンです。alpha-beta(PVS)で探索し、NNUEで局面を評価します。"}}, {"@type": "Question", "name": "将棋GUIで使うには?", "acceptedAnswer": {"@type": "Answer", "text": "cargo install sekireiを実行し、できた実行ファイルをUSIエンジンとして登録します。推奨の重みはリポジトリのscripts/install_default_weights.shで入れます。"}}, {"@type": "Question", "name": "重みファイルなしでも動きますか?", "acceptedAnswer": {"@type": "Answer", "text": "動きます。ただし駒得評価だけになり、大幅に弱くなります。"}}, {"@type": "Question", "name": "他のエンジンや人間の棋譜で学習していますか?", "acceptedAnswer": {"@type": "Answer", "text": "いいえ。推奨重みは、駒得だけで指す自己対局から始め、どの世代もSekirei自身の対局だけから学んでいます。"}}, {"@type": "Question", "name": "どのくらい強いですか?", "acceptedAnswer": {"@type": "Answer", "text": "版どうしをpaired SPRTで比べ、固定設定のやねうら王とも比較しています。他のエンジンや人に対するレーティングは公表していません。"}}, {"@type": "Question", "name": "自分のプログラムから使えますか?", "acceptedAnswer": {"@type": "Answer", "text": "使えます。Rustクレート(sekirei)、WebAssemblyパッケージ(sekirei-wasm)、USIプロトコルの3通りがあります。"}}, {"@type": "Question", "name": "AIアシスタントに将棋の局面を解析させられますか?", "acceptedAnswer": {"@type": "Answer", "text": "できます。sekirei-mcpがModel Context Protocolで局面解析、詰み探索、合法手の列挙を提供します。"}}, {"@type": "Question", "name": "ライセンスは?", "acceptedAnswer": {"@type": "Answer", "text": "ソースはMITまたはApache-2.0です。配布するNNUE重みは別の条件です(NNUE-LICENSE.md)。"}}]}]}</script>
 </head>
 <body>
 <main>
@@ -20,6 +20,8 @@
 <p>公式サイト: <a href="https://sekirei.org/ja">sekirei.org</a></p>
 <p>SekireiはRust(safe Rust)で書かれたオープンソースの将棋エンジン(将棋AI)です。実験的な段階で、電竜戦での上位入賞を目指しています。</p>
 <p><a class="button" href="../gui/">ブラウザで対局する</a> <a href="https://github.com/kent-tokyo/sekirei">GitHubのソースコード</a></p>
+<h2>自分の対局だけで強くなる</h2>
+<p>Sekireiの評価関数は、駒得だけで指す自己対局から始まりました。以後の世代は、Sekirei自身の対局だけから学んでいます。他のエンジンの評価値、人間の棋譜、公開されている教師データは、大会規定で認められていても使いません。各ネットの作り方は<a href="https://github.com/kent-tokyo/sekirei/blob/main/docs/nnue_lineage.md">系譜</a>で公開しています。</p>
 <h2>使い方</h2>
 <table><tr><th>将棋GUI(USI)</th><td><code>cargo install sekirei</code></td></tr><tr><th>ブラウザ・JavaScript</th><td><code>npm install sekirei-wasm</code></td></tr><tr><th>Rustライブラリ</th><td><code>cargo add sekirei</code> (<a href="https://docs.rs/sekirei">docs.rs</a>)</td></tr><tr><th>AIアシスタント(MCP)</th><td><a href="https://github.com/kent-tokyo/sekirei/blob/main/docs/mcp.md">sekirei-mcp</a>(ソースからビルド)</td></tr><tr><th>Floodgate・大会</th><td><code>cargo install sekirei-csa</code></td></tr></table>
 <h2>よくある質問</h2>
@@ -29,6 +31,8 @@
 <p>cargo install sekireiを実行し、できた実行ファイルをUSIエンジンとして登録します。推奨の重みはリポジトリのscripts/install_default_weights.shで入れます。</p>
 <h3>重みファイルなしでも動きますか?</h3>
 <p>動きます。ただし駒得評価だけになり、大幅に弱くなります。</p>
+<h3>他のエンジンや人間の棋譜で学習していますか?</h3>
+<p>いいえ。推奨重みは、駒得だけで指す自己対局から始め、どの世代もSekirei自身の対局だけから学んでいます。 <a href="https://github.com/kent-tokyo/sekirei/blob/main/docs/nnue_lineage.md">NNUEの系譜</a></p>
 <h3>どのくらい強いですか?</h3>
 <p>版どうしをpaired SPRTで比べ、固定設定のやねうら王とも比較しています。他のエンジンや人に対するレーティングは公表していません。</p>
 <h3>自分のプログラムから使えますか?</h3>
