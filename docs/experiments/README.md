@@ -21,6 +21,7 @@
 | 読みの量で変わる指し手と罠（next-opponent Phase 0） | [2026-12-31の診断](next_opponent_phase0.md) |
 | 指し手から相手の読みの量を推定（next-opponent Phase 1） | [2026-12-31の診断](next_opponent_phase1.md) |
 | 指した後の局面の確認で罠を見つける（next-opponent Phase 3） | [2026-12-31の診断](next_opponent_phase3.md) |
+| 相手の応手を深く読む（next-opponent） | [2027-01-01の不採用](next_opponent_reply_depth.md) |
 | 95トークンの教師データと分割（next-eval T1） | [2026-12-31の診断](next_eval_t1.md) |
 | 小型の価値モデルの比較（next-eval T2） | [2027-01-01の診断](next_eval_t2.md) |
 | 合法手の順位付け（next-eval T4） | [2027-01-01の診断](next_eval_t4.md) |
