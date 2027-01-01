@@ -341,6 +341,19 @@ cargo llvm-cov -p sekirei-core \
   --json \
   --summary-only \
   --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
+  --output-path "${COVERAGE_DIR}/tuned-quiet-samples-summary.json" \
+  -- search::research_tests::quiet_samples_are_bounded_repeatable_and_leave_the_search_alone \
+  --ignored \
+  --exact \
+  --test-threads=1
+
+cargo llvm-cov -p sekirei-core \
+  --features tune \
+  --lib \
+  --no-clean \
+  --json \
+  --summary-only \
+  --ignore-filename-regex "${COVERAGE_IGNORE_REGEX}" \
   --output-path "${COVERAGE_DIR}/tuned-rfp-samples-summary.json" \
   -- search::research_tests::rfp_samples_are_bounded_seeded_replayable_and_leave_the_search_alone \
   --ignored \
