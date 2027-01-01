@@ -19,6 +19,8 @@ sets and game records are not used for training, even where tournament rules
 allow them. This includes distillation from deep-learning engines, relabelling
 Sekirei's positions with another engine, and published training sets. Only the
 user can change this policy. Other engines are used only to measure strength.
+The [development principles](principles.md) apply the same rule to opening books
+and say what is encouraged.
 An older weight that could not be shown to meet this policy was
 [removed](#removed-flat-weight-v0338).
 

@@ -29,9 +29,10 @@ no human game records and no published training data are used for training. This
 allow outside teachers.
 
 The [NNUE lineage](docs/nnue_lineage.md) records the teacher, data and verdict
-of each network, and the gaps in the early records. This covers the evaluation;
-the search uses well-known techniques, and other engines serve only as
-opponents for measuring strength.
+of each network, and the gaps in the early records. The same rule applies to
+opening books; the [development principles](docs/principles.md) (in Japanese)
+list what is allowed. The search uses well-known techniques, and other engines
+serve only as opponents for measuring strength.
 
 ## Run the engine
 
