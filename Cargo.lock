@@ -720,6 +720,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sekirei-lab"
+version = "0.5.9"
+dependencies = [
+ "sekirei-stats",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "sekirei-match-runner"
 version = "0.5.9"
 dependencies = [
