@@ -6,6 +6,12 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Changed
+
+- Loading the NNUE weight is faster: the engine hashes the weights file only
+  when it writes a failure dump. With `nn_r9` on a 4-vCPU x86 cloud machine,
+  `isready` took about 0.09 s instead of about 0.2 s. Search is unchanged.
+
 ## [0.5.10] – 2027-01-01
 
 Version 0.5.10 improves the search with two changes that passed the standard
