@@ -275,8 +275,7 @@ def play(clients: dict[str, Client], state: GameState, args, stop_after_ply: int
             finish(clients, state, mover, "#ILLEGAL_MOVE")
             return True
         repetition = state.push_move(move, token, used, args.increment)
-        broadcast(clients, state.moves[-1] + "
-")
+        broadcast(clients, state.moves[-1] + "\n")
         # A mated side is expected to resign, as on the CSA reference server.
         if repetition is not None:
             loser, reason = repetition
