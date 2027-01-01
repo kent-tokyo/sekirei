@@ -3,7 +3,7 @@
 [![CI](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml/badge.svg)](https://github.com/kent-tokyo/sekirei/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/kent-tokyo/sekirei/branch/main/graph/badge.svg?flag=rust-engine)](https://codecov.io/gh/kent-tokyo/sekirei)
 [![Ask DeepWiki](docs/assets/ask-deepwiki.svg)](https://deepwiki.com/kent-tokyo/sekirei)
-[![Release](https://img.shields.io/badge/release-v0.5.9-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.9)
+[![Release](https://img.shields.io/badge/release-v0.5.10-blue)](https://github.com/kent-tokyo/sekirei/releases/tag/v0.5.10)
 [![crates.io](https://img.shields.io/crates/v/sekirei.svg)](https://crates.io/crates/sekirei)
 [![License](https://img.shields.io/crates/l/sekirei.svg)](#license)
 
@@ -12,7 +12,7 @@
 Sekirei is an open-source shogi (Japanese chess) engine written in safe Rust,
 with NNUE evaluation. Use it in a shogi GUI (USI), play on Floodgate (CSA),
 embed it as a Rust crate or WebAssembly package, or let an AI assistant analyze
-positions through MCP. It is experimental. Version `0.5.9`
+positions through MCP. It is experimental. Version `0.5.10`
 provides a native USI engine, CSA client, match runner, and browser API.
 [Website and browser play](https://sekirei.org/).
 Play with the recommended NNUE weight `nn_r9` (a separate release asset);
@@ -64,7 +64,7 @@ checksums, supported formats, and the scope of its qualification.
 | [sekirei-mcp](docs/mcp.md) | MCP server: lets AI assistants analyze positions, solve mates and list legal moves through the USI engine |
 | [sekirei-wasm](crates/sekirei-wasm/README.md) | SFEN, legal moves, bounded single-worker analysis, MultiPV, mate analysis |
 
-Install the browser package with `npm install sekirei-wasm@0.5.9`.
+Install the browser package with `npm install sekirei-wasm@0.5.10`.
 It accepts caller-supplied evaluator bytes and bundles no weights.
 Package identity is recorded in the [distribution guide](docs/releases/npm_wasm.md).
 
@@ -108,9 +108,10 @@ Goal: a top finish in the Denryu-sen computer shogi tournament. The cheap
 standard strength test (parallel paired SPRT and a fixed YaneuraOu gauge) is in
 place, and the first self-play network from it, `nn_r7`, shipped in v0.5.6.
 v0.5.7 and v0.5.8 retuned the search with SPSA (+12.7±7.6 and +22.7±10.6 Elo),
-v0.5.8 shipped `nn_r8` (+33.9±17.9 Elo over `nn_r7`), and v0.5.9 ships
-`nn_r9`, which beat `nn_r8` by +47.4±22.0 Elo. Current work
-(2026-12) improves search, moves shared functions into Sekirei crates and
+v0.5.8 shipped `nn_r8` (+33.9±17.9 Elo over `nn_r7`), and v0.5.9 shipped
+`nn_r9`, which beat `nn_r8` by +47.4±22.0 Elo. v0.5.10 keeps `nn_r9` and prunes
+more carefully (+43.0±21.0 Elo with `nn_r9`). Current work
+(2027-01) improves search, moves shared functions into Sekirei crates and
 prepares tournament operation ([WCSC readiness](docs/wcsc_readiness.md)).
 Every change that may affect strength is judged by the
 [standard strength test](docs/strength_testing.md). The working rules are in

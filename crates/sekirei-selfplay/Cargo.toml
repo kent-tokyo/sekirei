@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-selfplay"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2024"
 description = "Self-play training data for the Sekirei shogi engine"
 license = "MIT OR Apache-2.0"
@@ -17,7 +17,7 @@ nnue_l2_64 = ["sekirei-core/nnue_l2_64"]
 nnue_l2_16 = ["sekirei-core/nnue_l2_16"]
 
 [dependencies]
-sekirei-core = { version = "0.5.9", path = "../sekirei-core" }
+sekirei-core = { version = "0.5.10", path = "../sekirei-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

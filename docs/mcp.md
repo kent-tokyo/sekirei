@@ -41,7 +41,7 @@ npx -y @anthropic-ai/mcpb@2.1.2 pack stage sekirei.mcpb
 The same run then lists that release in the official
 [MCP Registry](https://registry.modelcontextprotocol.io/) as
 `io.github.kent-tokyo/sekirei` (`scripts/build_server_json.py`). The first
-release listed will be the one after v0.5.9.
+release listed is v0.5.10.
 
 ## Build from source
 

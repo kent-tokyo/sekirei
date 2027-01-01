@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-wasm"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2024"
 description = "Shogi (Japanese chess) engine for the browser (WebAssembly): legal moves, analysis, MultiPV, mate search"
 license = "MIT OR Apache-2.0"
@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 js-sys = "0.3"
-sekirei-core = { path = "../sekirei-core", version = "0.5.9", features = ["evaluator_suspend"] }
+sekirei-core = { path = "../sekirei-core", version = "0.5.10", features = ["evaluator_suspend"] }
 sha2 = "0.10"
 wasm-bindgen = "0.2"
 

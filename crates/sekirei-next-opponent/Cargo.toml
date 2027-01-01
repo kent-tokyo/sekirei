@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-next-opponent"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2024"
 description = "Research on opponent modelling and traps for the Sekirei shogi engine"
 license = "MIT OR Apache-2.0"

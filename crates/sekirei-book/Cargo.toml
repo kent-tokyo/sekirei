@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-book"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2024"
 description = "Statistical opening book for shogi (Japanese chess)"
 license = "MIT OR Apache-2.0"

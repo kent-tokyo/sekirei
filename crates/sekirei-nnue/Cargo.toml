@@ -1,6 +1,6 @@
 [package]
 name = "sekirei-nnue"
-version = "0.5.9"
+version = "0.5.10"
 edition = "2024"
 description = "NNUE evaluation for shogi (Japanese chess): weight loading, incremental update, quantized inference"
 license = "MIT OR Apache-2.0"
@@ -22,7 +22,7 @@ halfkp_l1_512 = []
 tune = []
 
 [dependencies]
-sekirei-types = { version = "0.5.9", path = "../sekirei-types" }
+sekirei-types = { version = "0.5.10", path = "../sekirei-types" }
 
 [dev-dependencies]
 # Positions and moves for the accumulator tests. No version, so it is not part
