@@ -11,7 +11,7 @@
 
 [日本語](README_ja.md)
 
-Sekirei is an open-source shogi (Japanese chess) engine written in safe Rust,
+Sekirei is an open-source shogi (Japanese chess) engine written in Pure Safe Rust,
 with an NNUE evaluation taught only by its own self-play. Use it in a shogi GUI (USI), play on Floodgate (CSA),
 embed it as a Rust crate or WebAssembly package, or let an AI assistant analyze
 positions through MCP. It is experimental. Version `0.5.10`
@@ -33,6 +33,20 @@ of each network, and the gaps in the early records. The same rule applies to
 opening books; the [development principles](docs/principles.md) (in Japanese)
 list what is allowed. The search uses well-known techniques, and other engines
 serve only as opponents for measuring strength.
+
+## Pure Safe Rust
+
+The engine and every published crate are written in Rust, with no C or C++ code
+and no bindings to C or C++ libraries. Every crate in this repository sets
+`unsafe_code = "forbid"`, so the compiler rejects `unsafe` in Sekirei's own code.
+CI also rejects dependencies that compile C or C++, including those used only
+by tests and benchmarks. Third-party Rust crates such as `rayon` do use
+`unsafe` internally.
+
+This covers the engine, not every tool around it. The HalfKP training script
+uses Python and PyTorch, and match and release tools use Python; the trainer
+and the strength-test runner are being moved to Rust. The browser GUI is
+written in TypeScript. None of these is needed to build or run the engine.
 
 ## Run the engine
 
@@ -101,6 +115,9 @@ the binary as a USI engine. See [weight setup](docs/nnue_weights.md).
 `sekirei-wasm` package (JavaScript), or the USI protocol (any language).
 
 **Can an AI assistant use it?** Yes, through the [MCP server](docs/mcp.md).
+
+**Is it Pure Rust?** The engine and the published crates are, with no `unsafe` of
+their own. Some development tools still use Python ([scope](#pure-safe-rust)).
 
 **Was it trained on another engine or on human games?** No. The recommended
 networks learn only from Sekirei's own self-play ([lineage](docs/nnue_lineage.md)).

@@ -35,3 +35,13 @@ Sekireiは、評価関数と定跡を自分の対局だけで育てます（2027
 - **道具**：`sekirei-train`と`sekirei-book`はCSA棋譜を読めます。汎用の機能として残しますが、
   Sekireiの重みや定跡を作るときは自己対局の棋譜だけを渡します。
 - **探索**：広く知られた手法を使っています。自己対局だけから生まれたものではありません。
+
+## Pure Safe Rust
+
+エンジン本体と公開クレートはPure Safe Rustで書きます（2027-01-02、ユーザー確認）。
+
+- C/C++のコード、C/C++ライブラリの呼び出し、自前の`unsafe`は入れません。
+- 全クレートの`unsafe_code = "forbid"`と、`security-audit.yml`の`pure-rust`ジョブで確かめます。
+- 外部のRustクレートが内部で`unsafe`を使うことは認めます。
+- 学習器（`scripts/train_halfkp.py`、PyTorch）と棋力判定の実行役（`scripts/run_parallel_sprt.py`）は、順にRustへ移します。
+- ブラウザGUI（TypeScript）と形式検証（Lean、TLA+、AnTT）は対象外です。
