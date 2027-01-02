@@ -92,7 +92,7 @@ Lower validation loss alone does not qualify a weight.
 | Self-play diagnostics by ply, check and move type | `summarize_gensfen_diagnostics.py` |
 | Frozen opening corpora | `freeze_yardstick_openings.py` (standard test), `freeze_material_gate_openings.py`, `freeze_balanced_gate_openings.py` |
 | Reserved-root exclusions | `export_opening_identity_exclusions.py`, `stream_opening_exclusions.py` |
-| Training and bounded pilot | `train_halfkp.py`, `run_halfkp_pilot.py` |
+| Training and bounded pilot | `train_halfkp.py`, `run_halfkp_pilot.py` (the Rust port `train-halfkp` in `sekirei-train` is [checked but not yet used for a released weight](../docs/experiments/halfkp_rust_trainer.md)) |
 | Checkpoint lineage | `record_resume_run.py`, `attach_resume_manifest.py` |
 | Integer parameters and reference scores | `compare_halfkp_parameters.py`, `check_halfkp_oracle.py` |
 | Raw gate evidence | `export_nnue_gate_evidence.py` |

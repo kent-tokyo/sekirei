@@ -1,0 +1,32 @@
+{
+    let mut rng = Rng::new(&[0]);
+    assert_eq!([rng.next_u64(), rng.next_u64()], [11749869230777074271, 4976686463289251617]);
+    let mut rng = Rng::new(&[0]);
+    let highs = [60801473, 3, 60801473, 2, 1 << 40, 1000, (1 << 32) + 1];
+    assert_eq!(highs.map(|high| rng.integers(1, high)), [51719206, 2, 31077851, 1, 45050865999, 270, 323153950]);
+    assert_eq!(rng.random(), 0.8132702392002724);
+    let mut rng = Rng::new(&[1]);
+    assert_eq!([rng.next_u64(), rng.next_u64()], [9441442522235856127, 17532960557476522086]);
+    let mut rng = Rng::new(&[1]);
+    let highs = [60801473, 3, 60801473, 2, 1 << 40, 1000, (1 << 32) + 1];
+    assert_eq!(highs.map(|high| rng.integers(1, high)), [28770570, 2, 45915297, 1, 158505170441, 950, 3534516179]);
+    assert_eq!(rng.random(), 0.31183145201048545);
+    let mut rng = Rng::new(&[7, 2, 300]);
+    assert_eq!([rng.next_u64(), rng.next_u64()], [1913739177865687949, 5242220510485306949]);
+    let mut rng = Rng::new(&[7, 2, 300]);
+    let highs = [60801473, 3, 60801473, 2, 1 << 40, 1000, (1 << 32) + 1];
+    assert_eq!(highs.map(|high| rng.integers(1, high)), [34541038, 1, 38415042, 1, 403328408884, 284, 3706533911]);
+    assert_eq!(rng.random(), 0.2954417069783284);
+    let mut rng = Rng::new(&[1, 4, 7272, 5, 9]);
+    assert_eq!([rng.next_u64(), rng.next_u64()], [5409029242674705477, 9110552540586038448]);
+    let mut rng = Rng::new(&[1, 4, 7272, 5, 9]);
+    let highs = [60801473, 3, 60801473, 2, 1 << 40, 1000, (1 << 32) + 1];
+    assert_eq!(highs.map(|high| rng.integers(1, high)), [6965092, 1, 4076407, 1, 673335427216, 494, 1640482297]);
+    assert_eq!(rng.random(), 0.9008618998497366);
+    let mut rng = Rng::new(&[5000000001]);
+    assert_eq!([rng.next_u64(), rng.next_u64()], [2691628372608233043, 14622614846673292965]);
+    let mut rng = Rng::new(&[5000000001]);
+    let highs = [60801473, 3, 60801473, 2, 1 << 40, 1000, (1 << 32) + 1];
+    assert_eq!(highs.map(|high| rng.integers(1, high)), [28661360, 1, 39738198, 1, 279023639166, 792, 3327633559]);
+    assert_eq!(rng.random(), 0.6319775523531604);
+}
