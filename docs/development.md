@@ -29,6 +29,9 @@ USIエンジンは`EvalFile`がないとr7を既定の場所から読み込む�
 `SEKIREI_EVAL_FILE=none`を設定して駒得評価に固定します（`sekirei-match`は自動で設定します）。
 並行して重いビルドを起動せず、このMacの空き容量・メモリ・他の実行中処理を確認します。
 
+全クレートの`Cargo.toml`で`unsafe_code = "forbid"`を指定しています。C/C++をビルドする依存は、テストとベンチマークを含めて
+追加しません。`Cargo.toml`か`Cargo.lock`を変えるPRでは`security-audit.yml`の`pure-rust`ジョブが両方を確かめます。
+
 CIのRust行カバレッジは98%以上です。ローカルで同じ確認を行う場合：
 
 ```bash

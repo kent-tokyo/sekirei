@@ -26,6 +26,7 @@ sekirei-core = { path = "../sekirei-core", version = "0.5.10" }
 png = { version = "0.18", optional = true }
 
 [lints.rust]
+unsafe_code = "forbid"
 missing_docs = "warn"
 
 [dev-dependencies]

@@ -17,4 +17,5 @@ serde_json = "1"
 sekirei-core = { path = "../sekirei-core" }
 
 [lints.rust]
+unsafe_code = "forbid"
 missing_docs = "warn"

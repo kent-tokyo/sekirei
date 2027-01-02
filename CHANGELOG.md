@@ -11,6 +11,8 @@ preserves older per-change notes.
 - Loading the NNUE weight is faster: the engine hashes the weights file only
   when it writes a failure dump. With `nn_r9` on a 4-vCPU x86 cloud machine,
   `isready` took about 0.09 s instead of about 0.2 s. Search is unchanged.
+- Every crate now forbids `unsafe` at compile time, and no build, test or
+  benchmark dependency compiles C or C++. The engine's code is unchanged.
 
 ## [0.5.10] – 2027-01-01
 

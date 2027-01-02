@@ -81,4 +81,5 @@ name = "opening_beam"
 required-features = ["study"]
 
 [lints.rust]
+unsafe_code = "forbid"
 missing_docs = "warn"

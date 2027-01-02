@@ -21,7 +21,8 @@ nnue_l1_384 = ["sekirei-core/nnue_l1_384"]
 nnue_l2_64 = ["sekirei-core/nnue_l2_64"]
 
 [dev-dependencies]
-criterion = { version = "0.8", features = ["html_reports"] }
+# 0.8 compiles a C file (alloca). Stay on 0.7 to keep the build Pure Rust.
+criterion = { version = "0.7", features = ["html_reports"] }
 
 [[bench]]
 name = "movegen"
@@ -46,3 +47,6 @@ path = "src/bin/nnue_cost_components.rs"
 [[bin]]
 name = "cross_library"
 path = "src/bin/cross_library.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
