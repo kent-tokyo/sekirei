@@ -213,6 +213,7 @@ Sekireiの得点率は10000で97.5%、20000で95.0%、40000で97.5%、80000で70
 | 2027-01-01 | 履歴補正だけで評価値がβに届いた局面ではnull moveを打たない（r6） | 上限10,000組で未決着（LLR +1.01） → 不採用 | 10,000 | +3.7±4.8 | [枝刈りの誤判定調査](experiments/prune_study.md)（`a070b40` vs `db7e7eb`、GitHub Actions run 53118860984） |
 | 2027-01-01 | cutノードでrazoringしない（r6） | H0採択（LLR −2.94） → 不採用 | 7,985 | +0.2±5.4 | [枝刈りの誤判定調査](experiments/prune_study.md)（`49f6b75` vs `db7e7eb`、GitHub Actions run 53118863054） |
 | 2027-01-01 | cutノードで駒取りのfutilityをしない（r6） | H0採択（LLR −2.99） → 不採用 | 2,377 | −6.0±9.9 | [枝刈りの誤判定調査](experiments/prune_study.md)（`9cf1672` vs `db7e7eb`、GitHub Actions run 53118897467） |
+| 2027-01-02 | 同じ対局の後の評価値でならした教師ラベルで学習した評価関数（候補S）をr9と比べる | H0採択（LLR −2.95） → 不採用 | 952 | −18.8±15.5 | [記録](experiments/label_quality.md)（両者`f33fb19f`、クラウドのコンテナ） |
 
 ## 未決定の項目
 

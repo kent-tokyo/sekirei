@@ -152,6 +152,20 @@ under candidate D, which scored −11.1±15.2 Elo against `nn_r7`.
 | Fixed YaneuraOu gauge | v0.5.9 (`748d764`) with r9 scored 86.0% (172 wins, 0 draws, 28 losses) over 100 colour-reversed opening pairs on 2026-12-28 JST. The gain over v0.5.8 + r8 was 3.0 percentage points with a paired 95% interval of −2.25 to +8.25 points. [Benchmark conditions](benchmarks.md#yaneuraouゲージの推移) |
 | Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-994nz6`, directory `candG-20261227/` (weight, checkpoint in parts, logs, match records; commit `be4d2ed1`). Weight and checkpoint hashes verified by cloning it again. Also on the SSD (2026-12-28) in `selfplay-r7-candG-20261227/`: one tar of both data directories and `candG/` (weight, checkpoint, logs, match records) split into 66 parts, SHA-256 of the joined tar `42e8bdd43ed380091012561d11131f60d94f5c7b2eacba51e40b5ce546607cdf`, parts and whole verified on the Mac |
 
+## Candidate S: teacher scores smoothed over later plies
+
+| Item | Value |
+|---|---|
+| Data | The 60,801,473 positions of candidate G, no new generation. Each score is replaced by the weighted mean of the scores of the same game's retained positions up to 16 plies ahead (weight 0.65 per ply, sign flipped for the other side to move). Only the scores differ |
+| Split and pack | Candidate G's split (`--validation-ratio 0.02 --seed 1`, per chunk), 59,585,331 train and 1,216,142 validation positions, built from `e04e1da` |
+| Training | Candidate G's trainer and options (`e04e1da`), 4-vCPU cloud container, 2027-01-02, resumed once from its checkpoint after a time limit |
+| Network | HalfKP 256x2-32-32, SHA-256 `7a8f878bf67da6bf26d06a4ba2f7d7b1dfb30a1e6fae952c284352a6d5d1c668` |
+| Verdict | Standard SPRT vs `nn_r9` (same `f33fb19f` binary, `FV_SCALE=24`, byoyomi 200 ms, 3 concurrent, cloud): H0 accepted, LLR −2.95, 952 pairs, −18.8±15.5 Elo, 0 errors. Rejected |
+| Games with new data | 1,200 games, `gensfen` with `nn_r7`, depth 8, 12,000 nodes, seed 6000000 (84,004 positions). Used only for the diagnostics, not for training |
+| Archive | `kent-tokyo/sekirei-data-archive`, branch `claude/project-thread-gkwts5`, directory `candS-20270102/` (commit `7d789b1`; SHA-256 of `SHA256SUMS` `f348e3cf278ed048cb3324ccb0d501786cd6db3add5a1005678952c142759e90`, verified by cloning it again). SSD copy pending |
+| Published | No |
+| Why | [Label diagnostics](experiments/label_quality.md) |
+
 ## Development smoke runs for r9 data and r6 move ordering (2026-12-27 JST)
 
 | Check | Source and scope |
