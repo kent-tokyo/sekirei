@@ -18,6 +18,9 @@
 //!   --positions <file>   one startpos/raw SFEN per line, with optional legal moves prefix
 //!   --json <file>        write result summary as JSON
 //! ```
+//!
+//! `sekirei-match pairs` runs the standard strength test: colour-reversed
+//! pairs in parallel, judged by an SPRT. See `sekirei-match pairs --help`.
 
 mod cli;
 mod elo;
@@ -62,6 +65,9 @@ fn main() {
     if argv0.first().map(|s| s.as_str()) == Some("summarize") {
         run_summarize(&argv0[1..]);
         return;
+    }
+    if argv0.first().map(|s| s.as_str()) == Some("pairs") {
+        std::process::exit(run_pairs(&argv0[1..]));
     }
     if argv0.first().map(|s| s.as_str()) == Some("validate-positions") {
         run_validate_positions(&argv0[1..]);

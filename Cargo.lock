@@ -715,6 +715,8 @@ dependencies = [
  "sekirei-core",
  "sekirei-stats",
  "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]
