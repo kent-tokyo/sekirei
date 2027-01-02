@@ -13,6 +13,10 @@ preserves older per-change notes.
   four times as fast on a 4-vCPU x86 cloud machine. Released weights still come
   from the Python trainer. See the
   [record](docs/experiments/halfkp_rust_trainer.md).
+- `sekirei-match pairs`: a Rust port of `scripts/run_parallel_sprt.py`, the
+  parallel runner of the standard strength test. It takes the same options and
+  writes the same `summary.json` and `pairs.jsonl`, and can resume a run started
+  by the script. The documented procedure still uses the script.
 
 ### Changed
 

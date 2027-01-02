@@ -206,6 +206,7 @@ pub(crate) fn get(argv: &[String], i: usize) -> Result<String, String> {
 
 pub(crate) fn print_usage() {
     eprintln!("Usage: sekirei-match --engine1 <path> --engine2 <path> [OPTIONS]");
+    eprintln!("       sekirei-match pairs --help   (parallel pairs with an SPRT)");
     eprintln!();
     eprintln!("  --engine1 <path>     first engine binary");
     eprintln!("  --engine2 <path>     second engine binary");

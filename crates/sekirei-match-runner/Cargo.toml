@@ -17,6 +17,10 @@ path = "src/main.rs"
 sekirei-core = { path = "../sekirei-core", version = "0.5.10" }
 sekirei-stats = { path = "../sekirei-stats", version = "0.5.10" }
 serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints.rust]
 unsafe_code = "forbid"
