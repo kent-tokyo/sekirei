@@ -793,6 +793,7 @@ name = "sekirei-train"
 version = "0.5.10"
 dependencies = [
  "flate2",
+ "rayon",
  "ruzstd",
  "sekirei-book",
  "sekirei-core",

@@ -6,6 +6,14 @@ preserves older per-change notes.
 
 ## [Unreleased]
 
+### Added
+
+- `train-halfkp` in `sekirei-train`: a Rust port of the PyTorch HalfKP trainer.
+  Its gradients match an exact-arithmetic reference to 3e-6 and it ran about
+  four times as fast on a 4-vCPU x86 cloud machine. Released weights still come
+  from the Python trainer. See the
+  [record](docs/experiments/halfkp_rust_trainer.md).
+
 ### Changed
 
 - Loading the NNUE weight is faster: the engine hashes the weights file only
