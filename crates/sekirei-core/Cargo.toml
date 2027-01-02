@@ -90,4 +90,5 @@ name = "rfp_study"
 required-features = ["tune"]
 
 [lints.rust]
+unsafe_code = "forbid"
 missing_docs = "warn"

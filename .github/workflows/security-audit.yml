@@ -28,3 +28,32 @@ jobs:
           tool: cargo-audit
       - name: Check dependencies against the RustSec advisory database
         run: cargo audit
+
+  pure-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Every crate forbids unsafe code
+        run: |
+          missing=$(grep -L '^unsafe_code = "forbid"$' crates/*/Cargo.toml || true)
+          if [ -n "$missing" ]; then
+            echo "::error::unsafe_code = \"forbid\" is missing in: $missing"
+            exit 1
+          fi
+      # Tools that build or link C/C++ code. js-sys, web-sys, windows-sys and
+      # linux-raw-sys are Rust bindings and compile nothing.
+      - name: No dependency builds C or C++, tests and benchmarks included
+        run: |
+          for target in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl \
+            aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-msvc \
+            wasm32-unknown-unknown; do
+            tree=$(cargo tree --locked --workspace --all-features --edges all \
+              --target "$target" --prefix none --format '{p}')
+            found=$(cut -d' ' -f1 <<<"$tree" | sort -u \
+              | grep -E '^(cc|cmake|bindgen|pkg-config|vcpkg|cxx.*|.*-sys)$' \
+              | grep -vE '^(js|web|windows|linux-raw)-sys$' || true)
+            if [ -n "$found" ]; then
+              echo "::error::$target needs a C/C++ toolchain through: $found"
+              exit 1
+            fi
+          done

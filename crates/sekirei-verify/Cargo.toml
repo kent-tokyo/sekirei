@@ -11,4 +11,5 @@ publish = false
 sekirei-core = { version = "0.5.10", path = "../sekirei-core" }
 
 [lints.rust]
+unsafe_code = "forbid"
 missing_docs = "warn"
