@@ -11,7 +11,7 @@
 
 [English](README.md)
 
-SekireiはRust(safe Rust)で書かれたオープンソースの将棋エンジン(将棋AI)です。
+SekireiはPure Safe Rustで書かれたオープンソースの将棋エンジン(将棋AI)です。
 評価関数(NNUE)は、自分自身との対局だけで育てています。
 将棋GUI(USI)、Floodgate(CSA)、Rustクレート、WebAssembly、AIアシスタント(MCP)から使えます。
 [公式サイト・ブラウザ対局](https://sekirei.org/ja)。
@@ -28,6 +28,17 @@ Sekireiを教師に、Sekirei自身の対局から学んでいます。他のエ
 各ネットの教師・データ・判定と、初期の記録の欠けは[NNUEの系譜](docs/nnue_lineage.md)にあります。
 定跡にも同じ方針を当てはめます。許可・禁止の範囲は[開発原則](docs/principles.md)にあります。探索には広く知られた手法を使い、他のエンジンは
 棋力を測る対戦相手としてだけ使います。
+
+## Pure Safe Rust
+
+エンジン本体と公開クレートはすべてRustで書いています。C/C++のコードも、C/C++ライブラリの
+呼び出しも含みません。リポジトリの全クレートで`unsafe_code = "forbid"`を指定しているので、
+Sekirei自身のコードに`unsafe`があるとコンパイルできません。C/C++をコンパイルする依存は、
+テストとベンチマーク用も含めてCIで拒否します。`rayon`など外部のRustクレートは、内部で`unsafe`を使っています。
+
+この範囲はエンジンと公開クレートで、周辺の道具すべてではありません。HalfKPの学習スクリプトは
+PythonとPyTorch、対局やリリースの道具はPythonです。学習器と棋力判定の実行役はRustへ移している途中です。
+ブラウザGUIはTypeScriptで書いています。どれもエンジンのビルドと実行には要りません。
 
 ## エンジンを動かす
 
@@ -90,6 +101,9 @@ USIの`usi`で全オプションを確認できます。1ワーカーの診断�
 `sekirei-wasm`、または言語を問わないUSIプロトコルです。
 
 **AIアシスタントから使えますか？** [MCPサーバー](docs/mcp.md)経由で使えます。
+
+**Pure Rustですか？** エンジン本体と公開クレートはPure Rustで、自前の`unsafe`もありません。
+開発用の道具の一部にはPythonが残っています（[範囲](#pure-safe-rust)）。
 
 **他のエンジンや人間の棋譜で学習していますか？** いいえ。推奨重みはSekirei自身の
 自己対局だけで学習しています（[系譜](docs/nnue_lineage.md)）。
