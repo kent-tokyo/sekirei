@@ -64,7 +64,7 @@ jobs:
             --option-both EvalFile="$RUNNER_TEMP/r6.bin" --option-both FV_SCALE=24 \
             --positions docs/yardstick/sprt.sfen "${clock[@]}" \
             --pairs 1000 --only "$start:$stop:8" --concurrency 3 \
-            --match-binary state/sekirei-match --out-dir out || status=$?
+            --match-binary state/sekirei-match --out-dir out --archive-pairs || status=$?
           # 124: the round's time is up.
           [ "$status" = 0 ] || [ "$status" = 124 ] || exit "$status"
 
@@ -75,6 +75,7 @@ jobs:
           path: |
             out/summary.json
             out/pairs.jsonl
+            out/pairs.zipdata
           retention-days: 30
 
   judge:
